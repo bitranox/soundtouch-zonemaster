@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-04
+
 ### Fixed
 - A stop that landed in the event-loop turn after anyio had cancelled one of its own scopes at a
   speaker connect could leave the service running: anyio up to 4.15.1 took the stop's
@@ -19,6 +21,12 @@ All notable changes to this project are documented here. The format follows
   ports are bound with the other listeners, so a busy 40030 fails the start and gives every other
   port back, and the `listening on` line names `tcp/40030`. The kernel reservation for a machine
   that runs the master becomes `net.ipv4.ip_local_reserved_ports = 40002-40003,40005,40030`.
+
+### Changed
+- Runtime dependency floors raised since 0.6.3: alembic >=1.20.0 -> >=1.20.1, httpx >=0.28.1 ->
+  >=0.29.0, lib_cli_exit_tools >=2.4.1 -> >=2.5.0, lib_layered_config >=7.1.9 -> >=9.0.4, pydantic
+  >=2.14.1 -> >=2.14.4, pydantic-xml >=2.21.1 -> >=2.22.0, sqlalchemy >=2.1.4 -> >=2.1.9,
+  websockets >=17.2 -> >=17.4; anyio >=4.16.0 is new (see Fixed).
 
 ## [0.6.3] - 2026-10-16
 
