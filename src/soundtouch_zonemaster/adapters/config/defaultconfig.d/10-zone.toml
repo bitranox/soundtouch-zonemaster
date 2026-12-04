@@ -7,7 +7,7 @@
 [zone]
 
 # The address the master serves on: the HTTP API on 8090, the clock on UDP 40005, and the two
-# IPC channels on TCP 40002 and 40003 all bind to it.
+# IPC channels (transport on TCP 40002, data on TCP 40003 and 40030) all bind to it.
 #
 # Default: none. Effect: the speakers are told this address and connect back to it, so it has to
 # be one this machine holds on the LAN the speakers are on, and never 127.0.0.1 - a loopback

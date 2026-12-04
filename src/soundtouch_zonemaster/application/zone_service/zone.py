@@ -222,7 +222,7 @@ class ZoneReconcile(VolumeGuard):
             # way a speaker completes it from its own - the same one every /select goes through.
             locations=self.locations,
         )
-        # Held BEFORE it is started: start() binds four listeners one after another, so a failure
+        # Held BEFORE it is started: start() binds five listeners one after another, so a failure
         # or a cancel in the middle would otherwise leave the bound ones with nothing holding them
         # and nothing able to close them.
         self.master = master

@@ -1,4 +1,4 @@
-"""The two TCP channels a slave opens to its master: transport (40002) and data (40003).
+"""The two TCP channels a slave opens to its master: transport (40002) and data (40003 and 40030).
 
 Both speak the IPC framing from ``ipc.py``. The transport channel carries the join sequence,
 station changes and a 2-second ping; the data channel serves the byte-pull requests. Sequence
@@ -37,6 +37,8 @@ if TYPE_CHECKING:
     from .source import StreamSource
 
 __all__ = [
+    "DATA_PORT",
+    "DATA_PORTS",
     "MAX_CHUNK_BYTES",
     "ChunkPlan",
     "ClosingWriter",
@@ -55,6 +57,20 @@ __all__ = [
 
 PING_INTERVAL_S = 2.0
 DATA_WAIT_S = 20.0
+
+DATA_PORT = 40003
+"""The data port the SetURL names: ``stream://<master>:40003?...&assuredforwarding&master=true``."""
+
+DATA_PORTS = (DATA_PORT, 40030)
+"""Every port the data channel is served on, each with the same handler.
+
+A real speaker listens on both for a slave's data connection (its ``APServerSlaveDataService``
+names ``:40003?assuredforwarding`` and ``:40030``), and a slave told :data:`DATA_PORT` in its
+SetURL does not always dial it: measured 2026-12-04, a SoundTouch 20 logged
+``SetSource addr = stream://<master>:40030?no_delay&nonblocking`` and tried 40030 only, refused
+every time, while it stayed BUFFERING with no byte served. Why a slave picks 40030 over the port
+it was told is not known, so the master answers on both rather than guess.
+"""
 
 DEFAULT_CHUNK_BYTES = 8192
 """What a request that names no size is served, which is what a real slave's first one does."""
@@ -162,7 +178,7 @@ def state_name(state: int) -> str:
 
 def set_url_message(master_ip: str, station: Station, *, first: bool) -> audio.AudioServerMsgSetURL:
     """The SetURL a real master sends; ``force_connect`` only appears on the very first URL."""
-    url = f"stream://{master_ip}:40003?no_delay&nonblocking&assuredforwarding&master=true&id={station.url_id}"
+    url = f"stream://{master_ip}:{DATA_PORT}?no_delay&nonblocking&assuredforwarding&master=true&id={station.url_id}"
     if first:
         url += "&force_connect=true"
     return SetURL(
@@ -398,7 +414,7 @@ class ClosingWriter(Protocol):
 
 
 async def close_quietly(writer: ClosingWriter) -> None:
-    """Finish closing one connection, in the one way all three servers close theirs.
+    """Finish closing one connection, in the one way all three kinds of server close theirs.
 
     ``close()`` only SCHEDULES the close; without the await the connection can still be half-open
     when the handler returns, and a slave reconnecting at once meets the one it just dropped.
@@ -536,17 +552,22 @@ async def serve_transport(
 
 
 async def serve_data(
-    bind: str,
+    address: tuple[str, int],
     log: LogFn,
     source_for: SourceLookup,
     encryption: audio_data.AudioServerMsgAcceptAudioData.EncryptionType,
     base_for: BaseLookup,
 ) -> asyncio.AbstractServer:
-    """The data channel on 40003, listening.
+    """The data channel on ``address``, a ``(host, port)`` pair, listening.
+
+    The master calls it once per :data:`DATA_PORTS` on its one bind address. The port travels
+    with the host rather than as an argument of its own because together they are the one thing
+    this listens on, the socket address.
 
     ``source_for`` finds the stream a slave asked for and ``base_for`` the absolute byte it
     starts at, both looked up per connection because a joiner's start is decided when its
-    PLAY is sent, not when this server was built.
+    PLAY is sent, not when this server was built. Neither depends on the port a slave dialled,
+    so a connection on 40030 is served exactly as one on 40003.
     """
 
     async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
@@ -563,4 +584,5 @@ async def serve_data(
             log("data", f"{conn.peer}: closed after {dc.served} bytes")
             await close_quietly(writer)
 
-    return await asyncio.start_server(handle, bind, 40003)
+    host, port = address
+    return await asyncio.start_server(handle, host, port)

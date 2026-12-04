@@ -1,7 +1,7 @@
 """The house store off the event loop: one thread of its own, every call awaited from the loop.
 
-The service's loop also times the zone. The clock on UDP 40005 and the frames on TCP 40003 are
-answered from it, and a database call made there takes its time out of the audio. Measured
+The service's loop also times the zone. The clock on UDP 40005 and the frames on TCP 40003 and
+40030 are answered from it, and a database call made there takes its time out of the audio. Measured
 2026-09-29 with the real store: a state save on PostgreSQL took about 2 ms at the median and up to
 10.75 ms at worst, and on SQLite - the house's backend, ``synchronous = FULL`` on purpose - two of
 six runs showed a single save stalling for 20 to 24 ms, most of a frame period. So nothing the

@@ -23,7 +23,7 @@ from soundtouch_zonemaster.adapters.soundtouch.pb import audio_data
 from soundtouch_zonemaster.adapters.soundtouch.source import RingBuffer, StreamEndedError, StreamSource
 from soundtouch_zonemaster.domain.station import Station
 
-# The master's and the speaker doubles' ports are fixed (udp/40005, tcp/40002, tcp/40003, tcp/8090),
+# The master's and the speaker doubles' ports are fixed (udp/40005, tcp/40002, tcp/40003, tcp/40030, tcp/8090),
 # so every test that binds them runs on one xdist worker, one after another.
 pytestmark = [pytest.mark.asyncio, pytest.mark.xdist_group("fixed-loopback-ports")]
 
@@ -85,13 +85,13 @@ async def test_a_data_loop_ends_with_its_stream_instead_of_writing_a_line_for_ev
         log=recording_into(logs),
     )
     server = await connections.serve_data(
-        BIND,
+        (BIND, connections.DATA_PORT),
         recording_into(logs),
         lambda stream_id: source if stream_id == 1 else None,
         audio_data.AudioServerMsgAcceptAudioData.NONE,
         lambda _peer, _stream_id: _base_of_zero(),
     )
-    _reader, writer = await asyncio.open_connection(BIND, 40003)
+    _reader, writer = await asyncio.open_connection(BIND, connections.DATA_PORT)
     try:
         request = audio_data.AudioServerMsgAcceptAudioDataRequest(byte_count=8192, min_byte_count=8192, stream_id=1)
         # The first one is answered with everything the ring has, which leaves the cursor at the

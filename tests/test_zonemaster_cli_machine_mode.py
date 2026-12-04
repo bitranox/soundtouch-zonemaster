@@ -56,7 +56,7 @@ def _binds(host: str) -> bool:
     return True
 
 
-# The master's and the speaker doubles' ports are fixed (udp/40005, tcp/40002, tcp/40003, tcp/8090),
+# The master's and the speaker doubles' ports are fixed (udp/40005, tcp/40002, tcp/40003, tcp/40030, tcp/8090),
 # so every test that binds them runs on one xdist worker, one after another.
 pytestmark = [
     pytest.mark.skipif(not _binds(MASTER), reason=f"this host does not hand out {MASTER}: no second loopback address"),

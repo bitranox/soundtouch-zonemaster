@@ -46,7 +46,9 @@ works perfectly well plays one room at a time.
 
 A Python process on an ordinary Linux box takes the place of the master speaker. It serves the
 SoundTouch HTTP API on port 8090, answers the clock protocol on UDP 40005, drives the transport
-channel on TCP 40002 and the data channel on TCP 40003, and streams an internet radio station to one
+channel on TCP 40002 and the data channel on TCP 40003 and 40030 (a real speaker listens for a
+slave's data connection on both, and a slave has been seen to dial either), and streams an
+internet radio station to one
 or more real speakers. A speaker joining a stream that is already playing is placed on the same
 timeline as the others, so the room does not echo.
 
@@ -295,13 +297,13 @@ uv run python -m soundtouch_zonemaster \
 The `sync` lines it logs are the instrument: they report how far each speaker is from the zone, in
 milliseconds, and they agreed with the ear on every run the ear judged.
 
-The protocol fixes the master's ports, and 40002, 40003 and 40005 lie inside Linux's default
+The protocol fixes the master's ports, and 40002, 40003, 40005 and 40030 lie inside Linux's default
 ephemeral range (32768 to 60999). Any outbound connection, including the service's own long-lived
 WebSockets to the speakers, can be handed one as its source port, and the master then cannot bind it
 until that connection ends. Reserve them on the machine that runs the master:
 
 ```bash
-echo 'net.ipv4.ip_local_reserved_ports = 40002-40003,40005' | sudo tee /etc/sysctl.d/60-zonemaster-reserved-ports.conf
+echo 'net.ipv4.ip_local_reserved_ports = 40002-40003,40005,40030' | sudo tee /etc/sysctl.d/60-zonemaster-reserved-ports.conf
 sudo sysctl --system
 ```
 
@@ -371,7 +373,8 @@ research/               the spike that produced the protocol description
   golden_check.py       re-runs the instruments and requires their recorded output byte for byte
   proto/                the 330 recovered schemas
 src/soundtouch_zonemaster/    the master, in the layered package: clock (UDP 40005), transport (40002),
-                              data (40003), HTTP (8090); domain, application, adapters, composition
+                              data (40003, 40030), HTTP (8090); domain, application, adapters,
+                              composition
   domain/               the pure rules as frozen dataclasses: wire enums, frames, timeline, membership,
                         dialling, channellist, presses, state - no I/O, no framework
   application/          ports and the option records; the service loop as a chain of eight classes,

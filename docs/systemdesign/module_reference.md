@@ -321,7 +321,7 @@ unparseable JSON.
 | integration (hardware e2e) | `make testintegration` | private e2e settings; GET-only probes are silent  |
 | everything CI runs         | `-m "not local_only"`  | integration gates the release                     |
 
-Never run two suites at once: the tests bind fixed ports 40002/40003/40005/8090.
+Never run two suites at once: the tests bind fixed ports 40002/40003/40005/40030/8090.
 
 ### Real-ish fakes at real seams
 

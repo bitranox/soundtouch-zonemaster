@@ -177,7 +177,7 @@ class ServiceStore(Protocol):
     """The house database as the SERVICE reaches it: every call awaited, and none run on its loop.
 
     The loop that holds the house also times the zone - the clock on UDP 40005 and the frames on
-    TCP 40003 are answered from it - so a store call made there takes its time out of the audio.
+    TCP 40003 and 40030 are answered from it - so a store call made there takes its time out of the audio.
     Measured 2026-09-29: a state save on PostgreSQL took up to 10.75 ms, and one on SQLite, whose
     ``synchronous = FULL`` is deliberate, stalled for 20 to 24 ms, which is most of a frame period.
 

@@ -12,6 +12,13 @@ All notable changes to this project are documented here. The format follows
   cancellation for its own and swallowed it (anyio#1214). anyio is now a declared dependency with
   a floor of 4.16.0, which carries the fix, and the loopback test that pinned the old behaviour as
   an expected failure now has to pass.
+- The master serves the data channel on TCP 40030 as well as 40003, with the same handler. A
+  SoundTouch 20 told `stream://<master>:40003?...` in its SetURL dialled 40030 instead, was refused
+  there, and stayed BUFFERING with no byte served until its transport closed; a real speaker
+  listens for a slave's data connection on both ports. Why a slave picks 40030 is not known. Both
+  ports are bound with the other listeners, so a busy 40030 fails the start and gives every other
+  port back, and the `listening on` line names `tcp/40030`. The kernel reservation for a machine
+  that runs the master becomes `net.ipv4.ip_local_reserved_ports = 40002-40003,40005,40030`.
 
 ## [0.6.3] - 2026-10-16
 

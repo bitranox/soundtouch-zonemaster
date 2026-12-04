@@ -26,7 +26,7 @@ from soundtouch_zonemaster.domain.station import Station, StationRequest
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-# The master's and the speaker doubles' ports are fixed (udp/40005, tcp/40002, tcp/40003, tcp/8090),
+# The master's and the speaker doubles' ports are fixed (udp/40005, tcp/40002, tcp/40003, tcp/40030, tcp/8090),
 # so every test that binds them runs on one xdist worker, one after another.
 pytestmark = [pytest.mark.asyncio, pytest.mark.xdist_group("fixed-loopback-ports")]
 
@@ -37,7 +37,7 @@ TransportControl = audio.AudioServerMsgTransportControl
 MASTER_IP = "127.0.0.10"
 """The master's own address, which no fake binds and no connection starts from.
 
-40002 and 40003 lie inside the kernel's ephemeral range, so a socket taking an ephemeral port on the
+40002, 40003 and 40030 lie inside the kernel's ephemeral range, so a socket taking an ephemeral port on the
 master's address - the fake station bound to port 0, or a client, whose source is 127.0.0.1 for all
 of 127/8 - can sit on one when the master binds (OPEN-WORK rank 176).
 """
@@ -293,6 +293,45 @@ async def _first_chunk(stream_id: int) -> audio_data.AudioServerMsgAcceptAudioDa
         got = [f for f in await _read_frames(dr, 1, timeout=10.0) if f.typename == "AudioServerMsgAcceptAudioData"]
     dw.close()
     return got[0].payload_as(audio_data.AudioServerMsgAcceptAudioData)
+
+
+@pytest.mark.parametrize("data_port", [40003, 40030], ids=["40003", "40030"])
+async def test_a_slave_is_served_the_same_whichever_data_port_it_dials(data_port: int) -> None:
+    """The SetURL names 40003, and a real slave has been seen to dial 40030 instead.
+
+    Measured 2026-12-04: a SoundTouch 20 told ``stream://<master>:40003?...`` logged its data source
+    as ``:40030`` and was refused there for minutes, BUFFERING with no byte served. Why it chose 40030
+    is not known, so the master serves both, and a slave on either must get the same answer: the
+    station's own bytes at the offset it reports, under the sequence number of its request.
+
+    The ports are literals rather than ``connections.DATA_PORTS``: parametrising over the constant
+    would drop the 40030 case without a failure the moment somebody removed it there.
+    """
+    payload = os.urandom(200_000)
+    station_srv, url = await _station_server(payload)
+    logs: list[str] = []
+    master = ZoneMaster(bind_ip=MASTER_IP, device_id="5EB0CE000006", log=recording_into(logs))
+    await master.start()
+    try:
+        await master.play(StationRequest(url, "Test", CONTENT_ITEM.format(url=url)))
+        _r, w, _play = await _join_transport()
+        dr, dw = await asyncio.open_connection(MASTER_IP, data_port)
+        req = audio_data.AudioServerMsgAcceptAudioDataRequest(byte_count=8192, min_byte_count=8192, stream_id=1)
+        dw.write(ipc.encode_frame(ipc.REQUEST, req, sequence=30))
+        got: list[ipc.Frame] = []
+        deadline = asyncio.get_running_loop().time() + 20.0
+        while not got:
+            assert asyncio.get_running_loop().time() < deadline, f"no chunk was answered on {data_port} within 20s"
+            got = [f for f in await _read_frames(dr, 1, timeout=10.0) if f.typename == "AudioServerMsgAcceptAudioData"]
+        assert got[0].msg_type == ipc.RESPONSE and got[0].sequence == 30, "a response carries its request's sequence"
+        chunk = got[0].payload_as(audio_data.AudioServerMsgAcceptAudioData)
+        assert chunk.stream_id == 1 and len(chunk.data) == 8192
+        assert payload[chunk.byte_offset : chunk.byte_offset + 8192] == chunk.data, "the station's bytes at that offset"
+        dw.close()
+        w.close()
+    finally:
+        await master.stop()
+        station_srv.close()
 
 
 async def test_a_slave_joining_a_running_stream_starts_where_the_zone_will_be_in_three_seconds():
@@ -689,14 +728,14 @@ async def test_a_data_channel_the_ring_has_run_past_is_closed_with_its_reason_lo
         return 0  # the byte this slave is still waiting for, dropped minutes ago
 
     server = await connections.serve_data(
-        MASTER_IP,
+        (MASTER_IP, connections.DATA_PORT),
         log,
         lambda stream_id: source if stream_id == 1 else None,
         audio_data.AudioServerMsgAcceptAudioData.NONE,
         base_for,
     )
     try:
-        reader, writer = await asyncio.open_connection(MASTER_IP, 40003)
+        reader, writer = await asyncio.open_connection(MASTER_IP, connections.DATA_PORT)
         request = audio_data.AudioServerMsgAcceptAudioDataRequest(byte_count=512, min_byte_count=1, stream_id=1)
         writer.write(ipc.encode_frame(ipc.REQUEST, request, sequence=7))
         assert await asyncio.wait_for(reader.read(), timeout=5.0) == b"", "the channel has to end"

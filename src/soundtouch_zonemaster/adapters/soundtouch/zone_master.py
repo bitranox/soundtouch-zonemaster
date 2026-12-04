@@ -47,8 +47,8 @@ __all__ = [
 BIND_ATTEMPTS = 3
 """How many times :meth:`ZoneMaster.start` tries for the ports before it gives up.
 
-Deliberately SMALL, and the reason is who owns the long wait. The three ports the protocol fixes -
-40002, 40003 and 40005 - all sit inside the kernel's ephemeral range on the machine this runs on
+Deliberately SMALL, and the reason is who owns the long wait. The four ports the protocol fixes -
+40002, 40003, 40005 and 40030 - all sit inside the kernel's ephemeral range on the machine this runs on
 (32768 to 60999, read 2026-09-07), so an outbound connection can be holding one when the zone
 starts; measured that evening, switching the service on failed three times before the fourth
 attempt bound. Waiting that out HERE would be wrong: the service calls this while holding the lock
@@ -202,15 +202,15 @@ class ZoneMaster:
     # --- lifecycle ---------------------------------------------------------------------------
 
     async def start(self) -> None:
-        """Take the four listeners, waiting out a port somebody else is holding.
+        """Take the five listeners, waiting out a port somebody else is holding.
 
-        The ports are the protocol's and cannot be moved, and on this machine all three of the
+        The ports are the protocol's and cannot be moved, and on this machine all four of the
         numbered ones fall inside the kernel's ephemeral range, so any outbound connection can be
         sitting on one when the zone starts. A short request ends, so that is worth waiting for;
         measured in the flat on 2026-09-07, three attempts failed and the fourth bound. The
         service's own observer WebSockets do NOT end - they hold their port for hours - so a machine
-        that runs the master reserves the three in the kernel (``net.ipv4.ip_local_reserved_ports =
-        40002-40003,40005``), after which nothing is ever handed one. A test runner reserves
+        that runs the master reserves the four in the kernel (``net.ipv4.ip_local_reserved_ports =
+        40002-40003,40005,40030``), after which nothing is ever handed one. A test runner reserves
         nothing, which is why the tests give the master an address no other socket uses.
 
         A busy port must not be fatal, because the caller is a service that is watching speakers and
@@ -234,13 +234,17 @@ class ZoneMaster:
                     raise PortsBusyError(f"{self.bind_ip}: still busy after {attempt} attempt(s): {exc}") from exc
                 await asyncio.sleep(self.bind_retry_wait_s)
             else:
+                data = " ".join(f"tcp/{port}" for port in connections.DATA_PORTS)
                 self.log(
-                    "master", f"listening on {self.bind_ip}: udp/40005 tcp/40002 tcp/40003 tcp/8090 as {self.device_id}"
+                    "master", f"listening on {self.bind_ip}: udp/40005 tcp/40002 {data} tcp/8090 as {self.device_id}"
                 )
                 return
 
     async def _take_the_listeners(self) -> None:
-        """Bind all four, in the order a slave meets them. Each one is appended as it succeeds.
+        """Bind all five, in the order a slave meets them. Each one is appended as it succeeds.
+
+        The data channel is two listeners, one per :data:`connections.DATA_PORTS`, because a slave
+        may dial either; a busy 40030 therefore gives back the clock, transport and 40003 too.
 
         Appending as it goes is what makes a failure recoverable: the ones already bound are in
         ``_servers`` and :meth:`_give_the_listeners_back` can close them.
@@ -249,9 +253,12 @@ class ZoneMaster:
         self._servers.append(
             await connections.serve_transport(self.bind_ip, self.log, self._on_transport, self.transport_closed)
         )
-        self._servers.append(
-            await connections.serve_data(self.bind_ip, self.log, self.source_for, self.encryption, self.base_for)
-        )
+        for port in connections.DATA_PORTS:
+            self._servers.append(
+                await connections.serve_data(
+                    (self.bind_ip, port), self.log, self.source_for, self.encryption, self.base_for
+                )
+            )
         self._http_api = HttpApi(self, self.log, events=self.events)
         self._servers.append(await serve_http(self.bind_ip, self._http_api, self.log))
 

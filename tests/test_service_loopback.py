@@ -103,14 +103,14 @@ if TYPE_CHECKING:
     from soundtouch_zonemaster.domain.secret import Secret
     from soundtouch_zonemaster.domain.station import Station, StationRequest
 
-# The master's and the speaker doubles' ports are fixed (udp/40005, tcp/40002, tcp/40003, tcp/8090),
+# The master's and the speaker doubles' ports are fixed (udp/40005, tcp/40002, tcp/40003, tcp/40030, tcp/8090),
 # so every test that binds them runs on one xdist worker, one after another.
 pytestmark = pytest.mark.xdist_group("fixed-loopback-ports")
 
 MASTER = "127.0.0.10"
 """An address of the master's own, which nothing else in this file binds or connects from.
 
-The master's ports are fixed and 40002 and 40003 lie inside the kernel's ephemeral range, so any
+The master's ports are fixed and 40002, 40003 and 40030 lie inside the kernel's ephemeral range, so any
 socket that takes an ephemeral port ON THE MASTER'S ADDRESS can be sitting on one when the master
 starts: a fake server bound to port 0 there, or a client connection, whose source address is
 127.0.0.1 for every destination in 127/8. The master then finds a port busy for the whole test
@@ -4811,7 +4811,7 @@ async def test_a_stop_that_lands_inside_the_dissolve_still_dissolves_the_zone_an
     The dissolve is one HTTP call per box, sent to every box at once, and a real box takes tens of
     milliseconds to answer - so a SIGINT right after ``switch off`` (which is how a deploy stops
     the unit) lands while the service waits for the answers. Whatever the stop interrupted, every
-    box must still be told, and the master's four listeners must still be closed: a master nobody
+    box must still be told, and the master's five listeners must still be closed: a master nobody
     holds any more keeps its ports until the process exits, and the boxes it never reached stay in
     a zone whose master has gone.
     """
@@ -4832,6 +4832,7 @@ async def test_a_stop_that_lands_inside_the_dissolve_still_dissolves_the_zone_an
     assert len(dissolves(world.hallway)) >= 1, "the hallway was told the zone is over"
     await nothing_answers_on(MASTER, 8090, timeout=2.0)
     await nothing_answers_on(MASTER, 40002, timeout=2.0)
+    await nothing_answers_on(MASTER, 40030, timeout=2.0)
 
 
 async def test_a_store_that_cannot_save_state_does_not_stop_the_dissolve(world: World, tmp_path: Path) -> None:

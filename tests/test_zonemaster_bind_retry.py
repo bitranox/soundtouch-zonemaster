@@ -2,7 +2,7 @@
 
 Measured in the flat on 2026-09-07 22:07: switching the service on killed it three times with
 ``[Errno 98] address already in use`` on 40002 before the fourth start bound. The host hands
-out ephemeral ports from 32768 to 60999 and the protocol's 40002, 40003 and 40005 all sit inside
+out ephemeral ports from 32768 to 60999 and the protocol's 40002, 40003, 40005 and 40030 all sit inside
 that range, so any outbound connection can be holding one when the master binds.
 
 Nothing here is monkeypatched. The port is taken by a real socket, which is what took it in the
@@ -24,7 +24,7 @@ from soundtouch_zonemaster.adapters.soundtouch.zone_master import ZoneMaster
 from soundtouch_zonemaster.application.errors import PortsBusyError
 from soundtouch_zonemaster.application.zone_service.constants import PORTS_BUSY_RETRY_S, wait_for_the_next_pass_s
 
-# The master's and the speaker doubles' ports are fixed (udp/40005, tcp/40002, tcp/40003, tcp/8090),
+# The master's and the speaker doubles' ports are fixed (udp/40005, tcp/40002, tcp/40003, tcp/40030, tcp/8090),
 # so every test that binds them runs on one xdist worker, one after another.
 pytestmark = [pytest.mark.asyncio, pytest.mark.xdist_group("fixed-loopback-ports")]
 
@@ -86,7 +86,8 @@ async def test_start_waits_for_a_port_somebody_else_holds_and_takes_it_when_it_f
         assert _answers_on(TRANSPORT_PORT), "the master did not take the port once it was free"
         # Nothing is logged about the wait here on purpose: the service retries once a second, so a
         # line per attempt would be a stream. The reporting is the caller's and is asserted there.
-        assert logs == [f"master: listening on {BIND}: udp/40005 tcp/40002 tcp/40003 tcp/8090 as 5EB0CE000001"]
+        ports = "udp/40005 tcp/40002 tcp/40003 tcp/40030 tcp/8090"
+        assert logs == [f"master: listening on {BIND}: {ports} as 5EB0CE000001"]
     finally:
         with contextlib.suppress(OSError):
             held.close()
@@ -122,6 +123,39 @@ async def test_start_gives_up_after_its_bound_and_leaves_no_port_of_its_own_boun
         assert not _answers_on(8090), "the HTTP port is still bound after giving up"
         second = _hold(40005)
         second.close()
+    finally:
+        held.close()
+        await master.stop()
+
+
+async def test_a_busy_second_data_port_gives_back_every_listener_bound_before_it() -> None:
+    """40030 is one of the master's ports like the others: busy, it fails the start and frees the rest.
+
+    A slave may dial 40030 rather than the 40003 its SetURL names, so the master binds both. The
+    second data listener is bound after the clock, the transport and 40003, which makes it the case
+    where the most has to be given back: a master that kept any of them would fail its own retry.
+    The clock is checked with a UDP bind because it is a UDP socket; a TCP probe of 40005 would
+    pass whether or not the clock was released.
+    """
+    held = _hold(40030)
+    master = ZoneMaster(
+        bind_ip=BIND,
+        device_id="5EB0CE000001",
+        log=lambda _kind, _text: None,
+        bind_attempts=2,
+        bind_retry_wait_s=0.01,
+    )
+    try:
+        with pytest.raises(PortsBusyError) as raised:
+            await master.start()
+        assert "40030" in str(raised.value), f"the port is not named: {raised.value}"
+        for port in (40002, 40003, 8090):
+            assert not _answers_on(port), f"tcp/{port} is still bound after giving up"
+        clock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            clock.bind((BIND, 40005))  # raises EADDRINUSE while the master still holds the clock
+        finally:
+            clock.close()
     finally:
         held.close()
         await master.stop()
