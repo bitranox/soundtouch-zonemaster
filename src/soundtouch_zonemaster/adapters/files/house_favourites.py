@@ -55,14 +55,23 @@ def read_favourites(connection: Connection) -> tuple[FavouriteRow, ...]:
 
 
 def write_favourite(connection: Connection, favourite: Favourite, *, now: datetime) -> None:
-    """Star ``favourite``; nothing when it is starred already; refused when full or not on that shelf."""
+    """Star ``favourite``; nothing when it is starred already; refused when full or not on that shelf.
+
+    A station that left the library is not on any shelf: its permanent number stays, but its
+    station row is gone, so it is refused like a number that never was. Only a page from before
+    the update can still offer it, and the favourite would be listed as dead from the start.
+    """
     if connection.execute(select(FAVOURITE.c.position).where(*_is(favourite))).first() is not None:
         return
     shelf = favourite.shelf
-    numbered = select(LIBRARY_NUMBER.c.rank_index).where(
-        LIBRARY_NUMBER.c.station == favourite.station,
-        LIBRARY_NUMBER.c.shelf_kind == shelf.kind.value,
-        LIBRARY_NUMBER.c.shelf_key == shelf.key,
+    numbered = (
+        select(LIBRARY_NUMBER.c.rank_index)
+        .join(STATION, STATION.c.id == LIBRARY_NUMBER.c.station)
+        .where(
+            LIBRARY_NUMBER.c.station == favourite.station,
+            LIBRARY_NUMBER.c.shelf_kind == shelf.kind.value,
+            LIBRARY_NUMBER.c.shelf_key == shelf.key,
+        )
     )
     if connection.execute(numbered).first() is None:
         raise FavouriteRefusedError(FavouriteRefusal.NOT_ON_THE_SHELF, favourite)

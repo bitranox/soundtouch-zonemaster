@@ -107,6 +107,17 @@ def test_a_favourite_whose_station_left_the_library_stays_listed(store: SqlHouse
     assert rows == [(TWO.id, "21112", "", False)]
 
 
+def test_a_station_that_left_the_library_cannot_be_starred(store: SqlHouseStore, tmp_path: Path) -> None:
+    """Its permanent number stays, but the station does not: only a page from before the update
+    can still offer it, and starring it would add a dead entry the list then shows as inactive."""
+    _update(store, tmp_path, (ONE, TWO))
+    _update(store, tmp_path, (ONE,), sha="b" * 40)
+    with pytest.raises(FavouriteRefusedError) as caught:
+        store.add_favourite(_on_its_style(TWO), now=NOW)
+    assert caught.value.refusal is FavouriteRefusal.NOT_ON_THE_SHELF
+    assert store.favourites() == ()
+
+
 def test_a_favourite_whose_station_left_still_counts_toward_the_cap(store: SqlHouseStore, tmp_path: Path) -> None:
     """The list and the cap count the same rows: a full house reads full even with a station gone."""
     lines = list(many(MAX_FAVOURITES + 1))
