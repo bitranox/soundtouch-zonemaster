@@ -107,6 +107,20 @@ def test_a_favourite_whose_station_left_the_library_stays_listed(store: SqlHouse
     assert rows == [(TWO.id, "21112", "", False)]
 
 
+def test_a_favourite_whose_station_left_still_counts_toward_the_cap(store: SqlHouseStore, tmp_path: Path) -> None:
+    """The list and the cap count the same rows: a full house reads full even with a station gone."""
+    lines = list(many(MAX_FAVOURITES + 1))
+    _update(store, tmp_path, lines)
+    for line in lines[:MAX_FAVOURITES]:
+        store.add_favourite(_on_its_style(line), now=NOW)
+    _update(store, tmp_path, lines[1:], sha="b" * 40)
+    listed = store.favourites()
+    assert (len(listed), listed[0].name, listed[0].active) == (MAX_FAVOURITES, "", False)
+    with pytest.raises(FavouriteRefusedError) as caught:
+        store.add_favourite(_on_its_style(lines[MAX_FAVOURITES]), now=NOW)
+    assert caught.value.refusal is FavouriteRefusal.FULL
+
+
 def test_removing_a_favourite_twice_is_harmless(store: SqlHouseStore, tmp_path: Path) -> None:
     _update(store, tmp_path, (ONE,))
     store.add_favourite(_on_its_style(ONE), now=NOW)
