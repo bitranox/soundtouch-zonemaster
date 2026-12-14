@@ -140,6 +140,7 @@ if TYPE_CHECKING:
     from soundtouch_zonemaster.application.options import ChannelPolicy
     from soundtouch_zonemaster.application.ports import AddressOf, LocationResolver, MpdControlPort, ProbeVerdict
     from soundtouch_zonemaster.domain.alarm import Alarm, AlarmDay
+    from soundtouch_zonemaster.domain.browse import SearchHit, ShelfFilter, ShelfPage, ShelfSummary
     from soundtouch_zonemaster.domain.favourites import Favourite, FavouriteRow
     from soundtouch_zonemaster.domain.library import (
         LibraryDeadlines,
@@ -1003,6 +1004,17 @@ class FakeStore:
 
     def remove_favourite(self, favourite: Favourite) -> None:
         pass
+
+    def library_shelves(self, *, order: ShelfOrder) -> tuple[ShelfSummary, ...]:
+        return ()
+
+    def shelf_page(
+        self, shelf: Shelf, *, only: ShelfFilter, after: int, limit: int, order: ShelfOrder
+    ) -> ShelfPage | None:
+        return None
+
+    def search_library(self, folded: str, *, limit: int, order: ShelfOrder) -> tuple[SearchHit, ...]:
+        return ()
 
 
 class FakeHouse:

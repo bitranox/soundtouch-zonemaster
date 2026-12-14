@@ -107,6 +107,7 @@ if TYPE_CHECKING:
         ZoneServicePorts,
     )
     from soundtouch_zonemaster.domain.alarm import Alarm, AlarmBook, AlarmDay
+    from soundtouch_zonemaster.domain.browse import SearchHit, ShelfFilter, ShelfPage, ShelfSummary
     from soundtouch_zonemaster.domain.favourites import Favourite, FavouriteRow
     from soundtouch_zonemaster.domain.library import LibraryPick, LibraryReport, LibraryStatus, Shelf, ShelfOrder
     from soundtouch_zonemaster.domain.logfn import LogFn
@@ -4798,6 +4799,17 @@ class _StoreThatCanFail:
 
     def remove_favourite(self, favourite: Favourite) -> None:
         self._real.remove_favourite(favourite)
+
+    def library_shelves(self, *, order: ShelfOrder) -> tuple[ShelfSummary, ...]:
+        return self._real.library_shelves(order=order)
+
+    def shelf_page(
+        self, shelf: Shelf, *, only: ShelfFilter, after: int, limit: int, order: ShelfOrder
+    ) -> ShelfPage | None:
+        return self._real.shelf_page(shelf, only=only, after=after, limit=limit, order=order)
+
+    def search_library(self, folded: str, *, limit: int, order: ShelfOrder) -> tuple[SearchHit, ...]:
+        return self._real.search_library(folded, limit=limit, order=order)
 
 
 def _ports_with_a_store_that_can_fail(

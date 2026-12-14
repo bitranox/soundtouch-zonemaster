@@ -61,7 +61,18 @@ if TYPE_CHECKING:
 
     from ...domain.library import ShelfOrder
 
-__all__ = ["BATCH_ROWS", "candidates", "replace_library", "resolve", "status", "step"]
+__all__ = [
+    "BATCH_ROWS",
+    "Standing",
+    "active_station",
+    "candidates",
+    "on_a_style_shelf",
+    "replace_library",
+    "resolve",
+    "standing_on",
+    "status",
+    "step",
+]
 
 BATCH_ROWS: Final = 500
 """Station rows inserted per statement: what the update holds at most, whatever the library's size."""
@@ -70,7 +81,8 @@ _META_ROW: Final = 1
 _NUMBER_COLUMNS: Final = ("shelf_kind", "shelf_key", "rank_index", "station", "given_at")
 
 type _Order = tuple[ColumnElement[object], ...]
-type _Standing = Select[tuple[object, ...]]
+type Standing = Select[tuple[object, ...]]
+"""The active stations standing on one shelf with their rank there, as a query not yet ordered."""
 
 
 @dataclass(slots=True)
@@ -195,7 +207,7 @@ def resolve(connection: Connection, number: str, *, order: ShelfOrder) -> Librar
     standing = connection.execute(_members(shelf, order).where(STATION.c.id == station_id)).mappings().first()
     if standing is not None:
         return _pick(standing, shelf, dialled=number, why=PickReason.EXACT)
-    active = connection.execute(select(STATION).where(STATION.c.id == station_id, _active())).mappings().first()
+    active = connection.execute(select(STATION).where(STATION.c.id == station_id, active_station())).mappings().first()
     if active is not None:
         return _pick(active, shelf, dialled=number, why=PickReason.OFF_SHELF, rank_index=parsed.rank_index)
     top = connection.execute(_members(shelf, order).limit(1)).mappings().first()
@@ -211,7 +223,7 @@ def step(
     the step goes. ``None`` only for an empty shelf. The pick's ``dialled`` is the station's own
     number there, because a step dials nothing.
     """
-    standing, ordered_by = _shelf(shelf, order)
+    standing, ordered_by = standing_on(shelf, order)
     total = connection.execute(select(func.count()).select_from(standing.subquery())).scalar_one()
     if not total:
         return None
@@ -337,7 +349,8 @@ def _refuse_a_damaged_library(loaded: _Loaded, *, max_bad_fraction: float, where
         raise StoreError(message)
 
 
-def _active() -> ColumnElement[bool]:
+def active_station() -> ColumnElement[bool]:
+    """A station the data repo still lists as active: the only kind a shelf, a dial or a search reaches."""
     return STATION.c.status == StationStatus.ACTIVE.value
 
 
@@ -345,7 +358,7 @@ def _own(order: ShelfOrder) -> ColumnElement[bool]:
     return STATION.c.country.in_(order.house_countries)
 
 
-def _on_a_style_shelf(order: ShelfOrder) -> ColumnElement[bool]:
+def on_a_style_shelf(order: ShelfOrder) -> ColumnElement[bool]:
     """``domain.library.on_style_shelf`` as SQL."""
     return or_(
         and_(_own(order), STATION.c.votes >= order.country_floor),
@@ -365,7 +378,7 @@ _COUNTRY_ORDER: Final[_Order] = (STATION.c.votes.desc(), STATION.c.id)
 def _active_counts(connection: Connection) -> tuple[tuple[str, int], ...]:
     """How many active stations each country has: one row per country, so at most a few hundred."""
     counts = connection.execute(
-        select(STATION.c.country, func.count()).where(_active()).group_by(STATION.c.country)
+        select(STATION.c.country, func.count()).where(active_station()).group_by(STATION.c.country)
     ).all()
     return tuple((str(country), int(count)) for country, count in counts)
 
@@ -421,7 +434,7 @@ def _append_ranks(  # noqa: PLR0913 - one INSERT ... SELECT, every part of it na
     chosen = (
         select(literal(kind.value), key, rank, STATION.c.id, literal(given_at))
         .select_from(stations.outerjoin(highest, highest.c.shelf_key == key))
-        .where(_active(), eligible, ~numbered.exists())
+        .where(active_station(), eligible, ~numbered.exists())
     )
     before = _numbers_on(connection, kind)
     connection.execute(insert(LIBRARY_NUMBER).from_select(list(_NUMBER_COLUMNS), chosen))
@@ -441,7 +454,7 @@ def _number_the_style_shelves(connection: Connection, *, order: ShelfOrder, give
         kind=ShelfKind.STYLE,
         key=STATION_STYLE.c.slot,
         stations=STATION_STYLE.join(STATION, STATION.c.id == STATION_STYLE.c.station),
-        eligible=_on_a_style_shelf(order),
+        eligible=on_a_style_shelf(order),
         ordered_by=_style_order(order),
         given_at=given_at,
     )
@@ -459,7 +472,7 @@ def _number_the_country_shelves(connection: Connection, *, order: ShelfOrder, gi
     )
 
 
-def _shelf(shelf: Shelf, order: ShelfOrder) -> tuple[_Standing, _Order]:
+def standing_on(shelf: Shelf, order: ShelfOrder) -> tuple[Standing, _Order]:
     """The active stations standing on ``shelf`` now with their rank there, unordered, and the shelf's order."""
     numbered = and_(
         LIBRARY_NUMBER.c.shelf_kind == shelf.kind.value,
@@ -472,25 +485,25 @@ def _shelf(shelf: Shelf, order: ShelfOrder) -> tuple[_Standing, _Order]:
         standing = (
             select(*columns)
             .select_from(stations)
-            .where(STATION_STYLE.c.slot == shelf.key, _active(), _on_a_style_shelf(order))
+            .where(STATION_STYLE.c.slot == shelf.key, active_station(), on_a_style_shelf(order))
         )
         return standing, _style_order(order)
     country = select(COUNTRY_NUMBER.c.country).where(COUNTRY_NUMBER.c.number == shelf.key).scalar_subquery()
     standing = (
         select(*columns)
         .select_from(STATION.join(LIBRARY_NUMBER, numbered))
-        .where(STATION.c.country == country, _active(), STATION.c.votes >= order.country_floor)
+        .where(STATION.c.country == country, active_station(), STATION.c.votes >= order.country_floor)
     )
     return standing, _COUNTRY_ORDER
 
 
-def _members(shelf: Shelf, order: ShelfOrder) -> _Standing:
+def _members(shelf: Shelf, order: ShelfOrder) -> Standing:
     """The shelf's stations in the shelf's order."""
-    standing, ordered_by = _shelf(shelf, order)
+    standing, ordered_by = standing_on(shelf, order)
     return standing.order_by(*ordered_by)
 
 
-def _position(connection: Connection, standing: _Standing, ordered_by: _Order, station_id: str | None) -> int | None:
+def _position(connection: Connection, standing: Standing, ordered_by: _Order, station_id: str | None) -> int | None:
     """Where ``station_id`` stands in ``standing``, counting from 0; ``None`` when it does not stand there."""
     if station_id is None:
         return None

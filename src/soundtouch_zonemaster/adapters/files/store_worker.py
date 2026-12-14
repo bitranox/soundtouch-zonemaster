@@ -77,6 +77,7 @@ if TYPE_CHECKING:
 
     from ...application.ports import HouseStore
     from ...domain.alarm import AlarmBook, AlarmDay
+    from ...domain.browse import SearchHit, ShelfFilter, ShelfPage, ShelfSummary
     from ...domain.channellist import ChannelList
     from ...domain.favourites import Favourite, FavouriteRow
     from ...domain.library import LibraryPick, LibraryReport, LibraryStatus, Shelf, ShelfOrder
@@ -308,6 +309,18 @@ class StoreWorker:
 
     def remove_favourite(self, favourite: Favourite) -> asyncio.Future[None]:
         return self._write(functools.partial(self._store.remove_favourite, favourite), what="remove_favourite")
+
+    async def library_shelves(self, *, order: ShelfOrder) -> tuple[ShelfSummary, ...]:
+        return await self._run(functools.partial(self._store.library_shelves, order=order))
+
+    async def shelf_page(
+        self, shelf: Shelf, *, only: ShelfFilter, after: int, limit: int, order: ShelfOrder
+    ) -> ShelfPage | None:
+        call = functools.partial(self._store.shelf_page, shelf, only=only, after=after, limit=limit, order=order)
+        return await self._run(call)
+
+    async def search_library(self, folded: str, *, limit: int, order: ShelfOrder) -> tuple[SearchHit, ...]:
+        return await self._run(functools.partial(self._store.search_library, folded, limit=limit, order=order))
 
     def switch(self, *, poll_s: float) -> DbSwitch:
         """The switch, read through this worker like everything else, each poll on the thread."""

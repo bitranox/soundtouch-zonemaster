@@ -29,6 +29,8 @@ from ...domain.state import ZoneState
 from .atomicfile import write_atomic
 from .channel_file import ChannelFileError, channels_json, load_channels
 from .house_alarms import delete_alarm, read_alarm_book, write_alarm, write_alarm_day, write_alarm_pause
+from .house_browse import ShelfWindow, library_shelves, search_library
+from .house_browse import shelf_page as browse_shelf_page
 from .house_channels import read_channels, write_channels
 from .house_db import HouseDatabase, reason_for
 from .house_favourites import delete_favourite, read_favourites, write_favourite
@@ -44,6 +46,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from ...domain.alarm import Alarm, AlarmBook, AlarmDay
+    from ...domain.browse import SearchHit, ShelfFilter, ShelfPage, ShelfSummary
     from ...domain.channellist import ChannelList
     from ...domain.favourites import Favourite, FavouriteRow
     from ...domain.library import LibraryPick, LibraryReport, LibraryStatus, Shelf, ShelfOrder
@@ -249,6 +252,21 @@ class SqlHouseStore:
     def remove_favourite(self, favourite: Favourite) -> None:
         with self._guarded(), self._db.writing() as connection:
             delete_favourite(connection, favourite)
+
+    def library_shelves(self, *, order: ShelfOrder) -> tuple[ShelfSummary, ...]:
+        with self._guarded(), self._db.reading() as connection:
+            return library_shelves(connection, order=order)
+
+    def shelf_page(
+        self, shelf: Shelf, *, only: ShelfFilter, after: int, limit: int, order: ShelfOrder
+    ) -> ShelfPage | None:
+        window = ShelfWindow(only=only, after=after, limit=limit)
+        with self._guarded(), self._db.reading() as connection:
+            return browse_shelf_page(connection, shelf, window=window, order=order)
+
+    def search_library(self, folded: str, *, limit: int, order: ShelfOrder) -> tuple[SearchHit, ...]:
+        with self._guarded(), self._db.reading() as connection:
+            return search_library(connection, folded, limit=limit, order=order)
 
     def _require_exclusive(self, *, what: str) -> None:
         """Refuse an action that writes over what an unrelated reader might be reading right now."""

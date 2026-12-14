@@ -1,0 +1,210 @@
+"""What the house's web page shows of the library and the house, as plain records.
+
+The store fills them; the web adapter turns them into JSON. Every list here is capped where it is
+defined, so an answer never grows with the size of the library.
+"""
+
+from __future__ import annotations
+
+import unicodedata
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import TYPE_CHECKING, Final
+
+from .library import SHELF_KEYS, LibraryStation, LibraryStatus, Shelf, ShelfKind, is_country_code
+
+if TYPE_CHECKING:
+    from collections.abc import Collection, Mapping
+
+__all__ = [
+    "MAX_AFTER",
+    "MAX_QUERY_CHARS",
+    "PAGE_ROWS",
+    "SEARCH_ROWS",
+    "Facet",
+    "NowOn",
+    "PageStatus",
+    "SearchHit",
+    "ShelfFilter",
+    "ShelfPage",
+    "ShelfRow",
+    "ShelfSummary",
+    "SpeakerLine",
+    "SpeakerState",
+    "fold",
+    "query_or_refuse",
+    "speaker_lines",
+]
+
+PAGE_ROWS: Final = 50
+"""Stations per page of a shelf list: a phone screen several times over, and a small answer."""
+SEARCH_ROWS: Final = 30
+"""Search hits per answer, best-voted first; a person refines the query rather than scrolling."""
+MAX_QUERY_CHARS: Final = 64
+"""Longer than any station name a person types."""
+MAX_AFTER: Final = 100_000
+"""Past the largest shelf the curator writes; a larger offset is no position on any shelf."""
+
+_UNSEARCHABLE: Final = frozenset({"Cc", "Cs"})
+
+
+def fold(text: str) -> str:
+    """``text`` the way search compares it: no case, no accents, no width, in every script.
+
+    NFKD splits an accented letter into the letter and its mark, the marks (category Mn) are
+    dropped, casefold takes the case (German sharp s becomes ss), and NFKC folds width. An ASCII
+    name takes the short way, which gives the same answer.
+    """
+    if text.isascii():
+        return text.lower()
+    decomposed = unicodedata.normalize("NFKD", text)
+    bare = "".join(char for char in decomposed if unicodedata.category(char) != "Mn")
+    return unicodedata.normalize("NFKC", bare.casefold())
+
+
+def query_or_refuse(text: str) -> str:
+    """A search query folded, after trimming spaces; refused when too long or holding a control character."""
+    trimmed = text.strip(" ")
+    if len(trimmed) > MAX_QUERY_CHARS:
+        message = f"a search of at most {MAX_QUERY_CHARS} characters"
+        raise ValueError(message)
+    if any(unicodedata.category(char) in _UNSEARCHABLE for char in trimmed):
+        message = "a search with no control characters"
+        raise ValueError(message)
+    return fold(trimmed)
+
+
+@dataclass(frozen=True, slots=True)
+class ShelfSummary:
+    """One shelf as a tile: its number to dial, its name (a style, or a country's code), its count."""
+
+    shelf: Shelf
+    number: str
+    name: str
+    stations: int
+
+
+@dataclass(frozen=True, slots=True)
+class ShelfFilter:
+    """A shelf list narrowed to one country (on a style shelf) or one style (on a country shelf), or not."""
+
+    country: str | None = None
+    style: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.country is not None and self.style is not None:
+            message = "a shelf filter names a country or a style, not both"
+            raise ValueError(message)
+        if self.country is not None and not is_country_code(self.country):
+            message = f"a country filter is two capital letters, not {self.country!r}"
+            raise ValueError(message)
+        if self.style is not None and self.style not in SHELF_KEYS:
+            message = f"a style filter is a shelf key 11 to 66, not {self.style!r}"
+            raise ValueError(message)
+
+    @property
+    def narrows(self) -> bool:
+        """Whether this filter leaves out any station at all."""
+        return self.country is not None or self.style is not None
+
+    def fits(self, shelf: Shelf) -> bool:
+        """Whether this filter means anything on ``shelf``: a country on a style shelf, a style on a country shelf."""
+        if self.country is not None:
+            return shelf.kind is ShelfKind.STYLE
+        if self.style is not None:
+            return shelf.kind is ShelfKind.COUNTRY
+        return True
+
+
+@dataclass(frozen=True, slots=True)
+class ShelfRow:
+    """One station of a shelf list: its permanent number there, and its short rank in the top six."""
+
+    number: str
+    short: str | None
+    station: LibraryStation
+
+
+@dataclass(frozen=True, slots=True)
+class Facet:
+    """One choice of a shelf's filter pulldown and how many stations it leaves."""
+
+    value: str
+    stations: int
+
+
+@dataclass(frozen=True, slots=True)
+class ShelfPage:
+    """One page of a shelf list, with the filter's choices for the whole shelf."""
+
+    summary: ShelfSummary
+    only: ShelfFilter
+    total: int
+    facets: tuple[Facet, ...]
+    rows: tuple[ShelfRow, ...]
+    next_after: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class SearchHit:
+    """A station a search found, with the number that dials it and the shelf that number stands on.
+
+    The shelf is what a favourite names, so the page can mark and set the heart of a hit without
+    asking again which shelf its number belongs to.
+    """
+
+    number: str
+    station: LibraryStation
+    shelf: Shelf
+
+
+class SpeakerState(StrEnum):
+    """What the page can truthfully say of a box: the service cannot tell standby from playing alone."""
+
+    IN_MULTIROOM = "in_multiroom"
+    ON_ITS_OWN = "on_its_own"
+    NOT_IN_MULTIROOM = "not_in_multiroom"
+
+
+@dataclass(frozen=True, slots=True)
+class SpeakerLine:
+    """One box as the page lists it."""
+
+    name: str
+    state: SpeakerState
+
+
+@dataclass(frozen=True, slots=True)
+class NowOn:
+    """What the house is on: the number dialled, its name, and for a library station its id and shelf."""
+
+    number: str | None
+    name: str | None
+    station: str | None
+    shelf: Shelf | None
+
+
+@dataclass(frozen=True, slots=True)
+class PageStatus:
+    """The page's heartbeat: the library's state, the house switch, what plays, and the boxes."""
+
+    library: LibraryStatus | None
+    house_on: bool
+    now: NowOn
+    speakers: tuple[SpeakerLine, ...]
+
+
+def speaker_lines(
+    names: Mapping[str, str], *, joined: Collection[str], out_of_multiroom: Collection[str]
+) -> tuple[SpeakerLine, ...]:
+    """Every known box by name: in the zone, switched out of multiroom by a person, or neither."""
+
+    def state(device_id: str) -> SpeakerState:
+        if device_id in joined:
+            return SpeakerState.IN_MULTIROOM
+        if device_id in out_of_multiroom:
+            return SpeakerState.ON_ITS_OWN
+        return SpeakerState.NOT_IN_MULTIROOM
+
+    lines = (SpeakerLine(name=name, state=state(device_id)) for device_id, name in names.items())
+    return tuple(sorted(lines, key=lambda line: line.name.casefold()))

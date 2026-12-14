@@ -28,6 +28,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library)
 - `src/soundtouch_zonemaster/domain/channellist.py`  -  The house's channels: the dialable numbers, the ladder, the list rule, and which numbers belong to the station library
 - `src/soundtouch_zonemaster/domain/library.py`  -  The station library: library numbers, shelves and their order, the daily update schedule
 - `src/soundtouch_zonemaster/domain/favourites.py`  -  The web page's favourite stations: a station and the shelf it was starred from, shown under its permanent number there; never a channel; at most `MAX_FAVOURITES` (100)
+- `src/soundtouch_zonemaster/domain/browse.py`  -  What the web page shows of the library and the house, as plain records: the search fold and its query refusal, the shelf filter, a shelf page, search hits, the boxes' lines; every list capped where it is defined
 - `src/soundtouch_zonemaster/domain/dialling.py`  -  One digit buffer per speaker, and the one wait time above all of them
 - `src/soundtouch_zonemaster/domain/calibration.py`  -  The gesture that starts a calibration, and the window it measures
 - `src/soundtouch_zonemaster/domain/state.py`  -  ZoneState: the house's state, what survives a restart
@@ -73,6 +74,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library)
   - `house_alarms.py`  -  The alarms, as rows: one per alarm, one per day it wakes, one per box, its days, and the pause
   - `house_library.py`  -  The station library, as rows: replaced whole by an update in one transaction, and read one pick at a time by a dial
   - `house_favourites.py`  -  The web page's favourites, as rows in the order starred: each read with its permanent number (a station that left the library stays listed, nameless and inactive); refused when full or not on that shelf
+  - `house_browse.py`  -  The library as the web page browses it, read-only: shelf tiles with their counts, one page of a shelf with its filter's choices, and the search, a streaming pass that holds one batch and its hits
   - `station_archive.py`  -  The downloaded station library, read straight out of its tarball as a stream: one member, one line at a time, nothing extracted
   - `station_line.py`  -  The station library's published format: one line of `stations/<cc>.jsonl`, and `styles.json`; a bad line is counted, not fatal
   - `house_store.py`  -  SqlHouseStore: the state, the channel list, the switch, the house preferences, the alarms, the station library and its favourites, in one database; `set_preferences` writes several preferences in one transaction (a calibration is stored whole or not at all)

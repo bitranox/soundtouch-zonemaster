@@ -38,6 +38,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from ..domain.alarm import Alarm, AlarmBook, AlarmDay
+    from ..domain.browse import SearchHit, ShelfFilter, ShelfPage, ShelfSummary
     from ..domain.channellist import ChannelList
     from ..domain.enums import ChannelEnd
     from ..domain.events import SpeakerEvent
@@ -209,6 +210,23 @@ class HouseStore(Protocol):
         """Unstar ``favourite``; nothing when it was not starred."""
         ...
 
+    def library_shelves(self, *, order: ShelfOrder) -> tuple[ShelfSummary, ...]:
+        """Every named style shelf, then every numbered country shelf, each with its active station count."""
+        ...
+
+    def shelf_page(
+        self, shelf: Shelf, *, only: ShelfFilter, after: int, limit: int, order: ShelfOrder
+    ) -> ShelfPage | None:
+        """One page of ``shelf``, narrowed by ``only``; None for a shelf with no name or number.
+
+        A filter that means nothing on that shelf (a style on a style shelf) is refused with ``ValueError``.
+        """
+        ...
+
+    def search_library(self, folded: str, *, limit: int, order: ShelfOrder) -> tuple[SearchHit, ...]:
+        """At most ``limit`` active numbered stations whose folded name holds ``folded``, best-voted first."""
+        ...
+
 
 class OpenHouseStore(Protocol):
     """A store over one database, not yet opened. Opening it is the first thing that touches it.
@@ -309,6 +327,14 @@ class ServiceStore(Protocol):
     def add_favourite(self, favourite: Favourite, *, now: datetime) -> Awaitable[None]: ...
 
     def remove_favourite(self, favourite: Favourite) -> Awaitable[None]: ...
+
+    async def library_shelves(self, *, order: ShelfOrder) -> tuple[ShelfSummary, ...]: ...
+
+    async def shelf_page(
+        self, shelf: Shelf, *, only: ShelfFilter, after: int, limit: int, order: ShelfOrder
+    ) -> ShelfPage | None: ...
+
+    async def search_library(self, folded: str, *, limit: int, order: ShelfOrder) -> tuple[SearchHit, ...]: ...
 
 
 class StoreOffTheLoop(Protocol):

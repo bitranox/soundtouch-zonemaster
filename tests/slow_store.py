@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from soundtouch_zonemaster.application.options import ChannelsExport
     from soundtouch_zonemaster.application.ports import HouseStore
     from soundtouch_zonemaster.domain.alarm import Alarm, AlarmBook, AlarmDay
+    from soundtouch_zonemaster.domain.browse import SearchHit, ShelfFilter, ShelfPage, ShelfSummary
     from soundtouch_zonemaster.domain.channellist import ChannelList
     from soundtouch_zonemaster.domain.favourites import Favourite, FavouriteRow
     from soundtouch_zonemaster.domain.library import LibraryPick, LibraryReport, LibraryStatus, Shelf, ShelfOrder
@@ -212,3 +213,17 @@ class SlowStore:
     def remove_favourite(self, favourite: Favourite) -> None:
         self._called("remove_favourite")
         self._real.remove_favourite(favourite)
+
+    def library_shelves(self, *, order: ShelfOrder) -> tuple[ShelfSummary, ...]:
+        self._called("library_shelves")
+        return self._real.library_shelves(order=order)
+
+    def shelf_page(
+        self, shelf: Shelf, *, only: ShelfFilter, after: int, limit: int, order: ShelfOrder
+    ) -> ShelfPage | None:
+        self._called("shelf_page")
+        return self._real.shelf_page(shelf, only=only, after=after, limit=limit, order=order)
+
+    def search_library(self, folded: str, *, limit: int, order: ShelfOrder) -> tuple[SearchHit, ...]:
+        self._called("search_library")
+        return self._real.search_library(folded, limit=limit, order=order)
