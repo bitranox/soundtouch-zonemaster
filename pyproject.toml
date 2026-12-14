@@ -7,7 +7,7 @@ name = "soundtouch-zonemaster"
 version = "0.6.4"
 description = "A software zone master for Bose SoundTouch speakers, and the protocol research behind it"
 readme = "README.md"
-requires-python = ">=3.12"
+requires-python = ">=3.15"
 license = "MIT"
 authors = [{ name = "Robert Nowotny" }]
 keywords = ["soundtouch", "bose", "multiroom", "zone", "protobuf"]
@@ -19,9 +19,6 @@ classifiers = [
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
-    "Programming Language :: Python :: 3.14",
     "Programming Language :: Python :: 3.15",
     "Topic :: Multimedia :: Sound/Audio",
     "Typing :: Typed",
@@ -130,7 +127,7 @@ allow-direct-references = true
 
 [tool.ruff]
 line-length = 120
-target-version = "py312"
+target-version = "py315"
 # protoc writes src/soundtouch_zonemaster/adapters/soundtouch/pb; it is regenerated from research/proto and never hand-edited.
 extend-exclude = ["src/soundtouch_zonemaster/adapters/soundtouch/pb/**/*_pb2.py", "src/soundtouch_zonemaster/adapters/soundtouch/pb/**/*_pb2.pyi"]
 

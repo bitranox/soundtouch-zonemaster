@@ -1,6 +1,6 @@
 #!/usr/bin/env -S uv run --script
 # /// script
-# requires-python = ">=3.12"
+# requires-python = ">=3.15"
 # dependencies = ["pydantic>=2.13.5", "rich-click>=1.9.9", "lib_cli_exit_tools>=2.3.4",
 #                 "lib_layered_config>=5.6.2"]
 # ///

@@ -1,6 +1,6 @@
 #!/usr/bin/env -S uv run --script
 # /// script
-# requires-python = ">=3.12"
+# requires-python = ">=3.15"
 # dependencies = ["websockets>=15.0", "pydantic>=2.13.5", "rich-click>=1.9.9",
 #                 "lib_cli_exit_tools>=2.3.4"]
 # ///
