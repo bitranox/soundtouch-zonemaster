@@ -23,6 +23,7 @@ config.d/50-dialling.toml    [dialling]    how a channel number is typed on the 
 config.d/55-volume.toml      [volume]      how long a joining box's volume takes to climb back up
 config.d/60-switch.toml      [switch]      how quickly the switch row in the house database
                                            is noticed
+config.d/65-web.toml         [web]         the web page: who may open it, its port, its names
 config.d/70-observer.toml    [observer]    each speaker's notification channel
 config.d/80-prototype.toml   [prototype]   the prototype master, and the boxes it must never touch
 config.d/90-mpd.toml         [mpd]         the Music Player Daemon beside the service
@@ -156,7 +157,7 @@ An `mpd` channel plays music or audiobooks from your own collection through the
 [Music Player Daemon](https://www.musicpd.org/) running beside the service. The service only tells
 MPD what to play; the speakers fetch the sound from MPD's `httpd` output, an HTTP MP3 stream, so
 MPD needs one, and every `mpd` channel's `url` is that output's address (for example
-`http://192.168.1.10:8000`, the machine's LAN address, not `127.0.0.1`). The service reaches MPD's
+`http://192.0.2.10:8000`, the machine's LAN address, not `127.0.0.1`). The service reaches MPD's
 control port through `[mpd] host` and `[mpd] port` (`127.0.0.1:6600` by default). A channel names
 either a stored playlist (`mpd_entry`) or a directory (`mpd_directory`); the house remembers the
 place in each channel, and `[mpd] rewind_s` is how far back it starts when the house returns to it.
@@ -204,6 +205,12 @@ soundtouch-zonemaster-service prefs unset volume.fade_s            # the config 
 
 A calibration on the remote sets the two dialling preferences. `config` shows a stored preference
 too, over the file value it replaces.
+
+## The web page
+
+The page is off until `[web] allowed_subnets` names a subnet; `[web] port` (8400) and
+`[web] host_names` decide where it answers and by what names. What it shows, and what each of the
+three settings does, is in [Web interface](web-interface.md#turning-it-on).
 
 ## Lifestyle consoles
 

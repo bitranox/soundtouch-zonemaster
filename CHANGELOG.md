@@ -170,6 +170,64 @@ All notable changes to this project are documented here. The format follows
   channel is 21. The pause after the last digit tells 21 from 2111, so a library number is dialled
   without a pause between its digits. Migration 0004 adds the library's tables and refuses a
   database whose channel list already holds a library number.
+- The house's web page, for a phone first and a tablet second, served by the zone service itself
+  (uvicorn on the service's own event loop) at `zone.bind_ip` on port 8400. It shows whether the
+  house is on, what it is on and which speakers are in multiroom; it browses the station library by
+  genre and by country, narrows a genre shelf to one country and a country shelf to one genre,
+  searches station names (ignoring case and accents) and library numbers, lists the house's own
+  channels, and keeps favourites. It speaks English, German and Russian, starting in the browser's
+  language, and serves its own fonts: it loads nothing from anywhere else. Playing a station from
+  the page is not built yet; its play and stop buttons, next and previous, the volume, the power
+  buttons, the speaker controls, Books and Phone show "Not integrated yet". See
+  [Web interface](docs/guide/web-interface.md).
+- A `[web]` configuration section (`65-web.toml`): `port` (8400), `allowed_subnets` (at most 32,
+  each `address/prefix` with no host bits) and `host_names` (at most 16, lower case). The page is
+  OFF as shipped: while `allowed_subnets` is empty no port is opened and the log says
+  `page: off - web.allowed_subnets names no subnet`; with one named it says
+  `page: http://192.0.2.10:8400/ for 192.0.2.0/24`. A port the zone uses (8090, 40002, 40003, 40005,
+  40030) or MPD's control port is refused at startup by name. A port something else holds does not
+  stop the house: one line says `page: not served, the house runs on without it: cannot listen on
+  192.0.2.10:8400: taken`, and the zone is held as before.
+- Who may open the page is decided by the TCP peer's address alone; `X-Forwarded-For` is never
+  believed. A peer outside `allowed_subnets` gets 403 on every path, and the log names its address
+  once (`page: refused 198.51.100.7, outside web.allowed_subnets`). A `Host` that is neither the
+  page's own address nor a `host_names` entry gets 421, which keeps a site on the internet from
+  reaching the page through a name it pointed at the page's address. Every answer carries a
+  `Content-Security-Policy` of `default-src 'self'`, `X-Content-Type-Options: nosniff` and
+  `Referrer-Policy: no-referrer`. What the page answered in a run on the loopback with a test house
+  (addresses replaced by documentation ones):
+
+  ```
+  $ curl -s http://192.0.2.10:8400/api/v1/status                 # from inside the subnets
+  {"library":{"sha":"0123456789ab","loaded_at":"2026-12-14T17:57:22.653983+00:00","age_s":10800,"stations":41237},"house_on":true,"now":{"number":"21111","name":"Station 1","station":"00000000-0000-0000-0000-000000000001","shelf":{"kind":"style","key":"11"}},"speakers":[{"name":"Room1","state":"in_multiroom"},{"name":"Room2","state":"in_multiroom"},{"name":"Room6","state":"not_in_multiroom"}],"languages":["de","en","ru"]}
+  $ curl -s -i http://192.0.2.10:8400/api/v1/status              # from 198.51.100.7, outside them
+  HTTP/1.1 403 Forbidden
+  content-type: application/json
+  content-length: 35
+  content-security-policy: default-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; object-src 'none'
+  x-content-type-options: nosniff
+  referrer-policy: no-referrer
+  connection: close
+
+  {"ok": false, "error": "forbidden"}
+  ```
+- A JSON API under `/api/v1`, which the page itself reads: `status`, `shelves`,
+  `shelves/{style|country}/{key}` (`?only=` narrows, `?after=` pages on, 50 stations a page),
+  `search?q=` (at most 64 characters, 30 hits, one search at a time), `channels`, `favourites`,
+  and `PUT`/`DELETE favourites/{station}/{kind}/{key}`. A refusal is
+  `{"ok": false, "error": "<code>"}`. Nothing the page asks of the house database runs on the
+  event loop: every read goes through the store worker and waits at most 5 seconds, after which the
+  page is told `busy` (503) while the zone, its clock and its frames go on. A request body is held
+  to 4096 bytes (413). uvicorn installs no signal handler, so SIGINT still reaches the service and
+  stands the house down as before; the page is stopped after the stand-down, and the service
+  waits at most 4 seconds for it.
+- Favourite stations, kept in the house database (migration 0005 adds the `favourite` table): a
+  station and the shelf it was starred from, shown under its permanent number on that shelf, at
+  most 100. A station that later leaves the library stays listed without a name and still counts
+  toward the 100.
+- New runtime dependencies `starlette>=1.10.0` and `uvicorn>=0.56.0`, and a twelfth import-linter
+  contract, "The web framework stays inside the web adapter": nothing outside `adapters/web/`
+  names `starlette` or `uvicorn`.
 
 ### Notes
 - Since 0.6.2 the house database has held five alarm tables (migration 0003), which the 0.6.2

@@ -10,7 +10,8 @@
 - **The network.** The speakers connect back to the master on the address you give as
   `--bind-ip`: TCP 8090, 40002, 40003 and 40030, and UDP 40005. The master in turn reaches every
   speaker on its own HTTP port 8090 and its notification WebSocket on 8080 (`[observer] port`).
-  A firewall between them must let all of these through.
+  A firewall between them must let all of these through. The web page, once turned on, answers
+  on TCP 8400 (`[web] port`) at the same address (see [Web interface](web-interface.md)).
 - **Reserved ports.** The protocol fixes the master's ports, and 40002, 40003, 40005 and 40030 lie
   inside Linux's default ephemeral range (32768 to 60999). Any outbound connection, including the
   service's own long-lived WebSockets to the speakers, can be handed one as its source port, and
@@ -25,7 +26,7 @@
 ## Running the service
 
 ```bash
-soundtouch-zonemaster-service --bind-ip 192.168.1.10 --database /var/lib/soundtouch-zonemaster/house.sqlite
+soundtouch-zonemaster-service --bind-ip 192.0.2.10 --database /var/lib/soundtouch-zonemaster/house.sqlite
 ```
 
 The service creates the house database on its first start and brings its schema up to date on
@@ -126,9 +127,9 @@ speaker whose stored presets supply the station.
 
 ```bash
 soundtouch-zonemaster \
-    --bind-ip 192.168.1.10 \
-    --slave 192.168.1.21 \
-    --preset-from 192.168.1.21 \
+    --bind-ip 192.0.2.10 \
+    --slave 192.0.2.21 \
+    --preset-from 192.0.2.21 \
     --preset 1
 ```
 
@@ -139,10 +140,10 @@ running, which is the case the timeline work exists for:
 
 ```bash
 soundtouch-zonemaster \
-    --bind-ip 192.168.1.10 \
-    --slave 192.168.1.21 \
-    --late-slave 192.168.1.22 --join-after 30 \
-    --preset-from 192.168.1.21 --preset 1 --duration 120
+    --bind-ip 192.0.2.10 \
+    --slave 192.0.2.21 \
+    --late-slave 192.0.2.22 --join-after 30 \
+    --preset-from 192.0.2.21 --preset 1 --duration 120
 ```
 
 The `sync` lines it logs are the instrument: they report how far each speaker is from the zone, in

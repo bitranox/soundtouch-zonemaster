@@ -2,7 +2,7 @@
 
 ## Status
 
-Complete (v0.6.4: the template rebuild, the house database, the station library)
+Complete (v0.6.4: the template rebuild, the house database, the station library; unreleased: the web page)
 
 ---
 
@@ -29,6 +29,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library)
 - `src/soundtouch_zonemaster/domain/library.py`  -  The station library: library numbers, shelves and their order, the daily update schedule
 - `src/soundtouch_zonemaster/domain/favourites.py`  -  The web page's favourite stations: a station and the shelf it was starred from, shown under its permanent number there; never a channel; at most `MAX_FAVOURITES` (100)
 - `src/soundtouch_zonemaster/domain/browse.py`  -  What the web page shows of the library and the house, as plain records: the search fold and its query refusal, the shelf filter, a shelf page, search hits, the boxes' lines; every list capped where it is defined
+- `src/soundtouch_zonemaster/domain/webaccess.py`  -  Who may open the web page, judged on the TCP peer alone: AllowedSubnets (`web.allowed_subnets`, at most `MAX_SUBNETS` (32), no host bits; empty means no page) and PageAddress (where the page listens, and every name a browser may give it in `Host`: its own address with or without the port, and `web.host_names`, at most `MAX_HOST_NAMES` (16))
 - `src/soundtouch_zonemaster/domain/dialling.py`  -  One digit buffer per speaker, and the one wait time above all of them
 - `src/soundtouch_zonemaster/domain/calibration.py`  -  The gesture that starts a calibration, and the window it measures
 - `src/soundtouch_zonemaster/domain/state.py`  -  ZoneState: the house's state, what survives a restart
@@ -80,6 +81,14 @@ Complete (v0.6.4: the template rebuild, the house database, the station library)
   - `station_line.py`  -  The station library's published format: one line of `stations/<cc>.jsonl`, and `styles.json`; a bad line is counted, not fatal
   - `house_store.py`  -  SqlHouseStore: the state, the channel list, the switch, the house preferences, the alarms, the station library and its favourites, in one database; `set_preferences` writes several preferences in one transaction (a calibration is stored whole or not at all)
   - `store_worker.py`  -  StoreWorker, the ServiceStore the service calls: the house store off the event loop on one daemon thread of its own, every call run in the order asked; writes queued when called and kept when their awaiter is cancelled; a close that waits at most `STOP_BOUND_S` (10 s) and says what it left behind
+- `src/soundtouch_zonemaster/adapters/web/`  -  The web page: a Starlette app served by uvicorn on the service's own event loop; the only family that names `starlette` or `uvicorn`, and it reaches the house only through `HouseFace`. `__init__.py` exports `open_page_server`, the one name the composition root takes:
+  - `server.py`  -  UvicornPageServer, the PageServer: binds `zone.bind_ip`:`web.port` itself (a bind failure is PageServerError, "taken" or the OS reason), installs no signal handler, believes no `X-Forwarded-For`, keeps uvicorn's loggers quiet (access silent, errors from WARNING up into the narration once a minute), and a cancelled serve stops within `PAGE_STOP_BOUND_S`
+  - `guard.py`  -  PageGuard, pure ASGI middleware ahead of routing: 403 for a peer outside the subnets, 421 for a `Host` that is not the page's, 413 past `MAX_BODY_BYTES` (4096, read whole before any route runs); the security headers (CSP `default-src 'self'`, `nosniff`, `no-referrer`) on every answer
+  - `app.py`  -  build_app: the shell, its files and the JSON API under `/api/v1` (status, shelves, one shelf, search, channels, favourites and their PUT/DELETE); every error answered `{ok: false, error: <code>}`; one search at a time (429)
+  - `models.py`  -  Each request value checked as a raw string against an explicit pattern before it becomes a domain record (RefusedError, 400); the answers as JSON
+  - `lines.py`  -  How often the page may speak in the log: each refused address named once (at most `MAX_REFUSED_PEERS`, 64), a failure once per code per minute
+  - `static.py`  -  StaticBundle: the page's files read once at start into a dict and served by exact key (capped at `MAX_BUNDLE_FILES` and `MAX_BUNDLE_BYTES`), never by joining request text to a path
+  - `static/`  -  `index.html`, `app.css`, the ES modules under `js/` (one per view under `js/views/`), the catalogs `i18n/<code>.json` (en, de, ru; one file per language), and the self-hosted fonts with their OFL licences
 - `src/soundtouch_zonemaster/adapters/http_client.py`  -  Every httpx client, built with no timeout of its own: each call's deadline is asyncio's, because an anyio deadline can swallow a stop
 - `src/soundtouch_zonemaster/adapters/netguard.py`  -  Where a fetch of a library station may connect: public addresses only, checked per request, per redirect and on every resolved address (a top-level adapter in no family, like `http_client.py`; the curator's stream check uses it too)
 - `src/soundtouch_zonemaster/adapters/aftertouch/registry.py`  -  Who the speakers are, read from AfterTouch's own device list
@@ -147,6 +156,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library)
 - `adapters/config/defaultconfig.d/50-dialling.toml`  -  Dialling: the window digits are collected in and the hold threshold (`window_s`, `hold_threshold_s`, both house preferences)
 - `adapters/config/defaultconfig.d/55-volume.toml`  -  The fade-in a joining box climbs back up in (a house preference)
 - `adapters/config/defaultconfig.d/60-switch.toml`  -  Switch poll interval
+- `adapters/config/defaultconfig.d/65-web.toml`  -  The web page: `port` (8400), `allowed_subnets` (empty, so no page) and `host_names`
 - `adapters/config/defaultconfig.d/70-observer.toml`  -  Each speaker's notification channel: its `port` (8080) and the reconnect backoff
 - `adapters/config/defaultconfig.d/80-prototype.toml`  -  `[prototype] never_touch`, shipped empty (a house names its own boxes in its host layer)
 - `adapters/config/defaultconfig.d/90-mpd.toml`  -  Where MPD answers, and how far back an MPD channel starts (the rewind, a house preference)
@@ -168,6 +178,9 @@ Complete (v0.6.4: the template rebuild, the house database, the station library)
 - `tests/test_store_worker.py`  -  The store off the loop: one thread, the order asked, bounded close
 - `tests/test_deploy_service.py`  -  A deploy against a fake systemd and a fake house that keep state; the real helper once
 - `tests/test_service_venv.py`, `tests/test_service_venv_old_package.py`  -  The helper against a real SQLite house, under this package and under v0.5.2's
+- `tests/test_webaccess.py`, `tests/test_web_config.py`  -  Who may open the page, and the `[web]` scope through the options record
+- `tests/test_web_app.py`, `tests/test_web_server.py`  -  The guard and the routes through httpx's ASGI transport; the real uvicorn server on loopback (bind failure, bounded stop, no signal handlers)
+- `tests/test_web_catalogs.py`, `tests/test_web_static_rules.py`  -  Every catalog holds exactly the English keys and every refusal's text; the static files keep the CSP's rules (no inline style, nothing fetched from outside, no script writing HTML from text)
 - `tests/hang_watchdog.py`  -  pytest plugin that dumps tasks, servers and sockets INSIDE a hang and kills the run; armed by itself when `CI=true`, opt-in locally with `-p hang_watchdog`
 - `tests/registry_double.py`, `tests/speaker_double.py`  -  Real-ish fakes the loopback drives over real sockets
 
@@ -190,6 +203,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library)
 | `adapters/config/`          | Adapters    | Six-layer configuration                                                                           |
 | `adapters/logging/`         | Adapters    | The narration adapter                                                                             |
 | `adapters/cli/`             | Adapters    | rich-click commands, envelopes, safe console                                                      |
+| `adapters/web/`             | Adapters    | The web page: Starlette routes, the guard, uvicorn on the service loop, the static files          |
 | `adapters/http_client.py`   | Adapters    | Every httpx client, with no deadline of its own (in no family)                                    |
 | `adapters/netguard.py`      | Adapters    | The public-addresses-only guard for library fetches (in no family)                                |
 | `composition/`              | Composition | build_production(): one adapter per port                                                          |
@@ -197,22 +211,23 @@ Complete (v0.6.4: the template rebuild, the house database, the station library)
 
 ### Import Enforcement
 
-Layer boundaries enforced via the eleven `import-linter` contracts in `pyproject.toml` (module names
+Layer boundaries enforced via the twelve `import-linter` contracts in `pyproject.toml` (module names
 relative to `soundtouch_zonemaster`, in pyproject's order; external packages are included, and
 imports under `TYPE_CHECKING` are excluded):
 - **Domain is pure (no adapter dependencies)** (forbidden): `domain` imports neither `adapters` nor `composition`
 - **Clean Architecture layers** (layers): `__main__` -> `entry` -> `composition` -> `adapters` -> `application` -> `domain`, each importing only those below it
-- **Domain and application speak no framework** (forbidden): `domain` and `application` import none of `pydantic`, `pydantic_xml`, `httpx`, `websockets`, `google`, `lib_layered_config`, `lib_cli_exit_tools`, `rich_click`, `click`, `sqlalchemy`, `alembic` (the pure records are frozen dataclasses; pydantic stays in the adapters)
+- **Domain and application speak no framework** (forbidden): `domain` and `application` import none of `pydantic`, `pydantic_xml`, `httpx`, `websockets`, `google`, `lib_layered_config`, `lib_cli_exit_tools`, `rich_click`, `click`, `sqlalchemy`, `alembic`, `starlette`, `uvicorn` (the pure records are frozen dataclasses; pydantic stays in the adapters)
 - **The house policies decide independently** (independence): `domain.membership`, `domain.dialling`, `domain.longpress`, `domain.presses`, `domain.housevolume`, `domain.alarm` import none of one another
 - **The shared application core depends on neither program's chain** (forbidden): `application.outcome`, `application.errors` and `application.options` import neither `application.zone_service` nor `application.prototype`
-- **The adapter families do not reach into each other** (independence): `adapters.soundtouch`, `adapters.aftertouch`, `adapters.files`, `adapters.logging`, `adapters.config`, `adapters.mpd`, `adapters.stations` (`adapters.cli` is not in it: it is the boundary that reaches the others)
-- **The generated protobuf stays inside the SoundTouch adapter** (forbidden): `domain`, `application`, `adapters.files`, `adapters.aftertouch`, `adapters.cli`, `adapters.logging`, `adapters.config`, `adapters.mpd`, `adapters.stations` import neither `adapters.soundtouch.pb` nor `google`
-- **The database library stays inside the house store** (forbidden, `allow_indirect_imports`): `domain`, `application`, `adapters.soundtouch`, `adapters.aftertouch`, `adapters.logging`, `adapters.config`, `adapters.mpd`, `adapters.stations`, `adapters.cli`, `composition`, `entry` import neither `sqlalchemy` nor `alembic` directly (indirect imports are allowed, because composition and the CLI reach the store)
+- **The adapter families do not reach into each other** (independence): `adapters.soundtouch`, `adapters.aftertouch`, `adapters.files`, `adapters.logging`, `adapters.config`, `adapters.mpd`, `adapters.stations`, `adapters.web` (`adapters.cli` is not in it: it is the boundary that reaches the others)
+- **The generated protobuf stays inside the SoundTouch adapter** (forbidden): `domain`, `application`, `adapters.files`, `adapters.aftertouch`, `adapters.cli`, `adapters.logging`, `adapters.config`, `adapters.mpd`, `adapters.stations`, `adapters.web` import neither `adapters.soundtouch.pb` nor `google`
+- **The database library stays inside the house store** (forbidden, `allow_indirect_imports`): `domain`, `application`, `adapters.soundtouch`, `adapters.aftertouch`, `adapters.logging`, `adapters.config`, `adapters.mpd`, `adapters.stations`, `adapters.cli`, `composition`, `entry`, `adapters.web` import neither `sqlalchemy` nor `alembic` directly (indirect imports are allowed, because composition and the CLI reach the store)
 - **The composition root names no protobuf itself** (forbidden, `allow_indirect_imports`): `composition` imports neither `adapters.soundtouch.pb` nor `google` directly (wiring necessarily names adapters that do)
 - **The two programs' chains are independent** (independence): `application.prototype` and `application.zone_service`
 - **The two commands are independent** (independence): `adapters.cli.prototype` and `adapters.cli.service`
+- **The web framework stays inside the web adapter** (forbidden, `allow_indirect_imports`): `domain`, `application`, every other adapter family, `adapters.cli`, `adapters.http_client`, `adapters.netguard`, `__main__`, `composition` and `entry` import neither `starlette` nor `uvicorn` directly (the composition root reaches them only through `adapters.web.open_page_server`)
 
-Run `lint-imports` to verify; the gate must say `11 kept, 0 broken`.
+Run `lint-imports` to verify; the gate must say `12 kept, 0 broken`.
 
 ---
 
@@ -312,6 +327,9 @@ ships empty; a house names its own boxes in its host layer
 The options `--station-url`, `--seed-from`, `--channel-file`, `--switch-file` and `--state-file`
 are gone: a unit still passing one is refused as an unknown option, exit 2. The channel list is
 seeded from the presets of the first box somebody switches on.
+
+The `[web]` settings (`web.port`, `web.allowed_subnets`, `web.host_names`) have no option of
+their own: they come from the configuration layers, or from `--set` for one run.
 
 **Every setting may live in a configuration file**, read through `lib_layered_config` in the
 precedence `defaults -> app -> host -> user -> dotenv -> env`, with the command line above all
@@ -413,4 +431,4 @@ Never run two suites at once: the tests bind fixed ports 40002/40003/40005/40030
 
 ---
 
-**Last Updated:** 2026-12-14 (the station library, the documentation overhaul)
+**Last Updated:** 2026-12-14 (the station library, the documentation overhaul, the web page)

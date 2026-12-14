@@ -46,8 +46,8 @@ runs on a small Linux machine in your home and gives them back what the cloud to
   chapters, turns the whole house louder or quieter, and takes a room out of the group or brings it
   back. So the whole house is usable by people who do not use smartphone apps or are not at ease
   with technology: see [Operating with the remote](docs/guide/remote.md).
-- **A web interface for phone and tablet** (planned, the design is done): browse and search the
-  stations, keep favourites and play from the sofa. See [Web interface](#web-interface).
+- **A web interface for phone and tablet**: browse and search the stations and keep favourites
+  from the sofa; playing from it comes next. See [Web interface](#web-interface).
 
 Nothing is installed on the speakers and no firmware is changed. How the master does it, the
 protocol and the measurements behind it, is in [How it works](docs/guide/how-it-works.md).
@@ -74,7 +74,7 @@ speakers. Nothing is installed on the speakers and no firmware is changed.
 ```bash
 uv tool install soundtouch-zonemaster                         # both commands on the PATH
 soundtouch-zonemaster-service config-deploy --target user     # your own copy of every setting
-soundtouch-zonemaster-service --bind-ip 192.168.1.10 --database ~/house.sqlite
+soundtouch-zonemaster-service --bind-ip 192.0.2.10 --database ~/house.sqlite
 ```
 
 The service does not take speaker addresses: it asks a self-hosted SoundTouch cloud replacement
@@ -105,13 +105,13 @@ The SoundTouch remote (or the keys on a speaker) controls the whole house, no ap
 
 ## Web interface
 
-A web page for the service is on its way: browse the station library by country and by genre,
-search, keep favorites, and play a station from your phone or tablet. These screens are the
-approved design; the page is not built yet.
+The service serves a web page for phone and tablet: browse the station library by country and by
+genre, search, keep favorites, and see which speakers are in multiroom. It is off until
+`[web] allowed_subnets` names your network; playing a station from it comes next.
 
 ![Now playing, on a phone](docs/images/web-interface/now-playing.png)
 
-[Web interface](docs/guide/web-interface.md) shows every screen and what the first build covers.
+[Web interface](docs/guide/web-interface.md) shows every screen and how to turn the page on.
 
 ## Documentation
 
@@ -123,7 +123,7 @@ approved design; the page is not built yet.
 | [Usage](docs/guide/usage.md)                      | running the prototype master and the service under systemd, reserved ports, the remote's keys         |
 | [Operating with the remote](docs/guide/remote.md) | every key on the remote, and what it does for the whole house                                         |
 | [Key mappings](keymappings.md)                    | what every remote key does, in every state of the box and the house                                   |
-| [Web interface](docs/guide/web-interface.md)      | the approved design of the coming web page, screen by screen                                          |
+| [Web interface](docs/guide/web-interface.md)      | the web page: turning it on, who may open it, every screen and the JSON behind it                     |
 | [Testing](docs/guide/testing.md)                  | the gate, pytest alone, the hardware and PostgreSQL tests, the guards, and what CI runs               |
 | [Development](docs/guide/development.md)          | the recovered protobuf schemas, the repository layout, protocol rules, regenerating the protobuf code |
 | [Changelog](CHANGELOG.md)                         | what changed, and why                                                                                 |

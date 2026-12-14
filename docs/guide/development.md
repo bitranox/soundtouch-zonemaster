@@ -30,13 +30,15 @@ src/soundtouch_zonemaster/    the master, in the layered package: clock (UDP 400
                               data (40003, 40030), HTTP (8090); domain, application, adapters,
                               composition
   domain/               the pure rules as frozen dataclasses: wire enums, frames, timeline, membership,
-                        dialling, channellist, presses, preferences, the station library, state
-  application/          ports and the option records; the service loop as a chain of ten classes,
+                        dialling, channellist, presses, preferences, the station library, state,
+                        and what the web page shows and who may open it
+  application/          ports and the option records; the service loop as a chain of eleven classes,
                         one file each; the prototype's run loop
   adapters/             everything that speaks or serves: the zone protocol over the wire (ZoneMaster,
                         placement, channels, source, clock, ipc, pb), the house database and its
                         migrations, MPD's control port, the station data repo, the address guard,
-                        the speaker registry, the six-layer config, the rich-click CLI
+                        the speaker registry, the six-layer config, the rich-click CLI, and the
+                        web page (Starlette and uvicorn, its static files and catalogs)
   composition/          the one module naming both sides: build_production() wires one adapter per port
 docs/                   the guide pages, the module reference, notes, the web page screenshots
 examples/systemd/       a sample unit for the service, and an MPD drop-in that keeps its io_uring
