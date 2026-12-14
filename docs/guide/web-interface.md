@@ -125,5 +125,6 @@ too. It changes nothing in the house except the favourites.
 
 A refusal is `{"ok": false, "error": "<code>"}`: `refused` (400, a value the page never sends),
 `forbidden` (403), `not_found` and `not_on_the_shelf` (404), `full` (409, a hundred favourites
-already), `too_large` (413), `misdirected` (421), `busy` (429 while another search runs, or 503
-when the house database did not answer within 5 seconds) and `unavailable` (503).
+already), `timeout` (408, a request body that did not arrive within 5 seconds), `too_large`
+(413), `misdirected` (421), `busy` (429 while another search runs, or 503 when the house database
+did not answer within 5 seconds) and `unavailable` (503).

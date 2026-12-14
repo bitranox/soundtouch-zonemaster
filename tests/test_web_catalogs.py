@@ -20,7 +20,18 @@ _PLACEHOLDER = re.compile(r"\{[a-z_]+\}")
 # without its error.<code> text fails here, not as a raw code on somebody's screen.
 _CODE_IN_SOURCE = re.compile(r"""\b(?:_error|_refuse)\((?:send, )?\d+, "([a-z_]+)\"""")
 _REFUSAL_CODES = frozenset(
-    {"forbidden", "misdirected", "not_found", "refused", "too_large", "busy", "unavailable", "full", "not_on_the_shelf"}
+    {
+        "forbidden",
+        "misdirected",
+        "not_found",
+        "refused",
+        "timeout",
+        "too_large",
+        "busy",
+        "unavailable",
+        "full",
+        "not_on_the_shelf",
+    }
 )
 
 

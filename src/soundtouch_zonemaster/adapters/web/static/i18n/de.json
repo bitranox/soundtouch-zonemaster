@@ -35,6 +35,7 @@
   "error.not_found": "Nicht gefunden.",
   "error.not_on_the_shelf": "Dieser Sender ist nicht mehr in diesem Regal.",
   "error.refused": "Das Haus hat diese Anfrage abgelehnt.",
+  "error.timeout": "Die Anfrage kam nicht rechtzeitig an.",
   "error.too_large": "Die Anfrage war zu groß.",
   "error.unavailable": "Das Haus antwortet gerade nicht.",
   "fav.add": "Zu Favoriten: {name}",

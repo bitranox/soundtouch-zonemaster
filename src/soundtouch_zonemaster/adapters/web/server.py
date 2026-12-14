@@ -12,10 +12,11 @@ a stamp. While the page serves, the access logger is silent and ``uvicorn.error`
 WARNING up, into the service's narration, once a minute at most: a host that sends junk decides
 how often uvicorn warns.
 
-Every request head has a deadline, ``HEAD_TIMEOUT_S``, which uvicorn does not give it: a
-connection that opens and says nothing would otherwise hold one of the page's sixteen slots for
-good, and sixteen of them, from any address on the LAN, would answer every later request 503
-until the service restarts.
+Every request head has a deadline, ``HEAD_TIMEOUT_S``, which uvicorn does not give it, and the
+guard gives the body after it the same (``guard.REQUEST_TIMEOUT_S``): a connection that opens and
+says nothing, or sends a head and then never its body, would otherwise hold one of the page's
+sixteen slots for good, and fifteen of them, from any address on the LAN, would answer every later
+request 503 until the service restarts (uvicorn counts the connection asking as the sixteenth).
 
 And a service stop that lands in a request is carried out of uvicorn to ``serve``'s caller:
 uvicorn answers whatever a request raises with a 500 and serves on, which would turn the stop
@@ -38,6 +39,7 @@ from uvicorn.protocols.http.h11_impl import H11Protocol
 from ...application.errors import PageServerError
 from ...application.ports import PAGE_STOP_BOUND_S
 from .app import FAILURE_LINE_EVERY_S, build_app
+from .guard import REQUEST_TIMEOUT_S
 from .lines import OncePer
 from .static import STATIC_ROOT, StaticBundle
 from .stops import is_a_stop
@@ -54,8 +56,7 @@ if TYPE_CHECKING:
 
 __all__ = ["HEAD_TIMEOUT_S", "UVICORN_LOGGERS", "open_page_server"]
 
-_KEEP_ALIVE_S: Final = 5
-HEAD_TIMEOUT_S: Final = float(_KEEP_ALIVE_S)
+HEAD_TIMEOUT_S: Final = float(REQUEST_TIMEOUT_S)
 """How long a connection may take to send a complete request head: after it opens, and after each answer.
 
 The same five seconds a kept-alive connection gets to start its next request, so an open
@@ -190,7 +191,7 @@ class UvicornPageServer:
             ws="none",
             lifespan="off",
             limit_concurrency=_MAX_CONNECTIONS,
-            timeout_keep_alive=_KEEP_ALIVE_S,
+            timeout_keep_alive=REQUEST_TIMEOUT_S,
             timeout_graceful_shutdown=int(_GRACEFUL_S),
             backlog=_BACKLOG,
             h11_max_incomplete_event_size=_MAX_HEAD_BYTES,

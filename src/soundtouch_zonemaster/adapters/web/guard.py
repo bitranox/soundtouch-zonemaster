@@ -11,10 +11,17 @@ route runs, holding at most ``MAX_BODY_BYTES + 1`` bytes, answers 413 itself pas
 hands the route the buffered body. Counting the body only as a route reads it let a route that
 never reads its body (the favourite PUT) answer 204 to an oversized request, and an error raised
 from inside the app is answered by Starlette's own error handling before this guard sees it.
+
+The whole body must arrive within ``REQUEST_TIMEOUT_S`` of the head, or the request is answered
+408 and its connection closed: a head that declares a body and never sends it would otherwise
+hold its connection, and one of the page's slots, for good. A peer that goes away before its body
+is whole is answered nothing, and its request reaches no route.
 """
 
 from __future__ import annotations
 
+import asyncio
+import enum
 import json
 from typing import TYPE_CHECKING, Final
 
@@ -26,10 +33,16 @@ if TYPE_CHECKING:
     from ...domain.logfn import LogFn
     from ...domain.webaccess import AllowedSubnets, PageAddress
 
-__all__ = ["MAX_BODY_BYTES", "SECURITY_HEADERS", "PageGuard"]
+__all__ = ["MAX_BODY_BYTES", "REQUEST_TIMEOUT_S", "SECURITY_HEADERS", "PageGuard"]
 
 MAX_BODY_BYTES: Final = 4096
 """Larger than any request the page sends; M3a's requests carry no body at all."""
+
+REQUEST_TIMEOUT_S: Final = 5
+"""How long a connection may take for each part of a request: its head, then its whole body.
+
+The server times the head (``server.HEAD_TIMEOUT_S``, also its keep-alive), this guard the body:
+one value, so no part of a request holds a connection longer than an idle kept-alive one."""
 
 SECURITY_HEADERS: Final[tuple[tuple[bytes, bytes], ...]] = (
     (
@@ -42,9 +55,17 @@ SECURITY_HEADERS: Final[tuple[tuple[bytes, bytes], ...]] = (
 )
 
 
+class _NoBody(enum.Enum):
+    """Why a request has no body to hand on."""
+
+    TOO_LARGE = enum.auto()
+    LATE = enum.auto()
+    GONE = enum.auto()
+
+
 class PageGuard:
-    """Refuse a peer outside the subnets (403), a ``Host`` that is not the page's (421) or a body
-    past the cap (413); add the security headers."""
+    """Refuse a peer outside the subnets (403), a ``Host`` that is not the page's (421), a body
+    past the cap (413) or one that does not arrive in time (408); add the security headers."""
 
     def __init__(self, app: ASGIApp, *, access: AllowedSubnets, address: PageAddress, log: LogFn) -> None:
         self._app = app
@@ -68,10 +89,12 @@ class PageGuard:
             await _refuse(send, 421, "misdirected", close=True)
             return
         body = await _whole_body(scope, receive)
-        if body is None:
+        if body is _NoBody.TOO_LARGE:
             await _refuse(send, 413, "too_large")
-            return
-        await self._app(scope, _replaying(body, receive), _with_headers(send))
+        elif body is _NoBody.LATE:
+            await _refuse(send, 408, "timeout", close=True)
+        elif body is not _NoBody.GONE:  # gone: nobody is left to answer
+            await self._app(scope, _replaying(body, receive), _with_headers(send))
 
 
 def _host(scope: Scope) -> str | None:
@@ -80,25 +103,32 @@ def _host(scope: Scope) -> str | None:
     return hosts[0].decode("latin-1") if len(hosts) == 1 else None
 
 
-async def _whole_body(scope: Scope, receive: Receive) -> bytes | None:
-    """The request's body, read whole before any route runs; None once it passes ``MAX_BODY_BYTES``.
+async def _whole_body(scope: Scope, receive: Receive) -> bytes | _NoBody:
+    """The request's body, read whole before any route runs, or why there is none to hand on.
 
     A declared length past the cap is refused before a byte is read. A body sent in chunks with no
-    length is kept only up to the cap plus one byte, which is enough to know it is too large.
+    length is kept only up to the cap plus one byte, which is enough to know it is too large. The
+    whole body has ``REQUEST_TIMEOUT_S``, not each piece of it: a body trickled a byte at a time
+    is as late as one never sent. A disconnect before the last piece leaves a body nobody can say
+    is whole, so it is not handed on.
     """
     declared = dict(scope["headers"]).get(b"content-length")
     if declared is not None and (not declared.isdigit() or int(declared) > MAX_BODY_BYTES):
-        return None
+        return _NoBody.TOO_LARGE
     body = bytearray()
-    while True:
-        message = await receive()
-        if message["type"] != "http.request":
-            return bytes(body)
-        body += message.get("body", b"")[: MAX_BODY_BYTES + 1 - len(body)]
-        if len(body) > MAX_BODY_BYTES:
-            return None
-        if not message.get("more_body", False):
-            return bytes(body)
+    try:
+        async with asyncio.timeout(REQUEST_TIMEOUT_S):
+            while True:
+                message = await receive()
+                if message["type"] != "http.request":
+                    return _NoBody.GONE
+                body += message.get("body", b"")[: MAX_BODY_BYTES + 1 - len(body)]
+                if len(body) > MAX_BODY_BYTES:
+                    return _NoBody.TOO_LARGE
+                if not message.get("more_body", False):
+                    return bytes(body)
+    except TimeoutError:
+        return _NoBody.LATE
 
 
 def _replaying(body: bytes, receive: Receive) -> Receive:

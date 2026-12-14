@@ -35,6 +35,7 @@
   "error.not_found": "Not found.",
   "error.not_on_the_shelf": "This station is no longer on that shelf.",
   "error.refused": "The house did not accept this request.",
+  "error.timeout": "The request did not arrive in time.",
   "error.too_large": "The request was too large.",
   "error.unavailable": "The house is not answering right now.",
   "fav.add": "Add to favorites: {name}",

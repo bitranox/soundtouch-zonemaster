@@ -218,7 +218,8 @@ All notable changes to this project are documented here. The format follows
   `{"ok": false, "error": "<code>"}`. Nothing the page asks of the house database runs on the
   event loop: every read goes through the store worker and waits at most 5 seconds, after which the
   page is told `busy` (503) while the zone, its clock and its frames go on. A request body is held
-  to 4096 bytes (413). uvicorn installs no signal handler, so SIGINT still reaches the service and
+  to 4096 bytes (413) and must arrive whole within 5 seconds of its head (408, and the connection
+  is closed). uvicorn installs no signal handler, so SIGINT still reaches the service and
   stands the house down as before; the page is stopped after the stand-down, and the service
   waits at most 4 seconds for it.
 - Favourite stations, kept in the house database (migration 0005 adds the `favourite` table): a

@@ -35,6 +35,7 @@
   "error.not_found": "Не найдено.",
   "error.not_on_the_shelf": "Этой станции больше нет на этой полке.",
   "error.refused": "Дом не принял этот запрос.",
+  "error.timeout": "Запрос не пришёл вовремя.",
   "error.too_large": "Запрос слишком большой.",
   "error.unavailable": "Дом сейчас не отвечает.",
   "fav.add": "В избранное: {name}",

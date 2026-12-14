@@ -10,7 +10,7 @@ import socket
 import httpx
 import pytest
 from lib_cli_exit_tools import SigIntInterrupt
-from test_web_app import FakeHouse
+from test_web_app import STATION_ID, FakeHouse
 
 from soundtouch_zonemaster.adapters.web.server import HEAD_TIMEOUT_S, UVICORN_LOGGERS, open_page_server
 from soundtouch_zonemaster.application.errors import PageServerError
@@ -19,7 +19,9 @@ from soundtouch_zonemaster.domain.webaccess import AllowedSubnets, PageAddress
 
 LOOPBACK = AllowedSubnets.parse(["127.0.0.0/8"])
 FULL = 16
-"""The page server's connection limit: with this many connections open, uvicorn answers 503."""
+"""The page server's connection limit: uvicorn answers 503 once this many are open, the asking one included.
+
+So ``FULL - 1`` idle connections are enough to turn every later request away."""
 ELSEWHERE = AllowedSubnets.parse(["192.0.2.0/24"])
 
 
@@ -371,3 +373,112 @@ async def test_a_service_stop_raised_into_a_request_ends_serve_with_it() -> None
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+
+def _stalled_put(port: int, *, length: int = 10) -> bytes:
+    """A complete request head that declares a body of ``length`` bytes, and none of the body."""
+    return (
+        f"PUT /api/v1/favourites/{STATION_ID}/style/11 HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n"
+        f"Content-Length: {length}\r\n\r\n"
+    ).encode()
+
+
+async def _body_trickle(writer: asyncio.StreamWriter) -> None:
+    """A declared body sent one byte every 0.3 s: every byte is a sign of life, the body never ends in time."""
+    for _ in range(100):
+        try:
+            writer.write(b"x")
+            await writer.drain()
+        except ConnectionError:
+            return
+        await asyncio.sleep(0.3)
+
+
+@pytest.mark.parametrize("trickled", [False, True], ids=["silent", "trickled"])
+async def test_a_body_that_does_not_arrive_in_time_is_refused_and_the_connection_closed(trickled: bool) -> None:
+    """The whole body must arrive within ``HEAD_TIMEOUT_S`` of the head: 408, ``Connection: close``, gone."""
+    port = _free_port()
+    house = FakeHouse()
+    server = open_page_server(address=_at(port), access=LOOPBACK, house=house, log=lambda _k, _t: None)
+    task = asyncio.create_task(server.serve())
+    loop = asyncio.get_running_loop()
+    try:
+        await _until_listening(port)
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(_stalled_put(port, length=100 if trickled else 10))
+        await writer.drain()
+        sent = loop.time()
+        trickle = asyncio.create_task(_body_trickle(writer)) if trickled else None
+        try:
+            answer = await asyncio.wait_for(reader.read(), HEAD_TIMEOUT_S + 1.5)
+        except TimeoutError:
+            pytest.fail(f"no answer and no close {HEAD_TIMEOUT_S + 1.5:g} s after a head whose body never came")
+        elapsed = loop.time() - sent
+        if trickle is not None:
+            trickle.cancel()
+        writer.close()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    head, _, body = answer.partition(b"\r\n\r\n")
+    assert head.startswith(b"HTTP/1.1 408"), head
+    assert b"connection: close" in head.lower(), head
+    assert body == b'{"ok": false, "error": "timeout"}', body
+    assert HEAD_TIMEOUT_S - 0.5 <= elapsed <= HEAD_TIMEOUT_S + 1.5, elapsed
+    assert "add" not in house.asked, "a request whose body never came reached its route"
+
+
+async def test_stalled_bodies_fill_every_slot_and_the_page_recovers() -> None:
+    """``FULL - 1`` heads with a body that never comes hold every slot until the body deadline frees them."""
+    port = _free_port()
+    server = open_page_server(address=_at(port), access=LOOPBACK, house=FakeHouse(), log=lambda _k, _t: None)
+    task = asyncio.create_task(server.serve())
+    loop = asyncio.get_running_loop()
+    try:
+        await _until_listening(port)
+        stalled = [await asyncio.open_connection("127.0.0.1", port) for _ in range(FULL - 1)]
+        for _, writer in stalled:
+            writer.write(_stalled_put(port))
+            await writer.drain()
+        opened = loop.time()
+        await asyncio.sleep(0.2)  # every head parsed, every request waiting on its body
+        assert await _status_of_one_request(port) == 503, "the slots are full: the control"
+
+        deadline = opened + HEAD_TIMEOUT_S + 2.0
+        status = 503
+        while status != 200 and loop.time() < deadline:
+            await asyncio.sleep(0.1)
+            status = await _status_of_one_request(port)
+        recovered = loop.time() - opened
+        assert status == 200, f"still {status} {recovered:.1f} s after the stalled bodies began"
+        assert HEAD_TIMEOUT_S - 0.5 <= recovered <= HEAD_TIMEOUT_S + 1.5, recovered
+        for _, writer in stalled:
+            writer.close()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_a_peer_that_leaves_mid_body_is_not_acted_on_and_nothing_is_logged() -> None:
+    """A body cut short by the peer going away reaches no route, and is no failure worth a line."""
+    port = _free_port()
+    house = FakeHouse()
+    logs: list[str] = []
+    server = open_page_server(
+        address=_at(port), access=LOOPBACK, house=house, log=lambda _kind, text: logs.append(text)
+    )
+    task = asyncio.create_task(server.serve())
+    try:
+        await _until_listening(port)
+        _reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(_stalled_put(port) + b"xyz")
+        await writer.drain()
+        await asyncio.sleep(0.2)
+        writer.close()
+        await asyncio.sleep(1.0)  # the disconnect reaches the waiting request
+        assert await _status_of_one_request(port) == 200, "the page serves on"
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert "add" not in house.asked, "the route ran on a body the peer never finished"
+    assert [line for line in logs if not line.startswith("page: http")] == []
