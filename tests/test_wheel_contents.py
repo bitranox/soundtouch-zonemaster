@@ -95,6 +95,13 @@ def test_the_sdist_excludes_a_private_file_even_with_no_gitignore_to_hide_it(tmp
     assert _private(names) == []
 
 
+def test_the_wheel_ships_the_page_shell(tmp_path: Path) -> None:
+    names = _wheel_names(ROOT, tmp_path)
+
+    assert "soundtouch_zonemaster/adapters/web/static/index.html" in names
+    assert "soundtouch_zonemaster/adapters/web/static/app.css" in names
+
+
 def test_the_wheel_ships_the_house_database_migrations(tmp_path: Path) -> None:
     names = _wheel_names(ROOT, tmp_path)
 

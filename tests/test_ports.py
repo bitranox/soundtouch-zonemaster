@@ -16,6 +16,7 @@ from __future__ import annotations
 import dataclasses
 import inspect
 
+from soundtouch_zonemaster.adapters.web import open_page_server
 from soundtouch_zonemaster.application.ports import PrototypePorts, ZoneServicePorts
 from soundtouch_zonemaster.composition import AppServices, build_production, hold_the_zone, run_prototype
 
@@ -53,6 +54,11 @@ def test_the_two_runs_the_console_scripts_perform_are_coroutines() -> None:
     at the moment a real house is being held, which is the worst place to find out."""
     assert inspect.iscoroutinefunction(hold_the_zone)
     assert inspect.iscoroutinefunction(run_prototype)
+
+
+def test_production_serves_the_page_with_uvicorn() -> None:
+    """The page server is the adapter's, not the placeholder that raised until M3 Task 9."""
+    assert build_production().zone_ports.open_page_server is open_page_server
 
 
 def test_building_the_production_services_twice_gives_two_independent_bundles() -> None:
