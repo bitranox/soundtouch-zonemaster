@@ -6,8 +6,8 @@ with the one helper it calls, because between them they create every field the t
 
 The chain's rule is that a method may call only methods of its own class or of an earlier one, so
 reading it from here upwards is reading it in dependency order: the state, the channel list, the
-station library, the speakers, the volumes, the zone, the preferences, the dialling, the keys, and
-the run that starts them.
+station library, the speakers, the volumes, the zone, the preferences, the dialling, the keys, the
+page, and the run that starts them.
 
 The one thing here that is not a field is the saved STATE, which is written from a single place
 on purpose: membership changes and a dialled channel both land in it, and a writer per caller

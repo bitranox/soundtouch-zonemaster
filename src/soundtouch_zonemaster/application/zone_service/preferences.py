@@ -1,6 +1,6 @@
 """The five preferences the service runs on: the options, with the house database's rows laid over.
 
-Sixth in the chain, above the zone and below the dialling. Above the zone because the consoles a
+Seventh in the chain, above the zone and below the dialling. Above the zone because the consoles a
 person allows change who belongs in it; below the dialling because a calibration ends there and
 writes what it measured as preferences, which this class then takes in.
 

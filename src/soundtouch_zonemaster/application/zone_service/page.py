@@ -1,5 +1,6 @@
 """The house's web page as the service sees it: what it may read, and the worker that serves it.
 
+Tenth in the chain, above the keys and below the service that starts it.
 Every answer is a read of the state the service keeps or a store call through the worker, and
 every store call is bounded, so a database that hangs answers the page "busy" while the zone, its
 clock and its frames go on. The worker can never stand the house down: a page that cannot listen

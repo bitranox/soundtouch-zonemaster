@@ -1,6 +1,6 @@
 """Numbers, steps and the calibration: what a completed press sequence does to the house.
 
-Seventh in the chain. It sits above the zone because a completed number changes what the whole
+Eighth in the chain. It sits above the zone because a completed number changes what the whole
 zone is playing, above the preferences because a calibration writes what it measured as two of
 them, and below the key reading because reading a key must never wait for a speaker: what is
 fast (writing down what was pressed) happens there, and what is slow (talking to boxes) happens

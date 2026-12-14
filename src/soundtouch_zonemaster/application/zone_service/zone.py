@@ -1,6 +1,6 @@
 """The pass: make the zone look like what the policy says, and nothing else anywhere.
 
-Fifth in the chain, and the heart of the service. Every event, every registry read and every flip
+Sixth in the chain, and the heart of the service. Every event, every registry read and every flip
 of the switch ends in the same question - who should be in the zone now - answered in one place
 under one lock. There is no second path that joins or drops a speaker.
 

@@ -1,7 +1,7 @@
 """The service's fixed numbers, and the one question that is nothing but a number with a name.
 
 They sit apart from the classes that use them because the service is split along its own methods
-into a chain of eight parts, and several of these are read by more than one of them. A constant
+into a chain of eleven parts, and several of these are read by more than one of them. A constant
 defined in whichever part happened to need it first would make that part imported for its number
 rather than for what it does.
 

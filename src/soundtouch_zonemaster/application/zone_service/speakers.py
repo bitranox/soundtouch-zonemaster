@@ -1,6 +1,6 @@
 """Who the speakers are, and the one observer each of them gets.
 
-Third in the chain. Everything here answers "which boxes exist and where", which is a different
+Fourth in the chain. Everything here answers "which boxes exist and where", which is a different
 question from "which of them belong in the zone" - that one is the membership rule's, and it is
 asked one class further up.
 
