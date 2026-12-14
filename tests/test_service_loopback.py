@@ -66,7 +66,7 @@ from soundtouch_zonemaster.adapters.soundtouch.probe import AudioProbe
 from soundtouch_zonemaster.adapters.soundtouch.reports import SlaveState
 from soundtouch_zonemaster.adapters.soundtouch.speaker_http import SPEAKER_HTTP_TIMEOUT_S, http_get
 from soundtouch_zonemaster.adapters.soundtouch.zone_master import FIRST_BYTES_TIMEOUT_S, ZoneMaster
-from soundtouch_zonemaster.application.errors import StoreError
+from soundtouch_zonemaster.application.errors import PageServerError, StoreError
 from soundtouch_zonemaster.application.options import ChannelPolicy, ServiceOptions
 from soundtouch_zonemaster.application.zone_service.constants import (
     JOIN_RETRY_S,
@@ -87,6 +87,7 @@ from soundtouch_zonemaster.domain.membership import UNREACHABLE_TIMEOUT_S, WAKE_
 from soundtouch_zonemaster.domain.preferences import FADE_DEFAULT_S, PreferenceName, PreferenceSource
 from soundtouch_zonemaster.domain.presses import CONFIRM_BACK_WINDOW_S
 from soundtouch_zonemaster.domain.state import Place, ZoneState
+from soundtouch_zonemaster.domain.webaccess import PageAddress
 from soundtouch_zonemaster.domain.zonexml import station_content_item
 
 if TYPE_CHECKING:
@@ -100,7 +101,9 @@ if TYPE_CHECKING:
     from soundtouch_zonemaster.application.options import ChannelsExport
     from soundtouch_zonemaster.application.ports import (
         AddressOf,
+        HouseFace,
         HouseStore,
+        PageServer,
         ServiceStore,
         SpeakerWatch,
         ZoneMasterPort,
@@ -114,6 +117,7 @@ if TYPE_CHECKING:
     from soundtouch_zonemaster.domain.preferences import PreferenceRow, PreferenceValue
     from soundtouch_zonemaster.domain.secret import Secret
     from soundtouch_zonemaster.domain.station import Station, StationRequest
+    from soundtouch_zonemaster.domain.webaccess import AllowedSubnets
 
 # The master's and the speaker doubles' ports are fixed (udp/40005, tcp/40002, tcp/40003, tcp/40030, tcp/8090),
 # so every test that binds them runs on one xdist worker, one after another.
@@ -7262,3 +7266,151 @@ async def test_a_house_number_of_two_or_three_digits_dials_the_house_list(world:
             await _dial(world, "211")
             await eventually(lambda: _station_url(service) == f"{world.station_url}?c=211", "the house's 211")
             assert stations.asked == [], "the library was never asked"
+
+
+class _RecordingPage:
+    """A page server that records what the service handed it and serves until cancelled."""
+
+    def __init__(self) -> None:
+        self.opened: list[tuple[PageAddress, tuple[str, ...]]] = []
+        self.house: HouseFace | None = None
+        self.serving = asyncio.Event()
+
+    def __call__(self, *, address: PageAddress, access: AllowedSubnets, house: HouseFace, log: LogFn) -> PageServer:
+        self.opened.append((address, access.texts()))
+        self.house = house
+        return self
+
+    async def serve(self) -> None:
+        self.serving.set()
+        await asyncio.Event().wait()
+
+
+class _PageThatCannotListen:
+    """A page server whose port is taken: ``serve`` raises the way uvicorn's bind failure is reported."""
+
+    def __call__(self, *, address: PageAddress, access: AllowedSubnets, house: HouseFace, log: LogFn) -> PageServer:
+        return self
+
+    async def serve(self) -> None:
+        message = "port 8400 on 192.0.2.1 is taken"
+        raise PageServerError(message)
+
+
+async def test_the_page_is_served_on_the_zone_address_for_the_configured_subnets(world: World, tmp_path: Path) -> None:
+    page = _RecordingPage()
+    options = replace(_options(world, tmp_path), web_allowed_subnets=("127.0.0.0/8",))
+    logs: list[str] = []
+    async with _running(options, logs, ports=replace(build_production().zone_ports, open_page_server=page)):
+        await asyncio.wait_for(page.serving.wait(), timeout=10)
+        assert page.opened == [(PageAddress(host=options.bind_ip, port=8400), ("127.0.0.0/8",))]
+        assert page.house is not None
+        status = await page.house.page_status()
+        assert status.library is None
+        assert [line.name for line in status.speakers] == sorted(line.name for line in status.speakers)
+        assert await page.house.shelves() == ()
+
+
+async def test_a_page_that_cannot_listen_leaves_the_house_running_and_says_so(world: World, tmp_path: Path) -> None:
+    options = replace(_options(world, tmp_path), web_allowed_subnets=("127.0.0.0/8",))
+    logs: list[str] = []
+    ports = replace(build_production().zone_ports, open_page_server=_PageThatCannotListen())
+    # The service and its task are built here rather than through _running, which yields the
+    # service and keeps its task: the assertion is about the TASK, which must still be running.
+    service = ZoneService(options, log=recording_into(logs), ports=ports)
+    task = asyncio.create_task(service.run())
+    try:
+        await eventually(lambda: any("page: not served" in line for line in logs), "page: not served")
+        await asyncio.sleep(0.2)
+        assert not task.done(), "a page that cannot listen ended the hold"
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+class _PageThatBreaks:
+    """A page server that fails some way the port does not name: an ``OSError`` from the bind itself."""
+
+    def __call__(self, *, address: PageAddress, access: AllowedSubnets, house: HouseFace, log: LogFn) -> PageServer:
+        return self
+
+    async def serve(self) -> None:
+        message = "cannot assign requested address"
+        raise OSError(message)
+
+
+async def test_a_page_that_breaks_any_other_way_is_named_and_the_house_runs_on(world: World, tmp_path: Path) -> None:
+    options = replace(_options(world, tmp_path), web_allowed_subnets=("127.0.0.0/8",))
+    logs: list[str] = []
+    ports = replace(build_production().zone_ports, open_page_server=_PageThatBreaks())
+    # Built here rather than through _running, for the reason the test above gives.
+    service = ZoneService(options, log=recording_into(logs), ports=ports)
+    task = asyncio.create_task(service.run())
+    try:
+        await eventually(
+            lambda: any("page: not served, the house runs on without it: OSError" in line for line in logs),
+            "the page's OSError named",
+        )
+        await asyncio.sleep(0.2)
+        assert not task.done(), "a page that broke ended the hold"
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+async def test_no_subnets_means_no_page_and_one_line(world: World, tmp_path: Path) -> None:
+    page = _RecordingPage()
+    logs: list[str] = []
+    ports = replace(build_production().zone_ports, open_page_server=page)
+    async with _running(_options(world, tmp_path), logs, ports=ports):
+        await eventually(lambda: any("page: off" in line for line in logs), "page: off")
+    assert page.opened == []
+    assert sum("page: off" in line for line in logs) == 1
+
+
+class _PageSlowToStop:
+    """A page with a request open: once cancelled it takes ``STOP_S`` to return, as uvicorn's graceful stop may."""
+
+    STOP_S = 1.0
+
+    def __init__(self) -> None:
+        self.serving = asyncio.Event()
+        self.stopped = False
+
+    def __call__(self, *, address: PageAddress, access: AllowedSubnets, house: HouseFace, log: LogFn) -> PageServer:
+        return self
+
+    async def serve(self) -> None:
+        self.serving.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await asyncio.sleep(self.STOP_S)
+            self.stopped = True
+
+
+async def test_a_page_slow_to_stop_never_holds_up_the_stand_down(world: World, tmp_path: Path) -> None:
+    page = _PageSlowToStop()
+    options = replace(_options(world, tmp_path), web_allowed_subnets=("127.0.0.0/8",))
+    logs: list[str] = []
+    ports = replace(build_production().zone_ports, open_page_server=page)
+    # Built here rather than through _running: the moment of the cancel is what is measured.
+    service = ZoneService(options, log=recording_into(logs), ports=ports)
+    task = asyncio.create_task(service.run())
+    try:
+        await asyncio.wait_for(page.serving.wait(), timeout=10)
+        await _both_wake(world)
+    except BaseException:
+        task.cancel()
+        raise
+    loop = asyncio.get_running_loop()
+    cancelled_at = loop.time()
+    task.cancel()
+    await eventually(lambda: len(dissolves(world.studio)) == 1, "the stand-down dissolved the zone")
+    dissolved_after = loop.time() - cancelled_at
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    assert dissolved_after < 0.5, f"the stand-down began {dissolved_after:.2f} s after the stop"
+    assert page.stopped, "the service returned before the page it was serving had stopped"

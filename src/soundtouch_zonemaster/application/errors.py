@@ -20,6 +20,7 @@ __all__ = [
     "MpdError",
     "MpdRefusalError",
     "NotInMpdError",
+    "PageServerError",
     "PortsBusyError",
     "RegistryError",
     "StoreBusyError",
@@ -103,4 +104,11 @@ class StoreMissingError(StoreError):
     answer: nothing is stored in a database that does not exist. Opening would have created an
     empty one at whatever path was typed, which is the last thing a view should leave behind. The
     store verbs refuse on it instead, because only the service creates the house database.
+    """
+
+
+class PageServerError(RuntimeError):
+    """The page could not listen: its port taken, or its address not one of this machine's.
+
+    The house keeps running without the page; a restart tries again.
     """

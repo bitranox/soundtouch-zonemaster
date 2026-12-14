@@ -1,7 +1,7 @@
 """The service itself: what has to be true before the first event, and the workers after it.
 
-The top of the chain, and the smallest class in it. Holding a house is seven workers over the nine
-classes below, so what is left here is starting them and the order of the start-up - which is not
+The top of the chain, and the smallest class in it. Holding a house is seven workers and the page
+over the ten classes below, so what is left here is starting them and the order of the start-up - which is not
 arbitrary at any step: the state comes back before any volume is put back and the registry before
 it again, because a level is remembered against a device id and only the registry says where that
 is; the channel list is read before the registry so an unusable one stops the service here rather
@@ -20,12 +20,12 @@ from __future__ import annotations
 import asyncio
 import time
 
-from .keys import KeyReading
+from .page import PageAnswers
 
 __all__ = ["ZoneService"]
 
 
-class ZoneService(KeyReading):
+class ZoneService(PageAnswers):
     """The service: one zone, the speakers that belong in it, and the switch above both."""
 
     async def run(self) -> None:
@@ -50,6 +50,9 @@ class ZoneService(KeyReading):
         the default handling of a TERM does not run this block.
         """
         workers: list[asyncio.Task[None]] = []
+        # Not one of the workers: the gather below waits for every worker before the stand-down,
+        # and a page with a request open would hold the stand-down for up to PAGE_STOP_BOUND_S.
+        page: asyncio.Task[None] | None = None
         try:
             # The reader BEFORE the start-up, because the observers start inside it (at the
             # registry read) and the start then asks every box what it is playing. A frame a box
@@ -62,6 +65,7 @@ class ZoneService(KeyReading):
             # lands in here - systemd stopping a service it has just started, or the first read
             # of a slow registry - would otherwise leave speakers in a zone and the ports bound.
             await self._start_up()
+            page = asyncio.create_task(self._serve_the_page())
             workers += [
                 asyncio.create_task(self._watch_the_switch()),
                 asyncio.create_task(self._watch_the_preferences()),
@@ -74,6 +78,8 @@ class ZoneService(KeyReading):
         finally:
             for worker in workers:
                 worker.cancel()
+            if page is not None:
+                page.cancel()
             await asyncio.gather(*workers, return_exceptions=True)
             # Before the stand-down, which stops the master: a start still inside its wait would
             # otherwise be holding a source that the dissolve is about to take the zone out from
@@ -83,7 +89,11 @@ class ZoneService(KeyReading):
             # after the workers above, and a stop must not wait out a registry that went quiet.
             await self.locations.close()
             await self._stop_watching()
-            await self._stand_down()
+            try:
+                await self._stand_down()
+            finally:
+                # Cancelled above, so it has been stopping while the house stood down.
+                await self._let_the_page_go(page)
 
     async def _start_up(self) -> None:
         """Everything that has to be true before the first pass; the reader runs from the registry read on."""

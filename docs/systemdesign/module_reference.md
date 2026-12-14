@@ -42,11 +42,11 @@ Complete (v0.6.4: the template rebuild, the house database, the station library)
 
 ### Application Layer
 - `src/soundtouch_zonemaster/application/outcome.py`  -  ExitCode (OK/REFUSED/ERROR), OptionsError, device_id_or_refuse (checks and folds to upper case), tcp_port_or_refuse, preference_or_refuse
-- `src/soundtouch_zonemaster/application/errors.py`  -  PortsBusyError, RegistryError, MpdError (MpdRefusalError, NotInMpdError), StoreError (StoreBusyError, StoreMissingError), LibraryFetchError
+- `src/soundtouch_zonemaster/application/errors.py`  -  PortsBusyError, RegistryError, MpdError (MpdRefusalError, NotInMpdError), StoreError (StoreBusyError, StoreMissingError), LibraryFetchError, PageServerError
 - `src/soundtouch_zonemaster/application/options.py`  -  Options, ServiceOptions, ChannelPolicy, ChannelsExport; every default lives on a field, and both records hold a device id in upper case however they were built
-- `src/soundtouch_zonemaster/application/ports.py`  -  The Protocols the service and the prototype reach the world through: HouseStore (the state, the channel list, the switch, the house preferences, the alarms and the station library in one database - a SQLite file, or PostgreSQL) and OpenHouseStore (its opener); ServiceStore, the same store as the SERVICE calls it (every call awaited, writes queued in call order when called) and StoreOffTheLoop, which turns one into the other; LocationResolver and OpenLocationResolver (the relative Orion location, completed for the master's fetch and for a speaker apart); LibraryFetch and OpenLibraryFetch (the data repo), ProbeStation and OpenProbe (whether a library station gives audio now, answered as a ProbeVerdict); the speaker, MPD and master ports. Bundled as ZoneServicePorts (whose `off_the_loop` and `open_locations` fields carry the two newer openers), PrototypePorts and ServiceCommands
+- `src/soundtouch_zonemaster/application/ports.py`  -  The Protocols the service and the prototype reach the world through: HouseStore (the state, the channel list, the switch, the house preferences, the alarms and the station library in one database - a SQLite file, or PostgreSQL) and OpenHouseStore (its opener); ServiceStore, the same store as the SERVICE calls it (every call awaited, writes queued in call order when called) and StoreOffTheLoop, which turns one into the other; LocationResolver and OpenLocationResolver (the relative Orion location, completed for the master's fetch and for a speaker apart); LibraryFetch and OpenLibraryFetch (the data repo), ProbeStation and OpenProbe (whether a library station gives audio now, answered as a ProbeVerdict); HouseFace (what the web page may ask of the house), PageServer and OpenPageServer (the page, served until cancelled, which returns within PAGE_STOP_BOUND_S); the speaker, MPD and master ports. Bundled as ZoneServicePorts (whose `off_the_loop` and `open_locations` fields carry the two newer openers), PrototypePorts and ServiceCommands
 - `src/soundtouch_zonemaster/application/prototype.py`  -  The prototype's run: options in, the run loop it drives
-- `src/soundtouch_zonemaster/application/zone_service/`  -  The service loop as a chain of ten classes, one file each, listed in chain order (each class extends the one above it):
+- `src/soundtouch_zonemaster/application/zone_service/`  -  The service loop as a chain of eleven classes, one file each, listed in chain order (each class extends the one above it):
   - `constants.py`  -  The constants more than one class in the chain reads
   - `state.py`  -  ServiceState (the pass state)
   - `channels.py`  -  ChannelBook (sources, the ring, the fetch loops)
@@ -57,6 +57,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library)
   - `preferences.py`  -  PreferenceBook (the stored preferences laid over the options, and what the log says of them)
   - `dialling.py`  -  Dialling (what a completed press sequence does: numbers, steps, the calibration)
   - `keys.py`  -  KeyReading (the one event stream: a frame a box sent, or a key a member forwarded)
+  - `page.py`  -  PageAnswers (what the web page may read, and the worker that serves it)
   - `service.py`  -  ZoneService (the pass itself: poll, observe, reconcile, guard the switch)
 
 ### Adapters Layer

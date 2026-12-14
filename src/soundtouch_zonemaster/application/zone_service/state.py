@@ -1,8 +1,8 @@
 """What one running service is: every field it holds, and the store it writes them to.
 
-The bottom of the chain. ``ZoneService`` was one class of sixty-one methods, and it is ten
+The bottom of the chain. ``ZoneService`` was one class of sixty-one methods, and it is eleven
 classes now, each extending the one before it - so this is where the constructor lives, together
-with the one helper it calls, because between them they create every field the nine above read.
+with the one helper it calls, because between them they create every field the ten above read.
 
 The chain's rule is that a method may call only methods of its own class or of an earlier one, so
 reading it from here upwards is reading it in dependency order: the state, the channel list, the

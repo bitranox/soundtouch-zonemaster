@@ -102,7 +102,7 @@ from soundtouch_zonemaster.adapters.soundtouch.http_api import HttpApi, Request,
 from soundtouch_zonemaster.adapters.soundtouch.observer import parse_frame, parse_now_playing
 from soundtouch_zonemaster.adapters.soundtouch.orion import OrionBase
 from soundtouch_zonemaster.adapters.soundtouch.wire import encryption_type
-from soundtouch_zonemaster.application.errors import RegistryError
+from soundtouch_zonemaster.application.errors import PageServerError, RegistryError
 from soundtouch_zonemaster.application.options import (
     DEFAULT_BASE_URL,
     ChannelsExport,
@@ -138,7 +138,14 @@ if TYPE_CHECKING:
     from datetime import date, datetime
 
     from soundtouch_zonemaster.application.options import ChannelPolicy
-    from soundtouch_zonemaster.application.ports import AddressOf, LocationResolver, MpdControlPort, ProbeVerdict
+    from soundtouch_zonemaster.application.ports import (
+        AddressOf,
+        HouseFace,
+        LocationResolver,
+        MpdControlPort,
+        PageServer,
+        ProbeVerdict,
+    )
     from soundtouch_zonemaster.domain.alarm import Alarm, AlarmDay
     from soundtouch_zonemaster.domain.browse import SearchHit, ShelfFilter, ShelfPage, ShelfSummary
     from soundtouch_zonemaster.domain.favourites import Favourite, FavouriteRow
@@ -155,6 +162,7 @@ if TYPE_CHECKING:
     from soundtouch_zonemaster.domain.preferences import PreferenceName, PreferenceSource, PreferenceValue
     from soundtouch_zonemaster.domain.secret import Secret
     from soundtouch_zonemaster.domain.station import Station
+    from soundtouch_zonemaster.domain.webaccess import AllowedSubnets, PageAddress
 
 GOLDEN = Path(__file__).parent / "fixtures" / "golden"
 
@@ -1108,6 +1116,7 @@ def wired_service(
         open_mpd=house.open_mpd,
         open_library_fetch=_no_library,
         open_probe=_NoProbe,
+        open_page_server=_no_page,
     )
     return ZoneService(options, log=house.log, ports=ports), house.lines
 
@@ -1126,6 +1135,12 @@ class _NoLibraryAsked:
 
 def _no_library(repo: str, *, cap_bytes: int, deadlines: LibraryDeadlines) -> _NoLibraryAsked:
     return _NoLibraryAsked()
+
+
+def _no_page(*, address: PageAddress, access: AllowedSubnets, house: HouseFace, log: LogFn) -> PageServer:
+    """The page of a corpus run: it never sets web_allowed_subnets, so the worker stops at "page: off"."""
+    message = "the corpus never opens the page"
+    raise PageServerError(message)
 
 
 class _NoProbe:

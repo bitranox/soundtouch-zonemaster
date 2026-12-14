@@ -29,7 +29,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 if TYPE_CHECKING:
     import asyncio
@@ -38,8 +38,8 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from ..domain.alarm import Alarm, AlarmBook, AlarmDay
-    from ..domain.browse import SearchHit, ShelfFilter, ShelfPage, ShelfSummary
-    from ..domain.channellist import ChannelList
+    from ..domain.browse import PageStatus, SearchHit, ShelfFilter, ShelfPage, ShelfSummary
+    from ..domain.channellist import Channel, ChannelList
     from ..domain.enums import ChannelEnd
     from ..domain.events import SpeakerEvent
     from ..domain.favourites import Favourite, FavouriteRow
@@ -51,12 +51,15 @@ if TYPE_CHECKING:
     from ..domain.speakers import Speaker
     from ..domain.state import Place, ZoneState
     from ..domain.station import Station, StationRequest
+    from ..domain.webaccess import AllowedSubnets, PageAddress
     from .options import ChannelPolicy, ChannelsExport, Options, ServiceOptions
 
 __all__ = [
+    "PAGE_STOP_BOUND_S",
     "AddressOf",
     "AskNowPlaying",
     "FetchSpeakers",
+    "HouseFace",
     "HouseStore",
     "LibraryFetch",
     "LocationResolver",
@@ -65,9 +68,11 @@ __all__ = [
     "OpenLibraryFetch",
     "OpenLocationResolver",
     "OpenMpdControl",
+    "OpenPageServer",
     "OpenProbe",
     "OpenPrototypeMaster",
     "OpenZoneMaster",
+    "PageServer",
     "ProbeStation",
     "ProbeVerdict",
     "PrototypeMaster",
@@ -715,6 +720,49 @@ StationSource = Callable[[str, int], "Awaitable[StationRequest]"]
 """A station off a speaker's preset key, which is where the prototype gets something to play."""
 
 
+# --- the house's web page -------------------------------------------------------------------------
+
+
+class HouseFace(Protocol):
+    """What the web page may ask of the house: reads, and its own favourites. Nothing audible.
+
+    How many rows an answer holds is the house's choice (``PAGE_ROWS``, ``SEARCH_ROWS``), never the
+    caller's. ``shelf_page``'s ``after`` reaches the store as given, so the caller bounds it to
+    0..``MAX_AFTER`` first, as it does the length of a search.
+    """
+
+    async def page_status(self) -> PageStatus: ...
+    async def shelves(self) -> tuple[ShelfSummary, ...]: ...
+    async def shelf_page(self, shelf: Shelf, *, only: ShelfFilter, after: int) -> ShelfPage | None: ...
+    async def search(self, folded: str) -> tuple[SearchHit, ...]: ...
+    def house_channels(self) -> tuple[Channel, ...]: ...
+    async def favourites(self) -> tuple[FavouriteRow, ...]: ...
+    async def add_favourite(self, favourite: Favourite) -> None: ...
+    async def remove_favourite(self, favourite: Favourite) -> None: ...
+
+
+PAGE_STOP_BOUND_S: Final = 3.0
+"""How long a cancelled ``PageServer.serve`` may take to return: graceful shutdown gets 2 s of it.
+
+Part of the port's contract rather than the adapter's, because the service waits on it: it lets
+the page go after the stand-down, and never waits longer than this for it."""
+
+
+class PageServer(Protocol):
+    """The page, served until cancelled; a server that cannot listen raises PageServerError.
+
+    A cancelled ``serve`` returns within ``PAGE_STOP_BOUND_S``.
+    """
+
+    async def serve(self) -> None: ...
+
+
+class OpenPageServer(Protocol):
+    """Build the page server for one run: where it listens and by what names, who may open it, what it asks."""
+
+    def __call__(self, *, address: PageAddress, access: AllowedSubnets, house: HouseFace, log: LogFn) -> PageServer: ...
+
+
 # --- what a command runs ------------------------------------------------------------------------
 
 
@@ -754,6 +802,7 @@ class ZoneServicePorts:
     open_mpd: OpenMpdControl
     open_library_fetch: OpenLibraryFetch
     open_probe: OpenProbe
+    open_page_server: OpenPageServer
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

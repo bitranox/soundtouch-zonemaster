@@ -34,6 +34,7 @@ from ..adapters.soundtouch.orion import OrionBase
 from ..adapters.soundtouch.probe import AudioProbe
 from ..adapters.soundtouch.zone_master import ZoneMaster
 from ..adapters.stations.fetch import open_library_fetch
+from ..application.errors import PageServerError
 from ..application.outcome import ExitCode
 from ..application.ports import PrototypePorts, ZoneServicePorts
 from ..application.prototype import run
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
     from ..application.options import Options, ServiceOptions
     from ..domain.logfn import LogFn
     from ..domain.secret import Secret
+    from ..domain.webaccess import AllowedSubnets, PageAddress
 
 __all__ = ["AppServices", "build_production", "hold_the_zone", "open_house_store", "run_prototype"]
 
@@ -88,6 +90,14 @@ def open_house_store(database: str, *, password: Secret | None, log: LogFn) -> p
     return SqlHouseStore(database, password=password, log=log)
 
 
+def _no_page_yet(
+    *, address: PageAddress, access: AllowedSubnets, house: port_types.HouseFace, log: LogFn
+) -> port_types.PageServer:
+    """The page server until adapters/web lands (M3 Task 9 replaces this line)."""
+    message = "the web page is not built into this version"
+    raise PageServerError(message)
+
+
 def build_production() -> AppServices:
     """One adapter per port, named once.
 
@@ -111,6 +121,7 @@ def build_production() -> AppServices:
             open_mpd=MpdControl,
             open_library_fetch=open_library_fetch,
             open_probe=AudioProbe,
+            open_page_server=_no_page_yet,
         ),
         prototype_ports=PrototypePorts(
             open_master=open_prototype_master,
