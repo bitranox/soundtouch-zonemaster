@@ -100,6 +100,7 @@ def test_the_wheel_ships_the_page_shell(tmp_path: Path) -> None:
 
     assert "soundtouch_zonemaster/adapters/web/static/index.html" in names
     assert "soundtouch_zonemaster/adapters/web/static/app.css" in names
+    assert "soundtouch_zonemaster/adapters/web/static/i18n/en.json" in names
 
 
 def test_the_wheel_ships_the_house_database_migrations(tmp_path: Path) -> None:

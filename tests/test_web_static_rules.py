@@ -1,0 +1,56 @@
+"""House rules for the page's own files: no HTML injection sinks, no outside fetches, no private names."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+
+from soundtouch_zonemaster.adapters.web.static import STATIC_ROOT
+
+_SINKS = re.compile(r"\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval|Function)\b")
+_OUTSIDE = re.compile(r"https?://", re.IGNORECASE)
+# The page's CSP (default-src 'self', so style-src 'self') blocks every inline style: one written
+# anyway renders unstyled and shows only in the browser console. Styles live in app.css, by class.
+_INLINE_STYLE_JS = re.compile(
+    r"""\bel\(\s*["'][\w-]+["']\s*,\s*\{[^}]*?["']?\bstyle["']?\s*:|setAttribute\(\s*["']style["']"""
+)
+_INLINE_STYLE_HTML = re.compile(r"<style\b|\sstyle\s*=", re.IGNORECASE)
+
+
+def test_no_script_writes_html_from_text() -> None:
+    scripts = sorted((STATIC_ROOT / "js").rglob("*.js"))
+    assert scripts, "no script was examined"
+    found = {path.name: _SINKS.findall(path.read_text(encoding="utf-8")) for path in scripts}
+    assert {name: hits for name, hits in found.items() if hits} == {}
+
+
+def test_the_page_fetches_nothing_from_outside() -> None:
+    files = [p for p in STATIC_ROOT.rglob("*") if p.suffix in {".html", ".css", ".js"}]
+    assert files
+    assert {p.name for p in files if _OUTSIDE.search(p.read_text(encoding="utf-8"))} == set()
+
+
+def test_no_inline_style_the_csp_would_block() -> None:
+    scripts = sorted((STATIC_ROOT / "js").rglob("*.js"))
+    pages = sorted(STATIC_ROOT.rglob("*.html"))
+    assert scripts, "no script was examined"
+    assert pages, "no page was examined"
+    found = [p.name for p in scripts if _INLINE_STYLE_JS.search(p.read_text(encoding="utf-8"))]
+    found += [p.name for p in pages if _INLINE_STYLE_HTML.search(p.read_text(encoding="utf-8"))]
+    assert found == []
+
+
+@pytest.mark.parametrize(
+    ("text", "inline"),
+    [
+        ('el("div", { class: "card", style: "color: red" })', True),
+        ("el('p', { 'style': 'x' }, 'text')", True),
+        ('node.setAttribute("style", "x")', True),
+        ('el("div", { class: "styled" })', False),
+        ('el("p", {}, "style: none")', False),
+        ("node.style.setProperty('--w', '3px')", False),
+    ],
+)
+def test_the_inline_style_rule_tells_a_style_from_a_word(text: str, inline: bool) -> None:
+    assert bool(_INLINE_STYLE_JS.search(text)) is inline
