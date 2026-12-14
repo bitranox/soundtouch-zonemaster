@@ -92,7 +92,7 @@ from soundtouch_zonemaster.domain.zonexml import station_content_item
 if TYPE_CHECKING:
     import ipaddress
     from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping, Sequence
-    from datetime import date
+    from datetime import date, datetime
     from pathlib import Path
 
     from fake_stations import Stations
@@ -107,6 +107,7 @@ if TYPE_CHECKING:
         ZoneServicePorts,
     )
     from soundtouch_zonemaster.domain.alarm import Alarm, AlarmBook, AlarmDay
+    from soundtouch_zonemaster.domain.favourites import Favourite, FavouriteRow
     from soundtouch_zonemaster.domain.library import LibraryPick, LibraryReport, LibraryStatus, Shelf, ShelfOrder
     from soundtouch_zonemaster.domain.logfn import LogFn
     from soundtouch_zonemaster.domain.preferences import PreferenceRow, PreferenceValue
@@ -4788,6 +4789,15 @@ class _StoreThatCanFail:
 
     def shelf_candidates(self, shelf: Shelf, *, after: int, limit: int, order: ShelfOrder) -> tuple[LibraryPick, ...]:
         return self._real.shelf_candidates(shelf, after=after, limit=limit, order=order)
+
+    def favourites(self) -> tuple[FavouriteRow, ...]:
+        return self._real.favourites()
+
+    def add_favourite(self, favourite: Favourite, *, now: datetime) -> None:
+        self._real.add_favourite(favourite, now=now)
+
+    def remove_favourite(self, favourite: Favourite) -> None:
+        self._real.remove_favourite(favourite)
 
 
 def _ports_with_a_store_that_can_fail(

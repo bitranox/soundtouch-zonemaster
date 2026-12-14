@@ -36,6 +36,7 @@ __all__ = [
     "ALARM_TIME",
     "CHANNEL",
     "COUNTRY_NUMBER",
+    "FAVOURITE",
     "LIBRARY_META",
     "LIBRARY_NUMBER",
     "MEMBER",
@@ -289,6 +290,21 @@ LIBRARY_NUMBER = Table(
 Ranks 1 to 6 are the short ranks, worked out at dial time and never stored, which the CHECK holds.
 No foreign key to ``station``: a number outlives the line it was given for, because a station that
 leaves the data repo's shelf keeps its number and a later return finds it again."""
+
+FAVOURITE = Table(
+    "favourite",
+    METADATA,
+    Column("position", Integer, primary_key=True, autoincrement=False),
+    Column("station", Text, nullable=False),
+    Column("shelf_kind", Text, nullable=False),
+    Column("shelf_key", Text, nullable=False),
+    Column("added_at", Text, nullable=False),
+    UniqueConstraint("station", "shelf_kind", "shelf_key", name="favourite_once"),
+    CheckConstraint("shelf_kind IN ('2', '3')", name="favourite_shelf_kind"),
+    sqlite_strict=True,
+)
+"""The web page's starred stations in the order starred; each one's number comes from
+``library_number``, which never loses a row (``domain/favourites.py``)."""
 
 LIBRARY_META = Table(
     "library_meta",

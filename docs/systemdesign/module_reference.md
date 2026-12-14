@@ -27,6 +27,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library)
 - `src/soundtouch_zonemaster/domain/membership.py`  -  Who belongs in the zone, decided from what the speakers said
 - `src/soundtouch_zonemaster/domain/channellist.py`  -  The house's channels: the dialable numbers, the ladder, the list rule, and which numbers belong to the station library
 - `src/soundtouch_zonemaster/domain/library.py`  -  The station library: library numbers, shelves and their order, the daily update schedule
+- `src/soundtouch_zonemaster/domain/favourites.py`  -  The web page's favourite stations: a station and the shelf it was starred from, shown under its permanent number there; never a channel; at most `MAX_FAVOURITES` (100)
 - `src/soundtouch_zonemaster/domain/dialling.py`  -  One digit buffer per speaker, and the one wait time above all of them
 - `src/soundtouch_zonemaster/domain/calibration.py`  -  The gesture that starts a calibration, and the window it measures
 - `src/soundtouch_zonemaster/domain/state.py`  -  ZoneState: the house's state, what survives a restart
@@ -64,16 +65,17 @@ Complete (v0.6.4: the template rebuild, the house database, the station library)
   - `switch_file.py`  -  The old `zone.switch` file's word, read only by the installer's `service_venv.py seed-switch`
   - `house_db.py`  -  Where the database is (a path or a URL), its engine, the writer lock per backend (`flock` on SQLite, a session advisory lock on PostgreSQL), the schema brought to Alembic's head while that lock is held
   - `house_schema.py`  -  The tables, as one SQLAlchemy `MetaData` the migrations are held to
-  - `migrations/`  -  Alembic: `env.py` and `versions/` (written by hand; `tests/test_house_db.py` holds them to `house_schema.py`; `0001_house_baseline.py` creates the state, the channel list and the switch; `0002_house_preferences.py` moves the calibrated window and hold out of the `zone` row and into the `preference` table; `0003_alarms.py` adds the alarm tables; `0004_library.py` adds the station library's tables)
+  - `migrations/`  -  Alembic: `env.py` and `versions/` (written by hand; `tests/test_house_db.py` holds them to `house_schema.py`; `0001_house_baseline.py` creates the state, the channel list and the switch; `0002_house_preferences.py` moves the calibrated window and hold out of the `zone` row and into the `preference` table; `0003_alarms.py` adds the alarm tables; `0004_library.py` adds the station library's tables; `0005_favourites.py` adds the web page's favourites)
   - `house_state.py`  -  The state, as rows: one table per collection field of ZoneState, replaced whole on every write
   - `house_switch.py`  -  The switch, as one row; off only when the row says so; every write locks it before reading it (`hold_the_switch`); DbSwitch is the service's watch
   - `house_channels.py`  -  The channel list, as rows ordered by `position` (never `rowid`), checked by the same rules the channel file is
   - `house_preferences.py`  -  The preferences, as rows: one per preference somebody set, an UPSERT never a delete-then-insert
   - `house_alarms.py`  -  The alarms, as rows: one per alarm, one per day it wakes, one per box, its days, and the pause
   - `house_library.py`  -  The station library, as rows: replaced whole by an update in one transaction, and read one pick at a time by a dial
+  - `house_favourites.py`  -  The web page's favourites, as rows in the order starred: each read with its permanent number (a station that left the library stays listed, nameless and inactive); refused when full or not on that shelf
   - `station_archive.py`  -  The downloaded station library, read straight out of its tarball as a stream: one member, one line at a time, nothing extracted
   - `station_line.py`  -  The station library's published format: one line of `stations/<cc>.jsonl`, and `styles.json`; a bad line is counted, not fatal
-  - `house_store.py`  -  SqlHouseStore: the state, the channel list, the switch, the house preferences, the alarms and the station library, in one database; `set_preferences` writes several preferences in one transaction (a calibration is stored whole or not at all)
+  - `house_store.py`  -  SqlHouseStore: the state, the channel list, the switch, the house preferences, the alarms, the station library and its favourites, in one database; `set_preferences` writes several preferences in one transaction (a calibration is stored whole or not at all)
   - `store_worker.py`  -  StoreWorker, the ServiceStore the service calls: the house store off the event loop on one daemon thread of its own, every call run in the order asked; writes queued when called and kept when their awaiter is cancelled; a close that waits at most `STOP_BOUND_S` (10 s) and says what it left behind
 - `src/soundtouch_zonemaster/adapters/http_client.py`  -  Every httpx client, built with no timeout of its own: each call's deadline is asyncio's, because an anyio deadline can swallow a stop
 - `src/soundtouch_zonemaster/adapters/netguard.py`  -  Where a fetch of a library station may connect: public addresses only, checked per request, per redirect and on every resolved address (a top-level adapter in no family, like `http_client.py`; the curator's stream check uses it too)

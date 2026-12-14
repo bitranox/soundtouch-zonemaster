@@ -22,13 +22,14 @@ from soundtouch_zonemaster.application.errors import StoreError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-    from datetime import date
+    from datetime import date, datetime
     from pathlib import Path
 
     from soundtouch_zonemaster.application.options import ChannelsExport
     from soundtouch_zonemaster.application.ports import HouseStore
     from soundtouch_zonemaster.domain.alarm import Alarm, AlarmBook, AlarmDay
     from soundtouch_zonemaster.domain.channellist import ChannelList
+    from soundtouch_zonemaster.domain.favourites import Favourite, FavouriteRow
     from soundtouch_zonemaster.domain.library import LibraryPick, LibraryReport, LibraryStatus, Shelf, ShelfOrder
     from soundtouch_zonemaster.domain.preferences import (
         PreferenceName,
@@ -199,3 +200,15 @@ class SlowStore:
     def shelf_candidates(self, shelf: Shelf, *, after: int, limit: int, order: ShelfOrder) -> tuple[LibraryPick, ...]:
         self._called("shelf_candidates")
         return self._real.shelf_candidates(shelf, after=after, limit=limit, order=order)
+
+    def favourites(self) -> tuple[FavouriteRow, ...]:
+        self._called("favourites")
+        return self._real.favourites()
+
+    def add_favourite(self, favourite: Favourite, *, now: datetime) -> None:
+        self._called("add_favourite")
+        self._real.add_favourite(favourite, now=now)
+
+    def remove_favourite(self, favourite: Favourite) -> None:
+        self._called("remove_favourite")
+        self._real.remove_favourite(favourite)

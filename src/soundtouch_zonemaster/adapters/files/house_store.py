@@ -31,6 +31,7 @@ from .channel_file import ChannelFileError, channels_json, load_channels
 from .house_alarms import delete_alarm, read_alarm_book, write_alarm, write_alarm_day, write_alarm_pause
 from .house_channels import read_channels, write_channels
 from .house_db import HouseDatabase, reason_for
+from .house_favourites import delete_favourite, read_favourites, write_favourite
 from .house_library import candidates, replace_library, resolve, step
 from .house_library import status as library_status
 from .house_preferences import delete_preference, read_preferences, write_preference
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
 
     from ...domain.alarm import Alarm, AlarmBook, AlarmDay
     from ...domain.channellist import ChannelList
+    from ...domain.favourites import Favourite, FavouriteRow
     from ...domain.library import LibraryPick, LibraryReport, LibraryStatus, Shelf, ShelfOrder
     from ...domain.logfn import LogFn
     from ...domain.preferences import PreferenceName, PreferenceRow, PreferenceSource, PreferenceValue
@@ -53,8 +55,8 @@ __all__ = ["SqlHouseStore"]
 
 
 class SqlHouseStore:
-    """The state, the channel list, the switch, the preferences and the alarms, in one SQLite file
-    or PostgreSQL database."""
+    """The state, the channel list, the switch, the preferences, the alarms, the station library and
+    its favourites, in one SQLite file or PostgreSQL database."""
 
     def __init__(self, database: str, *, password: Secret | None = None, log: LogFn) -> None:
         self.database = database
@@ -235,6 +237,18 @@ class SqlHouseStore:
     def shelf_candidates(self, shelf: Shelf, *, after: int, limit: int, order: ShelfOrder) -> tuple[LibraryPick, ...]:
         with self._guarded(), self._db.reading() as connection:
             return candidates(connection, shelf, after=after, limit=limit, order=order)
+
+    def favourites(self) -> tuple[FavouriteRow, ...]:
+        with self._guarded(), self._db.reading() as connection:
+            return read_favourites(connection)
+
+    def add_favourite(self, favourite: Favourite, *, now: datetime) -> None:
+        with self._guarded(), self._db.writing() as connection:
+            write_favourite(connection, favourite, now=now)
+
+    def remove_favourite(self, favourite: Favourite) -> None:
+        with self._guarded(), self._db.writing() as connection:
+            delete_favourite(connection, favourite)
 
     def _require_exclusive(self, *, what: str) -> None:
         """Refuse an action that writes over what an unrelated reader might be reading right now."""

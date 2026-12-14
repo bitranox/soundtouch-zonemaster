@@ -72,12 +72,13 @@ from .house_switch import DbSwitch
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
-    from datetime import date
+    from datetime import date, datetime
     from pathlib import Path
 
     from ...application.ports import HouseStore
     from ...domain.alarm import AlarmBook, AlarmDay
     from ...domain.channellist import ChannelList
+    from ...domain.favourites import Favourite, FavouriteRow
     from ...domain.library import LibraryPick, LibraryReport, LibraryStatus, Shelf, ShelfOrder
     from ...domain.logfn import LogFn
     from ...domain.preferences import PreferenceName, PreferenceRow, PreferenceSource, PreferenceValue
@@ -298,6 +299,15 @@ class StoreWorker:
     ) -> tuple[LibraryPick, ...]:
         call = functools.partial(self._store.shelf_candidates, shelf, after=after, limit=limit, order=order)
         return await self._run(call)
+
+    async def favourites(self) -> tuple[FavouriteRow, ...]:
+        return await self._run(self._store.favourites)
+
+    def add_favourite(self, favourite: Favourite, *, now: datetime) -> asyncio.Future[None]:
+        return self._write(functools.partial(self._store.add_favourite, favourite, now=now), what="add_favourite")
+
+    def remove_favourite(self, favourite: Favourite) -> asyncio.Future[None]:
+        return self._write(functools.partial(self._store.remove_favourite, favourite), what="remove_favourite")
 
     def switch(self, *, poll_s: float) -> DbSwitch:
         """The switch, read through this worker like everything else, each poll on the thread."""

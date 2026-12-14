@@ -34,13 +34,14 @@ from typing import TYPE_CHECKING, Any, Protocol
 if TYPE_CHECKING:
     import asyncio
     from collections.abc import AsyncGenerator, Mapping, Sequence
-    from datetime import date
+    from datetime import date, datetime
     from pathlib import Path
 
     from ..domain.alarm import Alarm, AlarmBook, AlarmDay
     from ..domain.channellist import ChannelList
     from ..domain.enums import ChannelEnd
     from ..domain.events import SpeakerEvent
+    from ..domain.favourites import Favourite, FavouriteRow
     from ..domain.library import LibraryDeadlines, LibraryPick, LibraryReport, LibraryStatus, Shelf, ShelfOrder
     from ..domain.logfn import LogFn
     from ..domain.mpd import MpdStatus
@@ -192,6 +193,22 @@ class HouseStore(Protocol):
         self, shelf: Shelf, *, after: int, limit: int, order: ShelfOrder
     ) -> tuple[LibraryPick, ...]: ...
 
+    def favourites(self) -> tuple[FavouriteRow, ...]:
+        """Every favourite in the order starred, each under its permanent number on its shelf."""
+        ...
+
+    def add_favourite(self, favourite: Favourite, *, now: datetime) -> None:
+        """Star ``favourite``; nothing when it is starred already.
+
+        Refused with ``FavouriteRefusedError`` (a ``ValueError``, never a ``StoreError``) when the
+        house holds ``MAX_FAVOURITES`` already or the station has no permanent number on that shelf.
+        """
+        ...
+
+    def remove_favourite(self, favourite: Favourite) -> None:
+        """Unstar ``favourite``; nothing when it was not starred."""
+        ...
+
 
 class OpenHouseStore(Protocol):
     """A store over one database, not yet opened. Opening it is the first thing that touches it.
@@ -286,6 +303,12 @@ class ServiceStore(Protocol):
     async def shelf_candidates(
         self, shelf: Shelf, *, after: int, limit: int, order: ShelfOrder
     ) -> tuple[LibraryPick, ...]: ...
+
+    async def favourites(self) -> tuple[FavouriteRow, ...]: ...
+
+    def add_favourite(self, favourite: Favourite, *, now: datetime) -> Awaitable[None]: ...
+
+    def remove_favourite(self, favourite: Favourite) -> Awaitable[None]: ...
 
 
 class StoreOffTheLoop(Protocol):

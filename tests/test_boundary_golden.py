@@ -135,11 +135,12 @@ from soundtouch_zonemaster.domain.station import StationRequest
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable, Mapping, Sequence
-    from datetime import date
+    from datetime import date, datetime
 
     from soundtouch_zonemaster.application.options import ChannelPolicy
     from soundtouch_zonemaster.application.ports import AddressOf, LocationResolver, MpdControlPort, ProbeVerdict
     from soundtouch_zonemaster.domain.alarm import Alarm, AlarmDay
+    from soundtouch_zonemaster.domain.favourites import Favourite, FavouriteRow
     from soundtouch_zonemaster.domain.library import (
         LibraryDeadlines,
         LibraryPick,
@@ -993,6 +994,15 @@ class FakeStore:
 
     def shelf_candidates(self, shelf: Shelf, *, after: int, limit: int, order: ShelfOrder) -> tuple[LibraryPick, ...]:
         return ()
+
+    def favourites(self) -> tuple[FavouriteRow, ...]:
+        return ()
+
+    def add_favourite(self, favourite: Favourite, *, now: datetime) -> None:
+        pass
+
+    def remove_favourite(self, favourite: Favourite) -> None:
+        pass
 
 
 class FakeHouse:
