@@ -1,0 +1,54 @@
+// Runs one scenario of the page's real scripts under node and prints what the page showed, as JSON.
+//   node run_page.mjs <static dir> <answers.json> <scenario>
+// <static dir> is a copy of the page's static files beside a package.json saying "type": "module";
+// <answers.json> maps an API path (without its query) to the body the house answers it with.
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { installDom, settle } from "./fake_dom.mjs";
+
+const [staticDir, answersPath, scenario] = process.argv.slice(2);
+const answers = JSON.parse(await readFile(answersPath, "utf-8"));
+
+const regions = installDom(async (path) => {
+  if (path.startsWith("/static/")) return JSON.parse(await readFile(join(staticDir, path.slice("/static/".length)), "utf-8"));
+  return answers[path.split("?")[0]];
+});
+
+const page = (name) => import(pathToFileURL(join(staticDir, "js", name)).href);
+const { startI18n } = await page("i18n.js");
+const { route, show } = await page("router.js");
+const { renderSearch } = await page("views/search.js");
+const { renderBrowse } = await page("views/browse.js");
+
+async function open(hash) {
+  location.hash = hash;
+  show();
+  for (let turn = 0; turn < 5; turn += 1) await settle();
+}
+
+const scenarios = {
+  // The meta line of every search hit, as the row shows it.
+  async search() {
+    await open("#/search?q=wahl");
+    return { metas: regions.app.byClass("row-meta").map((meta) => meta.textContent) };
+  },
+  // The "Not integrated yet" notice raised on one screen, then the person moves to another.
+  async toast() {
+    await open("#/search");
+    const [books] = regions.rail.byClass("tab-books");
+    books.click();
+    await settle();
+    const raised = regions.toast.textContent;
+    await open("#/browse");
+    return { raised, after: regions.toast.textContent };
+  },
+};
+
+await startI18n(["en"]);
+route("search", renderSearch);
+route("browse", renderBrowse);
+const shown = await scenarios[scenario]();
+process.stdout.write(`${JSON.stringify(shown)}\n`);
+process.exit(0);

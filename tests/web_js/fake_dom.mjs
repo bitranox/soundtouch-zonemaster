@@ -1,0 +1,174 @@
+// The smallest document the page's own scripts run against under node: elements and text nodes
+// with parents, attributes, listeners and textContent, the page's fixed regions (#app, #tabs,
+// #rail, #toast), and the browser globals the scripts touch. It is no browser: it holds only what
+// the scripts the tests import actually call, so a script that starts using more fails loudly here.
+
+export class FakeNode {
+  constructor(tag) {
+    this.tagName = tag.toUpperCase();
+    this.childNodes = [];
+    this.parentNode = null;
+    this.attributes = new Map();
+    this.className = "";
+    this.dataset = {};
+    this.listeners = new Map();
+  }
+
+  get isConnected() {
+    let node = this;
+    while (node.parentNode) node = node.parentNode;
+    return node === document.documentElement;
+  }
+
+  get classList() {
+    const names = () => this.className.split(" ").filter(Boolean);
+    return {
+      add: (...more) => {
+        this.className = [...new Set([...names(), ...more])].join(" ");
+      },
+      contains: (name) => names().includes(name),
+      toggle: (name, on) => {
+        const kept = names().filter((one) => one !== name);
+        this.className = (on ? [...kept, name] : kept).join(" ");
+      },
+    };
+  }
+
+  append(...children) {
+    for (const child of children) {
+      const node = child instanceof FakeNode ? child : new FakeText(String(child));
+      node.remove();
+      node.parentNode = this;
+      this.childNodes.push(node);
+    }
+  }
+
+  replaceChildren(...children) {
+    for (const old of this.childNodes) old.parentNode = null;
+    this.childNodes = [];
+    this.append(...children);
+  }
+
+  remove() {
+    if (!this.parentNode) return;
+    const siblings = this.parentNode.childNodes;
+    siblings.splice(siblings.indexOf(this), 1);
+    this.parentNode = null;
+  }
+
+  setAttribute(name, value) {
+    this.attributes.set(name, String(value));
+  }
+
+  getAttribute(name) {
+    return this.attributes.get(name) ?? null;
+  }
+
+  removeAttribute(name) {
+    this.attributes.delete(name);
+  }
+
+  addEventListener(type, listener) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+
+  click() {
+    for (const listener of this.listeners.get("click") ?? []) listener({ target: this });
+  }
+
+  // A form field's value starts as its "value" attribute, as a browser's does.
+  get value() {
+    return this.typed ?? this.getAttribute("value") ?? "";
+  }
+
+  set value(text) {
+    this.typed = String(text);
+  }
+
+  focus() {}
+
+  setSelectionRange() {}
+
+  get textContent() {
+    return this.childNodes.map((child) => child.textContent).join("");
+  }
+
+  set textContent(text) {
+    this.replaceChildren();
+    if (text !== "") this.append(String(text));
+  }
+
+  // Every element at or below this one whose class list holds ``name``, in document order.
+  byClass(name) {
+    const found = this.classList.contains(name) ? [this] : [];
+    for (const child of this.childNodes) found.push(...child.byClass(name));
+    return found;
+  }
+}
+
+export class FakeText extends FakeNode {
+  constructor(text) {
+    super("#text");
+    this.data = text;
+  }
+
+  get textContent() {
+    return this.data;
+  }
+
+  set textContent(text) {
+    this.data = String(text);
+  }
+
+  byClass() {
+    return [];
+  }
+}
+
+function region(id) {
+  const node = new FakeNode("div");
+  node.setAttribute("id", id);
+  return node;
+}
+
+// Installs the document and the browser globals; ``fetch`` answers from ``answer(path)``.
+export function installDom(answer) {
+  const root = new FakeNode("html");
+  const body = new FakeNode("body");
+  root.append(body);
+  const regions = Object.fromEntries(["app", "tabs", "rail", "toast"].map((id) => [id, region(id)]));
+  body.append(...Object.values(regions));
+  const events = new FakeNode("#document-events");
+  globalThis.Node = FakeNode;
+  globalThis.document = {
+    documentElement: root,
+    body,
+    visibilityState: "visible",
+    createElement: (tag) => new FakeNode(tag),
+    createTextNode: (text) => new FakeText(text),
+    getElementById: (id) => regions[id],
+    addEventListener: (type, listener) => events.addEventListener(type, listener),
+    dispatchEvent: () => true,
+  };
+  globalThis.window = globalThis;
+  globalThis.scrollTo = () => {};
+  globalThis.requestAnimationFrame = (frame) => setTimeout(frame, 0);
+  globalThis.history = { replaceState: () => {} };
+  globalThis.location = { hash: "" };
+  const kept = new Map();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, String(value)) },
+  });
+  globalThis.fetch = async (path) => {
+    const body = await answer(path);
+    if (body === undefined) return { ok: false, status: 404, json: async () => ({ error: "not_found" }) };
+    return { ok: true, status: 200, json: async () => body };
+  };
+  return regions;
+}
+
+// Lets the queued frames and timers of the step just taken run before the next one looks.
+export function settle() {
+  return new Promise((resolve) => setTimeout(resolve, 0));
+}

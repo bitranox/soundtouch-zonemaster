@@ -53,8 +53,9 @@ async function showHits(q, { view, hits, line }) {
   line.textContent = "";
   if (!body.hits.length) return replace(hits, el("p", { class: "muted empty" }, t("search.none")));
   const on = lastStatus()?.now.station;
+  // A country shelf's name already is the country's name, so its hits do not say it twice.
   replace(hits, body.hits.map((hit) => stationRow({
     station: hit.station, name: hit.name, shelf: hit.shelf, playing: hit.station === on,
-    meta: [shelfName(hit.shelf), countryName(hit.country), t("dial.number", { number: hit.number })].filter(Boolean).join(SEP),
+    meta: [shelfName(hit.shelf), hit.shelf.kind === "country" ? "" : countryName(hit.country), t("dial.number", { number: hit.number })].filter(Boolean).join(SEP),
   }, line)));
 }

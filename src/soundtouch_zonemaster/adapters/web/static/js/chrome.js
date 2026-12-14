@@ -4,13 +4,16 @@ import { el, replace } from "./dom.js";
 import { icon } from "./icons.js";
 import { language, nextLanguage, t, use } from "./i18n.js";
 import { isFavourite, setFavourite } from "./house.js";
+import { hide as hideToast } from "./toast.js";
 import { soon } from "./views/overlay.js";
 
 const TAB_OF_SCREEN = { main: "main", speakers: "speakers" };
 
 // A fresh root for screen ``name``; ``alive()`` turns false once another screen replaced it, so an
-// answer that arrives late never paints over the screen the person moved on to.
+// answer that arrives late never paints over the screen the person moved on to. A "Not integrated
+// yet" notice belongs to the button pressed on the screen being left, so it goes with that screen.
 export function mount(name) {
+  hideToast();
   document.body.dataset.screen = name;
   const root = el("div", { class: `view view-${name}` });
   replace(document.getElementById("app"), root);
