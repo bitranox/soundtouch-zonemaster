@@ -1,0 +1,411 @@
+# Module Reference: Architecture & File Index
+
+## Status
+
+Complete (v0.6.4: the template rebuild, the house database, the station library)
+
+---
+
+## Related Files
+
+### Domain Layer
+- `src/soundtouch_zonemaster/domain/enums.py`  -  Every fixed wire value the master sends or matches, as a StrEnum
+- `src/soundtouch_zonemaster/domain/events.py`  -  One record for both ways a speaker speaks: a frame, or a key it forwarded
+- `src/soundtouch_zonemaster/domain/speakers.py`  -  Speaker, ProtectedSpeaker, first_protected (the never_touch check)
+- `src/soundtouch_zonemaster/domain/device_id.py`  -  A speaker's device id: the one place it is checked and folded to upper case
+- `src/soundtouch_zonemaster/domain/station.py`  -  A station to play, and the one way to read one out of a ContentItem (and what a relative Orion location is)
+- `src/soundtouch_zonemaster/domain/addresses.py`  -  Which hosts the house may be sent to, judged on the text of an address alone (a station's stream and web links)
+- `src/soundtouch_zonemaster/domain/logfn.py`  -  The LogFn protocol the narration adapter implements
+- `src/soundtouch_zonemaster/domain/xmlfmt.py`  -  Escaping for the served XML by POSITION (writing only; reading is `adapters/soundtouch/xmlread.py`)
+- `src/soundtouch_zonemaster/domain/zonexml.py`  -  Every XML document a speaker sees, built in one place
+- `src/soundtouch_zonemaster/domain/frames.py`  -  MP3/ADTS frame starts in the ring, numbered (FrameIndex)
+- `src/soundtouch_zonemaster/domain/timeline.py`  -  Where the zone is in a stream: a straight line in frames from t0
+- `src/soundtouch_zonemaster/domain/presses.py`  -  Which selections a person made, and which are our own station change echoed
+- `src/soundtouch_zonemaster/domain/longpress.py`  -  How long each key was held: a thumb held is the rotation, tapped twice is multiroom
+- `src/soundtouch_zonemaster/domain/housevolume.py`  -  A thumb tapped once then volume: which report steps the house, and what a box is owed
+- `src/soundtouch_zonemaster/domain/alarm.py`  -  The alarms: when the house wakes whom, onto which channel, and how loud (stored by the house store; the service does not act on one yet)
+- `src/soundtouch_zonemaster/domain/membership.py`  -  Who belongs in the zone, decided from what the speakers said
+- `src/soundtouch_zonemaster/domain/channellist.py`  -  The house's channels: the dialable numbers, the ladder, the list rule, and which numbers belong to the station library
+- `src/soundtouch_zonemaster/domain/library.py`  -  The station library: library numbers, shelves and their order, the daily update schedule
+- `src/soundtouch_zonemaster/domain/dialling.py`  -  One digit buffer per speaker, and the one wait time above all of them
+- `src/soundtouch_zonemaster/domain/calibration.py`  -  The gesture that starts a calibration, and the window it measures
+- `src/soundtouch_zonemaster/domain/state.py`  -  ZoneState: the house's state, what survives a restart
+- `src/soundtouch_zonemaster/domain/switch.py`  -  The switch rule: off only when the switch row says so
+- `src/soundtouch_zonemaster/domain/mpd.py`  -  MpdStatus: what MPD said about itself, in words both sides of the port may name
+- `src/soundtouch_zonemaster/domain/playorder.py`  -  The order a directory channel plays in, and where a held next/previous lands
+- `src/soundtouch_zonemaster/domain/nowshowing.py`  -  What a box's display says while a directory channel plays (the text only; nothing in `src/` uses it yet)
+- `src/soundtouch_zonemaster/domain/preferences.py`  -  The five house preferences a person may change while the service runs: one rule for the value and the stored row alike
+- `src/soundtouch_zonemaster/domain/database_url.py`  -  Whether a database setting carries a password, and how to show one without it
+- `src/soundtouch_zonemaster/domain/secret.py`  -  Secret: a password the records carry, shown as `***` everywhere and read only through `reveal()`
+
+### Application Layer
+- `src/soundtouch_zonemaster/application/outcome.py`  -  ExitCode (OK/REFUSED/ERROR), OptionsError, device_id_or_refuse (checks and folds to upper case), tcp_port_or_refuse, preference_or_refuse
+- `src/soundtouch_zonemaster/application/errors.py`  -  PortsBusyError, RegistryError, MpdError (MpdRefusalError, NotInMpdError), StoreError (StoreBusyError, StoreMissingError), LibraryFetchError
+- `src/soundtouch_zonemaster/application/options.py`  -  Options, ServiceOptions, ChannelPolicy, ChannelsExport; every default lives on a field, and both records hold a device id in upper case however they were built
+- `src/soundtouch_zonemaster/application/ports.py`  -  The Protocols the service and the prototype reach the world through: HouseStore (the state, the channel list, the switch, the house preferences, the alarms and the station library in one database - a SQLite file, or PostgreSQL) and OpenHouseStore (its opener); ServiceStore, the same store as the SERVICE calls it (every call awaited, writes queued in call order when called) and StoreOffTheLoop, which turns one into the other; LocationResolver and OpenLocationResolver (the relative Orion location, completed for the master's fetch and for a speaker apart); LibraryFetch and OpenLibraryFetch (the data repo), ProbeStation and OpenProbe (whether a library station gives audio now, answered as a ProbeVerdict); the speaker, MPD and master ports. Bundled as ZoneServicePorts (whose `off_the_loop` and `open_locations` fields carry the two newer openers), PrototypePorts and ServiceCommands
+- `src/soundtouch_zonemaster/application/prototype.py`  -  The prototype's run: options in, the run loop it drives
+- `src/soundtouch_zonemaster/application/zone_service/`  -  The service loop as a chain of ten classes, one file each, listed in chain order (each class extends the one above it):
+  - `constants.py`  -  The constants more than one class in the chain reads
+  - `state.py`  -  ServiceState (the pass state)
+  - `channels.py`  -  ChannelBook (sources, the ring, the fetch loops)
+  - `library.py`  -  LibraryBook (the daily update of the station library from its data repo, and the dial: a library number resolved, asked for audio, and the shelf's next stations when it gives none)
+  - `speakers.py`  -  SpeakerBook (records, observers, the speaker transport book)
+  - `volume.py`  -  VolumeGuard (the fade-in guard around a join)
+  - `zone.py`  -  ZoneReconcile (take in, let go, put back what the zone left behind)
+  - `preferences.py`  -  PreferenceBook (the stored preferences laid over the options, and what the log says of them)
+  - `dialling.py`  -  Dialling (what a completed press sequence does: numbers, steps, the calibration)
+  - `keys.py`  -  KeyReading (the one event stream: a frame a box sent, or a key a member forwarded)
+  - `service.py`  -  ZoneService (the pass itself: poll, observe, reconcile, guard the switch)
+
+### Adapters Layer
+- `src/soundtouch_zonemaster/adapters/files/`  -  The database the service reaches its state through, and the files around it:
+  - `atomicfile.py`  -  The one temp-file-plus-fsync-and-rename writer a channel-list file is written with
+  - `channel_file.py`  -  The channel-list document `channels export` writes and `channels import` reads; refuses an unusable one rather than reading it as empty
+  - `switch_file.py`  -  The old `zone.switch` file's word, read only by the installer's `service_venv.py seed-switch`
+  - `house_db.py`  -  Where the database is (a path or a URL), its engine, the writer lock per backend (`flock` on SQLite, a session advisory lock on PostgreSQL), the schema brought to Alembic's head while that lock is held
+  - `house_schema.py`  -  The tables, as one SQLAlchemy `MetaData` the migrations are held to
+  - `migrations/`  -  Alembic: `env.py` and `versions/` (written by hand; `tests/test_house_db.py` holds them to `house_schema.py`; `0001_house_baseline.py` creates the state, the channel list and the switch; `0002_house_preferences.py` moves the calibrated window and hold out of the `zone` row and into the `preference` table; `0003_alarms.py` adds the alarm tables; `0004_library.py` adds the station library's tables)
+  - `house_state.py`  -  The state, as rows: one table per collection field of ZoneState, replaced whole on every write
+  - `house_switch.py`  -  The switch, as one row; off only when the row says so; every write locks it before reading it (`hold_the_switch`); DbSwitch is the service's watch
+  - `house_channels.py`  -  The channel list, as rows ordered by `position` (never `rowid`), checked by the same rules the channel file is
+  - `house_preferences.py`  -  The preferences, as rows: one per preference somebody set, an UPSERT never a delete-then-insert
+  - `house_alarms.py`  -  The alarms, as rows: one per alarm, one per day it wakes, one per box, its days, and the pause
+  - `house_library.py`  -  The station library, as rows: replaced whole by an update in one transaction, and read one pick at a time by a dial
+  - `station_archive.py`  -  The downloaded station library, read straight out of its tarball as a stream: one member, one line at a time, nothing extracted
+  - `station_line.py`  -  The station library's published format: one line of `stations/<cc>.jsonl`, and `styles.json`; a bad line is counted, not fatal
+  - `house_store.py`  -  SqlHouseStore: the state, the channel list, the switch, the house preferences, the alarms and the station library, in one database; `set_preferences` writes several preferences in one transaction (a calibration is stored whole or not at all)
+  - `store_worker.py`  -  StoreWorker, the ServiceStore the service calls: the house store off the event loop on one daemon thread of its own, every call run in the order asked; writes queued when called and kept when their awaiter is cancelled; a close that waits at most `STOP_BOUND_S` (10 s) and says what it left behind
+- `src/soundtouch_zonemaster/adapters/http_client.py`  -  Every httpx client, built with no timeout of its own: each call's deadline is asyncio's, because an anyio deadline can swallow a stop
+- `src/soundtouch_zonemaster/adapters/netguard.py`  -  Where a fetch of a library station may connect: public addresses only, checked per request, per redirect and on every resolved address (a top-level adapter in no family, like `http_client.py`; the curator's stream check uses it too)
+- `src/soundtouch_zonemaster/adapters/aftertouch/registry.py`  -  Who the speakers are, read from AfterTouch's own device list
+- `src/soundtouch_zonemaster/adapters/mpd/client.py`  -  MPD's line protocol on 6600: connect, quote, command, refusal (the control side only)
+- `src/soundtouch_zonemaster/adapters/stations/fetch.py`  -  The station library's data repo on GitHub: which commit is newest, and its archive
+- `src/soundtouch_zonemaster/adapters/soundtouch/`  -  The zone protocol as a master speaks it:
+  - `zone_master.py`  -  ZoneMaster: the zone itself - lifecycle, station, slaves, transport book
+  - `placement.py`  -  Where each slave sits: its PLAY time, first byte, the four books
+  - `connections.py`  -  The transport and data connections a slave opens, their frame loops
+  - `http_api.py`  -  The speaker HTTP API served on 8090; the /slaveMsg face a test drives
+  - `source.py`  -  Station URL resolution, the fetch loop, the bounded ring buffer
+  - `probe.py`  -  Whether a library station gives audio now, asked before the zone is switched to it: at most 64 KiB, a confirmed MP3 or AAC frame, within `library.no_audio_s`
+  - `orion.py`  -  OrionBase, the LocationResolver: completes a relative Orion location (`/station?data=...`) from the service's BMX registry, one resolver per service run, read in the background as the service starts and shared by the master's fetch (which waits for the registry, else takes the fallback path) and every document a speaker is sent (absolute only against a base the registry already named, never waiting, never the fallback; before that the relative form goes out, which speakers are proven to resolve in a STORED preset and not yet measured in a `/select`)
+  - `observer.py`  -  One WebSocket per speaker: what a box says while NOT in the zone
+  - `clock.py`  -  The UDP 40005 sync server (BOSE901); one record per client, evicted on silence
+  - `ipc.py`  -  The length-prefixed IPC envelope both TCP channels speak (MAX_FRAME_BYTES)
+  - `reports.py`  -  The trackData a slave sends with every state report
+  - `speaker_http.py`  -  The httpx verbs one speaker answers (GET/POST on its own 8090)
+  - `wire.py`  -  The one place application's names meet the wire's values (encryption_type)
+  - `xmlread.py`  -  The ONE way a speaker document is parsed: at most 64 KiB, no DOCTYPE, depth 32, `None` for anything else
+  - `xmlmodels.py`  -  The documents it reads, as pydantic-xml models (ContentItem, keyData, ...)
+  - `pb/`  -  protoc output for the schemas it speaks (never hand-edit; regenerate from `research/proto`)
+- `src/soundtouch_zonemaster/adapters/config/`  -  The six-layer configuration:
+  - `loader.py`  -  defaults -> app -> host -> user -> dotenv -> env, command line above all
+  - `settings_map.py`  -  The map from config paths to the field each fills (the only enumeration)
+  - `overrides.py`  -  `--set SECTION.KEY=VALUE`, one value, one run
+  - `display.py`  -  The `config` view: every value, and the file it came from
+  - `deploy.py`  -  config-deploy: the files this machine needs, written where the layers read them
+  - `errors.py`  -  ConfigInputError: everything the adapter raises, one type
+  - `defaultconfig.toml`  -  The header that explains the layers; carries no settings itself
+  - `defaultconfig.d/NN-<scope>.toml`  -  One file per scope, where the settings live (listed under Configuration Defaults below)
+  - `defaultconfig.d/9N-<scope>-rnhome.toml.example`  -  Templates for a house's private override files; the copies are gitignored and left out of the wheel and sdist
+- `src/soundtouch_zonemaster/adapters/logging/narration.py`  -  LogRouting and log: the log callable every part is handed
+- `src/soundtouch_zonemaster/adapters/cli/`  -  The boundary both commands share, and each command's own module:
+  - `typed_click.py`  -  The typed rich-click facade
+  - `envelope.py`  -  The JSON envelope both commands print: {ok, command, data}, its refusal shape
+  - `boundary.py`  -  parse_service_options: argv + config layers -> one validated ServiceOptions
+  - `context.py`  -  The run context handed to, not built by, a command body
+  - `main.py`  -  The shared main wiring (run_zone=/run_service= injected by entry)
+  - `safe_console.py`  -  The subprocess-safe console face (FORCE_COLOR, COLUMNS, exit-code mapping)
+  - `prototype.py`  -  The prototype command: click options, [prototype] never_touch refusal
+  - `service/root.py`  -  The group entry; invoke_without_command so an argv of options alone holds the zone
+  - `service/config_cmd.py`  -  `config`: every value, and the file it came from
+  - `service/deploy_cmd.py`  -  `config-deploy`: writes the files and prints which
+  - `service/store_cmd.py`  -  `switch` and `channels export|import`: the house database from the command line
+  - `service/prefs_cmd.py`  -  `prefs`, `prefs set` and `prefs unset`: the house preferences from the command line
+  - `service/library_cmd.py`  -  `library status` and `library show NUMBER`: the station library, read-only
+
+### Composition Layer
+- `src/soundtouch_zonemaster/composition/__init__.py`  -  build_production() wires one adapter per port; hold_the_zone and run_prototype
+
+### Entry Points
+- `src/soundtouch_zonemaster/__init__.py`  -  The package; every subpackage's `__init__.py` states that layer's or family's scope in its docstring
+- `src/soundtouch_zonemaster/entry.py`  -  prototype_main and service_main; the only modules linking a command to its world
+- `src/soundtouch_zonemaster/__main__.py`  -  Module entry: delegates to entry.prototype_main
+- `src/soundtouch_zonemaster/__init__conf__.py`  -  Package metadata constants, incl. the two LAYEREDCONF literals
+- `src/soundtouch_zonemaster/py.typed`  -  PEP 561 marker
+
+### Configuration Defaults
+- `adapters/config/defaultconfig.d/10-zone.toml`  -  What this master is on the network: `bind_ip` and `device_id`, both shown commented out
+- `adapters/config/defaultconfig.d/25-database.toml`  -  The house database (`database.url`), SQLite or PostgreSQL, and its password (`database.password`)
+- `adapters/config/defaultconfig.d/30-registry.toml`  -  Where the speaker list comes from: the AfterTouch registry `url`, and how often it is read again (`poll_s`)
+- `adapters/config/defaultconfig.d/40-membership.toml`  -  Who may join (`consoles_allowed`, a house preference) and when a silent box stops counting as a member (`unreachable_timeout_s`)
+- `adapters/config/defaultconfig.d/45-library.toml`  -  The station library: its data repo, the daily update, the shelf order, and the audio check before a library station plays
+- `adapters/config/defaultconfig.d/50-dialling.toml`  -  Dialling: the window digits are collected in and the hold threshold (`window_s`, `hold_threshold_s`, both house preferences)
+- `adapters/config/defaultconfig.d/55-volume.toml`  -  The fade-in a joining box climbs back up in (a house preference)
+- `adapters/config/defaultconfig.d/60-switch.toml`  -  Switch poll interval
+- `adapters/config/defaultconfig.d/70-observer.toml`  -  Each speaker's notification channel: its `port` (8080) and the reconnect backoff
+- `adapters/config/defaultconfig.d/80-prototype.toml`  -  `[prototype] never_touch`, shipped empty (a house names its own boxes in its host layer)
+- `adapters/config/defaultconfig.d/90-mpd.toml`  -  Where MPD answers, and how far back an MPD channel starts (the rewind, a house preference)
+
+### Tools (shipped to the service's machine and run there, beside `_click.py`)
+- `tools/deploy_service.py`  -  One deploy: backup, switch off and wait (bounded) for the zone to empty, stop, install through `install_service.py`, the one-distribution venv check, start and watch the unit stay up, then put the switch back - only while the switch row still holds the deploy's own switch-off (`set-switch on --if-changed-at`), so a `switch off` somebody ran in between stands, and one run during the backup (which leaves the deploy's switch-off nothing to change) leaves nothing to put back; the envelope's `switch_restored`/`switch_note` say which. A failure before the stop puts the switch back the same way
+- `tools/install_service.py`  -  The venv, the wheel, and a new house database seeded with the switch OFF
+- `tools/service_venv.py`  -  Run by the service venv's python: `seed-switch`, `show`, `set-switch on|off [--if-changed-at STAMP]` (answers the row's `changed_at`; the conditional form is one UPDATE; on PostgreSQL the switch is locked before it is read, so `changed` is never a person's write taken for the deploy's), `backup`, `distributions`. Runs against the package being REPLACED too (v0.5.2 on the house's machine), standing in for what that package lacks
+
+### Tests
+- `tests/test_boundary_golden.py`  -  The golden corpus: one test per replayed case over seven fixture files; `CASE_COUNTS` pins how many cases each holds
+- `tests/test_config.py`  -  Pins SETTINGS both ways against dataclasses.fields, and the shipped files against the field defaults
+- `tests/test_domain_is_pure.py`  -  The AST guard: domain imports no I/O, no framework
+- `tests/test_never_touch.py`  -  The [prototype] never_touch refusal, end to end through the CLI
+- `tests/test_service_cli.py`  -  The service command group, envelopes, DEPLOYED_ARGV
+- `tests/test_zonemaster_cli.py`  -  The prototype command
+- `tests/test_ports.py`  -  Protocol conformance of build_production's wiring
+- `tests/test_service_loopback.py`  -  The loopback e2e with a fake slave
+- `tests/test_store_worker.py`  -  The store off the loop: one thread, the order asked, bounded close
+- `tests/test_deploy_service.py`  -  A deploy against a fake systemd and a fake house that keep state; the real helper once
+- `tests/test_service_venv.py`, `tests/test_service_venv_old_package.py`  -  The helper against a real SQLite house, under this package and under v0.5.2's
+- `tests/hang_watchdog.py`  -  pytest plugin that dumps tasks, servers and sockets INSIDE a hang and kills the run; armed by itself when `CI=true`, opt-in locally with `-p hang_watchdog`
+- `tests/registry_double.py`, `tests/speaker_double.py`  -  Real-ish fakes the loopback drives over real sockets
+
+---
+
+## Architecture
+
+### Layer Assignments
+
+| Directory/Module            | Layer       | Responsibility                                                                                    |
+|-----------------------------|-------------|---------------------------------------------------------------------------------------------------|
+| `domain/`                   | Domain      | Pure rules as frozen dataclasses; no I/O, no framework                                            |
+| `application/`              | Application | Ports, option records, both run loops                                                             |
+| `application/zone_service/` | Application | The service loop's class chain                                                                    |
+| `adapters/files/`           | Adapters    | The house database (incl. the station library), the channel-list file, the library archive reader |
+| `adapters/aftertouch/`      | Adapters    | Speaker registry                                                                                  |
+| `adapters/mpd/`             | Adapters    | MPD's control protocol on 6600                                                                    |
+| `adapters/stations/`        | Adapters    | The station library's data repo on GitHub: newest commit, archive                                 |
+| `adapters/soundtouch/`      | Adapters    | The zone protocol over the wire, incl. generated pb and the library station probe                 |
+| `adapters/config/`          | Adapters    | Six-layer configuration                                                                           |
+| `adapters/logging/`         | Adapters    | The narration adapter                                                                             |
+| `adapters/cli/`             | Adapters    | rich-click commands, envelopes, safe console                                                      |
+| `adapters/http_client.py`   | Adapters    | Every httpx client, with no deadline of its own (in no family)                                    |
+| `adapters/netguard.py`      | Adapters    | The public-addresses-only guard for library fetches (in no family)                                |
+| `composition/`              | Composition | build_production(): one adapter per port                                                          |
+| `entry.py`, `__main__.py`   | Entry       | The two console scripts and the module entry; the top of the layers contract                      |
+
+### Import Enforcement
+
+Layer boundaries enforced via the eleven `import-linter` contracts in `pyproject.toml` (module names
+relative to `soundtouch_zonemaster`, in pyproject's order; external packages are included, and
+imports under `TYPE_CHECKING` are excluded):
+- **Domain is pure (no adapter dependencies)** (forbidden): `domain` imports neither `adapters` nor `composition`
+- **Clean Architecture layers** (layers): `__main__` -> `entry` -> `composition` -> `adapters` -> `application` -> `domain`, each importing only those below it
+- **Domain and application speak no framework** (forbidden): `domain` and `application` import none of `pydantic`, `pydantic_xml`, `httpx`, `websockets`, `google`, `lib_layered_config`, `lib_cli_exit_tools`, `rich_click`, `click`, `sqlalchemy`, `alembic` (the pure records are frozen dataclasses; pydantic stays in the adapters)
+- **The house policies decide independently** (independence): `domain.membership`, `domain.dialling`, `domain.longpress`, `domain.presses`, `domain.housevolume`, `domain.alarm` import none of one another
+- **The shared application core depends on neither program's chain** (forbidden): `application.outcome`, `application.errors` and `application.options` import neither `application.zone_service` nor `application.prototype`
+- **The adapter families do not reach into each other** (independence): `adapters.soundtouch`, `adapters.aftertouch`, `adapters.files`, `adapters.logging`, `adapters.config`, `adapters.mpd`, `adapters.stations` (`adapters.cli` is not in it: it is the boundary that reaches the others)
+- **The generated protobuf stays inside the SoundTouch adapter** (forbidden): `domain`, `application`, `adapters.files`, `adapters.aftertouch`, `adapters.cli`, `adapters.logging`, `adapters.config`, `adapters.mpd`, `adapters.stations` import neither `adapters.soundtouch.pb` nor `google`
+- **The database library stays inside the house store** (forbidden, `allow_indirect_imports`): `domain`, `application`, `adapters.soundtouch`, `adapters.aftertouch`, `adapters.logging`, `adapters.config`, `adapters.mpd`, `adapters.stations`, `adapters.cli`, `composition`, `entry` import neither `sqlalchemy` nor `alembic` directly (indirect imports are allowed, because composition and the CLI reach the store)
+- **The composition root names no protobuf itself** (forbidden, `allow_indirect_imports`): `composition` imports neither `adapters.soundtouch.pb` nor `google` directly (wiring necessarily names adapters that do)
+- **The two programs' chains are independent** (independence): `application.prototype` and `application.zone_service`
+- **The two commands are independent** (independence): `adapters.cli.prototype` and `adapters.cli.service`
+
+Run `lint-imports` to verify; the gate must say `11 kept, 0 broken`.
+
+---
+
+## Equivalence Contract
+
+The converted types (each an old pydantic model, now a frozen dataclass) are held to the old
+code's behaviour by the **golden boundary corpus** at `tests/fixtures/golden/`, generated from the
+pre-rebuild code before the rebuild and replayed one case per test by
+`tests/test_boundary_golden.py`:
+
+| Corpus       | Fixture             | Holds                                                          |
+|--------------|---------------------|----------------------------------------------------------------|
+| channel file | `channel_file.json` | bytes for seeded/edited lists; bad numbers, non-http URLs      |
+| seeding      | `seeding.json`      | preset maps with gaps -> list + ordered log lines              |
+| dialler      | `dialler.json`      | digit sequences incl. undialable -> outcomes + log lines       |
+| registry     | `registry.json`     | aftertouch JSON and malformed variants -> speakers or error    |
+| observer     | `observer.json`     | parse_frame over every captured frame, live-run and nowplaying |
+| slaveMsg     | `slavemsg.json`     | forwarded key presses / http_api request cases                 |
+| options      | `options.json`      | argv + config/env coercion, multi-invalid refusals, bytes      |
+
+`CASE_COUNTS` in `tests/test_boundary_golden.py` pins the corpus counts so a truncated fixture
+cannot pass by holding nothing. The second kind of equivalence is `research/golden_check.py`: it
+re-runs the three analysis instruments and requires their recorded output byte for byte.
+
+---
+
+## Exit Codes
+
+| Code | Name    | Usage                                         |
+|------|---------|-----------------------------------------------|
+| 0    | OK      | Done; the answer to a question is yes         |
+| 1    | REFUSED | It ran, and the answer is no                  |
+| 2    | ERROR   | It could not run (bad option, bad file, ... ) |
+
+Format-independent: `--json`/`--json-bare` change the bytes, not the code. A click USAGE error
+(a missing or bad option) exits 2 as well, and with either flag on argv it is the refusal envelope
+on stdout; without one it is click's prose on stderr.
+
+---
+
+## CLI Commands
+
+### soundtouch-zonemaster (the prototype)
+
+One measurement run: start the zone, join the slaves, hold, dissolve on exit.
+
+| Option                          | Description                                                                                                 |
+|---------------------------------|-------------------------------------------------------------------------------------------------------------|
+| `--bind-ip IP`                  | Required. The address the master serves on; the speakers must reach it                                      |
+| `--device-id ID`                | Twelve hex digits, a MAC as a speaker has one                                                               |
+| `--slave IP`                    | Required, repeatable. A slave speaker's address                                                             |
+| `--preset-from IP`              | Required. The speaker whose presets provide the station                                                     |
+| `--preset N`                    | The preset to start on (default 1)                                                                          |
+| `--preset2 N`                   | The preset to switch to at `--switch-after` (default 2)                                                     |
+| `--switch-after S`              | Seconds after the start to switch to `--preset2` (default 0.0)                                              |
+| `--duration S`                  | Seconds to keep playing before stopping (default 60.0)                                                      |
+| `--encryption none\|obfuscated` | How the data channel is obfuscated; the speakers accept `none` (default `none`)                             |
+| `--late-slave IP`               | Repeatable. A slave that joins after `--join-after` seconds                                                 |
+| `--join-after S`                | Seconds before a `--late-slave` joins (default 30.0)                                                        |
+| `--join-mode schedule\|restart` | `schedule` places the joiner on the running stream; `restart` restarts it for everyone (default `schedule`) |
+| `--profile NAME`                | Read the `profile/<name>/` config tree instead of the base one                                              |
+| `--set SECTION.KEY=VALUE`       | Override one configuration value; repeatable, still below a command-line option                             |
+| `--json`                        | Log to stderr and print a JSON envelope on stdout                                                           |
+| `--json-bare`                   | As `--json`, on one line for jq                                                                             |
+| `--ignore-selects`              | Accept a slave's preset press and do nothing: a measurement run, not a feature                              |
+| `--version`                     | Print the version and exit                                                                                  |
+| `--help`, `-h`                  | Show the help and exit                                                                                      |
+
+**Refusal:** naming one of `[prototype] never_touch` as a slave ends the run before a packet is
+sent (`first_protected`), message and exit code byte-equal to the pre-setting constant. The list
+ships empty; a house names its own boxes in its host layer
+(`/etc/soundtouch-zonemaster/hosts/<hostname>.toml`).
+
+### soundtouch-zonemaster-service
+
+`invoke_without_command=True`: an argv naming only options holds the zone until SIGINT.
+
+| Option | Setting | Description |
+|---|---|---|
+| `--bind-ip IP` | `zone.bind_ip` | The address the master serves on; the speakers must reach it |
+| `--device-id ID` | `zone.device_id` | Twelve hex digits, a MAC as a speaker has one; unset, this host's MAC |
+| `--dial-window-s S` | `dialling.window_s` | How long digits are collected into one number (a house preference: a stored row beats it) |
+| `--database PATH or URL` | `database.url` | The house database: state, channel list, switch, preferences and the station library in one database (a plain path is SQLite; `postgresql+psycopg://user@host/db` is PostgreSQL; the password is `database.password`, never part of the URL) |
+| `--mpd-host HOST` | `mpd.host` | Where MPD answers, for channels whose sound it holds |
+| `--mpd-port PORT` | `mpd.port` | The control port MPD answers on |
+| `--mpd-rewind-s S` | `mpd.rewind_s` | How far back a channel starts when the house comes back (a house preference) |
+| `--registry-url URL` | `registry.url` | Where the replacement service answers on the loopback |
+| `--allow-console ID` | `membership.consoles_allowed` | Repeatable. The device id of a Lifestyle console that may join anyway (a house preference) |
+| `--unreachable-timeout-s S` | `membership.unreachable_timeout_s` | Seconds a speaker may say nothing before it stops counting as a member |
+| `--profile NAME` |  | Read the `profile/<name>/` config tree instead of the base one |
+| `--set SECTION.KEY=VALUE` |  | Override one configuration value; repeatable, still below a command-line option |
+| `--json` |  | Log to stderr and print a JSON envelope on stdout; goes BEFORE a subcommand |
+| `--json-bare` |  | As `--json`, on one line for jq |
+| `--version` |  | Print the version and exit |
+| `--help`, `-h` |  | Show the help and exit |
+
+The options `--station-url`, `--seed-from`, `--channel-file`, `--switch-file` and `--state-file`
+are gone: a unit still passing one is refused as an unknown option, exit 2. The channel list is
+seeded from the presets of the first box somebody switches on.
+
+**Every setting may live in a configuration file**, read through `lib_layered_config` in the
+precedence `defaults -> app -> host -> user -> dotenv -> env`, with the command line above all
+six. A setting given in NO layer is refused by name with exit 2. The PostgreSQL password is the
+setting `database.password` (`SOUNDTOUCH_ZONEMASTER___DATABASE__PASSWORD`), which has no command-line
+option; `--set database.password=...` is the per-run override. The store hands it to the driver as
+a connect argument; when it is empty, libpq's own `~/.pgpass`, `PGPASSFILE` or `PGPASSWORD` apply.
+A password given for a SQLite database is refused. The configured password goes only with the
+configured database: a typed `--database` other than exactly `database.url` is opened without it,
+with one line saying so (`boundary.scoped_to_the_configured_database`, shared by the run and the
+store verbs). A database that cannot be opened refuses the start, naming it.
+
+The subcommands below are the group's; `--json` and `--json-bare` belong to the group and go
+BEFORE the subcommand (`soundtouch-zonemaster-service --json config`), and written after it they
+are a usage error, exit 2.
+
+**config** `[--section NAME] [--redact]`: every value, and the file it came from.
+`database.password` is always shown masked, with or without `--redact`, and so is every other key
+under `[database]` but `url` (a stray key there is most likely the password misspelled). When the
+view includes a preference (any of `dialling`, `mpd`, `volume`, `membership`) and a database is
+named, `config` opens it (without the writer lock, migrating the schema to head if it is behind)
+and shows a stored preference over the file value it overrides, printed beneath it; a stored row
+nothing can use is shown as ignored, with its raw text and why. A database that does not exist
+reads as "no preference is stored", nothing is created; one that cannot be opened or read costs
+one line, unchanged exit code, and under `--redact` that line does not name the database.
+Note: the running service's own `--json` envelope does not carry the preferences either; `config`
+and `prefs` are where they are reported.
+
+**config-deploy** `--target app|host|user [--force]`: `--target` is required and repeatable; writes
+`defaultconfig.toml` plus the `defaultconfig.d/` files where the layers read them, and prints which.
+Nothing is overwritten without `--force`.
+
+**switch** `[on|off]`: read or set the switch. Opens the database without the writer lock, so it
+works while the service runs.
+
+**channels export** `--output FILE` (required): write the channel list as the JSON document a
+person reads and repairs. Opens without the writer lock. The file is written atomically (a temp
+file renamed into place), so `/dev/stdout` or a symlink is replaced rather than written into.
+
+**channels import** `PATH`: replace the channel list with a file's. Opens WITH the writer lock, so
+it is refused (exit 1) while the service holds it.
+
+**prefs**: every one of the five house preferences (`dialling.window_s`,
+`dialling.hold_threshold_s`, `mpd.rewind_s`, `volume.fade_s`, `membership.consoles_allowed`), its
+value, and whether a config layer or a stored row is deciding it. Opens the database without the
+writer lock, like `switch`. "configuration" means the config layers plus any `--set`: `prefs` cannot
+see the flags a service was started with (`--allow-console`, `--dial-window-s`, `--mpd-rewind-s`),
+so for a service started with one of those, the value it runs on is that flag's unless a stored row
+decides it.
+
+**prefs set** `NAME VALUE`: parse `VALUE` as JSON, check it by the same rule a config file's value
+is, and write it to the house database as a row that beats every config layer; a running service
+reads it within about a second. A console added to `membership.consoles_allowed` makes the service
+read the speaker registry at once and ask the console what it is playing: one already playing the
+house's stream is taken in straight away, one asleep the next time it wakes, and one playing
+something of its own stays out, as any box on its own station does, until it goes to standby and
+is switched on again, or somebody dials a channel on it. Nothing is written or opened when the value is refused:
+exit 1 for a value out of bounds or of the wrong shape, exit 2 for an unknown name or a value that
+is not JSON.
+
+**prefs unset** `NAME`: remove the stored row, so the config layers decide the preference again.
+
+**library status**: the station library the house holds: the data repo's commit, when it was
+loaded, how many stations and bad lines, and whether the load is a day old or more. Exit 1 before
+the service has loaded a library.
+
+**library show** `NUMBER`: the station a library number plays now. A short rank names the shelf's
+current top six, so the answer depends on the shelf order the configuration gives
+(`library.house_countries` and the two floors), read through the same config layers the service
+reads. Exit 1 when the number plays none.
+
+Both `library` verbs open the database without the writer lock, like `switch`, so they answer
+while the service runs, and neither writes anything: the library is replaced only by the running
+service's daily update.
+
+Every store verb (`switch`, `channels`, `prefs`, `library`) refuses a SQLite file that is not
+there, exit 2; only the service creates the house database.
+
+---
+
+## Testing Infrastructure
+
+### Which lane runs where
+
+| Lane                       | Runs via               | Note                                              |
+|----------------------------|------------------------|---------------------------------------------------|
+| unit + local_only          | `make test`            | every declared Python version via `make test-all` |
+| integration (hardware e2e) | `make testintegration` | private e2e settings; GET-only probes are silent  |
+| everything CI runs         | `-m "not local_only"`  | integration gates the release                     |
+
+Never run two suites at once: the tests bind fixed ports 40002/40003/40005/40030/8090.
+
+### Real-ish fakes at real seams
+
+| Module                     | Substitutes                          | Talks over                      |
+|----------------------------|--------------------------------------|---------------------------------|
+| `tests/registry_double.py` | AfterTouch's device list             | loopback HTTP                   |
+| `tests/speaker_double.py`  | a real slave (frames, keys, reports) | sockets: 40002/40003/40005/8090 |
+
+---
+
+**Last Updated:** 2026-12-14 (the station library, the documentation overhaul)

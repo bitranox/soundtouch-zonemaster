@@ -1,0 +1,357 @@
+"""The library verbs, from argv to the house database and back: read-only, and in the envelope."""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from library_archive import UNPACKED_CAP, Archive, Line, library_of, write_archive
+from pydantic import BaseModel, ValidationError
+from service_database import created_by_the_service
+
+from soundtouch_zonemaster.adapters.cli.service.library_cmd import PickView, StationView
+from soundtouch_zonemaster.adapters.files.house_store import SqlHouseStore
+from soundtouch_zonemaster.domain.library import MAX_BAD_FRACTION, SHELF_KEYS, ShelfKind, ShelfOrder
+from soundtouch_zonemaster.entry import service_main as main
+
+if TYPE_CHECKING:
+    from soundtouch_zonemaster.application.options import ServiceOptions
+
+_LIBRARY_TOML = (
+    Path(__file__).resolve().parents[1] / "src/soundtouch_zonemaster/adapters/config/defaultconfig.d/45-library.toml"
+)
+
+SHA = "c" * 40
+LINES = (
+    Line(n=1, country="AT", votes=60, name="Alpenwelle"),
+    Line(n=2, country="DE", votes=900, name="Nordstrom"),
+)
+
+
+async def _never(_options: ServiceOptions) -> int:
+    raise AssertionError("a library verb must not start the service")
+
+
+def _run(monkeypatch: pytest.MonkeyPatch, *argv: str) -> int:
+    monkeypatch.setattr("sys.argv", ["soundtouch-zonemaster-service", *argv])
+    return main(run_service=_never)
+
+
+def _envelope(capsys: pytest.CaptureFixture[str]) -> Any:
+    return json.loads(capsys.readouterr().out)
+
+
+def _with_a_library(tmp_path: Path) -> str:
+    database = str(created_by_the_service(tmp_path / "db.sqlite"))
+    store = SqlHouseStore(database, log=lambda _k, _t: None)
+    store.open(exclusive=True)
+    try:
+        archive = write_archive(tmp_path / "library.tar.gz", Archive(lines=library_of(LINES)))
+        store.replace_library(
+            archive,
+            sha=SHA,
+            order=ShelfOrder(house_countries=(), world_floor=50, country_floor=5),
+            max_bad_fraction=MAX_BAD_FRACTION,
+            max_unpacked_bytes=UNPACKED_CAP,
+        )
+    finally:
+        store.close()
+    return database
+
+
+def test_status_without_a_library_answers_no(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    database = str(created_by_the_service(tmp_path / "db.sqlite"))
+    assert _run(monkeypatch, "--json", "--database", database, "library", "status") == 1
+    envelope = _envelope(capsys)
+    assert (envelope["ok"], envelope["command"], envelope["data"]["library"]) == (
+        False,
+        "soundtouch-zonemaster-service library status",
+        None,
+    )
+
+
+def test_status_reports_the_library_the_house_holds(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    database = _with_a_library(tmp_path)
+    assert _run(monkeypatch, "--json", "--database", database, "library", "status") == 0
+    envelope = _envelope(capsys)
+    library = envelope["data"]["library"]
+    assert envelope["ok"] is True
+    assert (library["sha"], library["stations"], library["bad_lines"]) == (SHA, 2, 0)
+    assert set(library) == {"sha", "loaded_at", "stations", "bad_lines", "seconds", "stale"}
+    assert library["stale"] is False, "loaded a moment ago"
+
+
+def _plant_the_load_time(database: str, text: str) -> None:
+    """Write ``loaded_at`` straight into the SQLite file, the way a day passing (or damage) leaves it."""
+    connection = sqlite3.connect(database)
+    try:
+        with connection:
+            connection.execute("UPDATE library_meta SET loaded_at = ?", (text,))
+    finally:
+        connection.close()
+
+
+def _age_the_library(database: str, *, by: timedelta) -> None:
+    _plant_the_load_time(database, (datetime.now(UTC) - by).isoformat())
+
+
+def test_status_prints_the_load_time_exactly_as_the_store_keeps_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    database = _with_a_library(tmp_path)
+    kept = "2026-12-13T04:05:06.123456+00:00"
+    _plant_the_load_time(database, kept)
+    assert _run(monkeypatch, "--json", "--database", database, "library", "status") == 0
+    assert _envelope(capsys)["data"]["library"]["loaded_at"] == kept
+
+
+def test_status_of_a_load_time_that_cannot_be_read_says_stale(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    database = _with_a_library(tmp_path)
+    _plant_the_load_time(database, "not a time")
+    assert _run(monkeypatch, "--json", "--database", database, "library", "status") == 0
+    library = _envelope(capsys)["data"]["library"]
+    assert (library["loaded_at"], library["stale"]) == (None, True)
+
+
+_STATION = {"id": "x", "name": "x", "url": "http://x.example/", "country": "AT", "status": "active"}
+
+
+@pytest.mark.parametrize(
+    ("view", "fields"),
+    [
+        (StationView, {**_STATION, "status": "gone"}),
+        (PickView, {"dialled": "2111", "shelf": "211", "permanent": "21111", "why": "because", "station": _STATION}),
+    ],
+    ids=["station-status", "pick-why"],
+)
+def test_the_views_take_only_the_words_their_enums_have(view: type[BaseModel], fields: dict[str, object]) -> None:
+    with pytest.raises(ValidationError, match="Input should be"):
+        view.model_validate(fields)
+    good = {**fields, "status": "active"} if view is StationView else {**fields, "why": "short"}
+    view.model_validate(good)
+
+
+@pytest.mark.parametrize("case", [(timedelta(hours=23), False), (timedelta(hours=25), True)], ids=["23h", "25h"])
+def test_status_says_whether_the_library_is_due_for_an_update(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolated_config_layers: Path,
+    tmp_path: Path,
+    case: tuple[timedelta, bool],
+) -> None:
+    age, stale = case
+    database = _with_a_library(tmp_path)
+    _age_the_library(database, by=age)
+    assert _run(monkeypatch, "--json", "--database", database, "library", "status") == 0
+    assert _envelope(capsys)["data"]["library"]["stale"] is stale
+    assert _run(monkeypatch, "--database", database, "library", "status") == 0
+    line = capsys.readouterr().out.rstrip("\n")
+    assert line.endswith(_STALE) is stale
+
+
+_STALE = ", stale (not loaded in the last day; a data repo without a new commit is not loaded again)"
+"""What the human line says of a stale library: the age of the last LOAD, which an unchanged data
+repo leaves standing, so it must not read as an update that failed."""
+
+
+def test_a_stale_library_is_not_said_to_be_failing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    database = _with_a_library(tmp_path)
+    _age_the_library(database, by=timedelta(days=3))
+    assert _run(monkeypatch, "--database", database, "library", "status") == 0
+    line = capsys.readouterr().out
+    assert line.rstrip("\n").endswith(_STALE)
+    # Only the words after the database's name: a test's tmp_path is named after the test.
+    assert not re.search(r"fail|due for an update", line.split(": library at ", 1)[1])
+
+
+def test_status_without_a_library_says_when_the_service_asks_for_one(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    database = str(created_by_the_service(tmp_path / "db.sqlite"))
+    assert _run(monkeypatch, "--database", database, "library", "status") == 1
+    assert capsys.readouterr().out == (
+        f"{database}: no library yet; the running service asks the data repo library.settle_s seconds "
+        "after it starts, then once a day at its update minute, and keeps asking daily while an update "
+        "fails\n"
+    )
+
+
+def test_the_config_text_names_the_first_country_numbers_as_they_are_given() -> None:
+    match = re.search(r"first country numbers \((\d+), (\d+), \.\.\.\)", _LIBRARY_TOML.read_text())
+    assert match is not None
+    assert list(match.groups()) == [f"{ShelfKind.COUNTRY.value}{key}" for key in SHELF_KEYS[:2]]
+
+
+@pytest.mark.parametrize("verb", [("status",), ("show", "2111")], ids=["status", "show"])
+def test_both_verbs_read_while_the_service_holds_the_database(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolated_config_layers: Path,
+    tmp_path: Path,
+    verb: tuple[str, ...],
+) -> None:
+    database = _with_a_library(tmp_path)
+    service = SqlHouseStore(database, log=lambda _k, _t: None)
+    service.open(exclusive=True)
+    try:
+        assert _run(monkeypatch, "--json", "--database", database, "library", *verb) == 0
+    finally:
+        service.close()
+    assert _envelope(capsys)["ok"] is True
+
+
+@pytest.mark.parametrize(
+    "expected",
+    [
+        ("2111", "Nordstrom", "21111", "short"),
+        ("2112", "Alpenwelle", "21112", "short"),
+        ("21112", "Alpenwelle", "21112", "exact"),
+    ],
+    ids=["short-1", "short-2", "own-number"],
+)
+def test_show_names_the_station_a_number_plays_now(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolated_config_layers: Path,
+    tmp_path: Path,
+    expected: tuple[str, str, str, str],
+) -> None:
+    """``expected`` is (number, station, permanent, why): the default order ranks by votes alone."""
+    database = _with_a_library(tmp_path)
+    assert _run(monkeypatch, "--json", "--database", database, "library", "show", expected[0]) == 0
+    pick = _envelope(capsys)["data"]["pick"]
+    assert (pick["dialled"], pick["station"]["name"], pick["permanent"], pick["why"]) == expected
+
+
+def test_show_orders_the_shelf_by_the_configured_house_countries(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    database = _with_a_library(tmp_path)
+    argv = ("--json", "--database", database, "--set", 'library.house_countries=["at"]', "library", "show", "2111")
+    assert _run(monkeypatch, *argv) == 0
+    assert _envelope(capsys)["data"]["pick"]["station"]["name"] == "Alpenwelle"
+
+
+def test_show_a_number_that_names_no_station_answers_no(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    database = _with_a_library(tmp_path)
+    assert _run(monkeypatch, "--json", "--database", database, "library", "show", "2113") == 1
+    envelope = _envelope(capsys)
+    assert (envelope["ok"], envelope["data"]["number"], envelope["data"]["pick"]) == (False, "2113", None)
+
+
+def test_show_a_number_past_every_rank_the_store_holds_answers_no(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    # Written as a library number, so not a typo to refuse: a rank no station can ever be given,
+    # which is the same "plays nothing" any number nobody was given gets.
+    database = _with_a_library(tmp_path)
+    number = "211" + "6" * 37
+    assert len(number) == 40
+    assert _run(monkeypatch, "--json", "--database", database, "library", "show", number) == 1
+    envelope = _envelope(capsys)
+    assert (envelope["ok"], envelope["data"]["number"], envelope["data"]["pick"]) == (False, number, None)
+
+
+@pytest.mark.parametrize("number", ["11", "21", "211", "2711", "abc", ""])
+def test_show_refuses_what_is_no_library_number(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolated_config_layers: Path,
+    tmp_path: Path,
+    number: str,
+) -> None:
+    database = _with_a_library(tmp_path)
+    assert _run(monkeypatch, "--json", "--database", database, "library", "show", number) == 2
+    envelope = _envelope(capsys)
+    assert envelope["ok"] is False
+    assert envelope["message"].startswith(f"refused: {number!r} is not a library number")
+
+
+def test_show_refuses_a_house_countries_setting_out_of_bounds(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    database = _with_a_library(tmp_path)
+    argv = ("--json", "--database", database, "--set", 'library.house_countries=["AUT"]', "library", "show", "2111")
+    assert _run(monkeypatch, *argv) == 1
+    assert _envelope(capsys)["message"].startswith("refused: library.house_countries ")
+
+
+def test_the_human_lines(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    database = _with_a_library(tmp_path)
+    assert _run(monkeypatch, "--database", database, "library", "status") == 0
+    assert capsys.readouterr().out.startswith(f"{database}: library at ccccccc, 2 stations, 0 bad lines, loaded ")
+    assert _run(monkeypatch, "--database", database, "library", "show", "2111") == 0
+    assert capsys.readouterr().out == (
+        f"{database}: 2111 plays Nordstrom (DE), number 21111, short: http://stream2.example.org/live\n"
+    )
+
+
+_HOSTILE_NAME = "Rock \x1b]0;x\x07\x1b[2J FM"
+"""A name that sets a terminal's title and clears its screen when written raw: the data repo is
+an outside boundary, and the curator keeps a name as radio-browser wrote it."""
+
+
+def _with_a_hostile_name(tmp_path: Path) -> str:
+    database = str(created_by_the_service(tmp_path / "db.sqlite"))
+    store = SqlHouseStore(database, log=lambda _k, _t: None)
+    store.open(exclusive=True)
+    try:
+        archive = write_archive(
+            tmp_path / "library.tar.gz", Archive(lines=library_of([Line(n=1, votes=60, name=_HOSTILE_NAME)]))
+        )
+        store.replace_library(
+            archive,
+            sha=SHA,
+            order=ShelfOrder(house_countries=(), world_floor=50, country_floor=5),
+            max_bad_fraction=MAX_BAD_FRACTION,
+            max_unpacked_bytes=UNPACKED_CAP,
+        )
+    finally:
+        store.close()
+    return database
+
+
+def test_the_human_line_escapes_control_characters_in_a_station_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    database = _with_a_hostile_name(tmp_path)
+    assert _run(monkeypatch, "--database", database, "library", "show", "2111") == 0
+    out = capsys.readouterr().out
+    assert not any(ord(character) < 0x20 or 0x7F <= ord(character) < 0xA0 for character in out.rstrip("\n"))
+    assert "plays Rock \\x1b]0;x\\x07\\x1b[2J FM (AT)" in out
+
+
+def test_the_json_envelope_keeps_a_station_name_as_the_library_holds_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    database = _with_a_hostile_name(tmp_path)
+    assert _run(monkeypatch, "--json", "--database", database, "library", "show", "2111") == 0
+    assert _envelope(capsys)["data"]["pick"]["station"]["name"] == _HOSTILE_NAME
+
+
+def test_a_library_verb_on_a_missing_database_creates_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    missing = tmp_path / "nothing-here.sqlite"
+    assert _run(monkeypatch, "--json", "--database", str(missing), "library", "status") == 2
+    assert not missing.exists()
+    envelope = _envelope(capsys)
+    assert (envelope["ok"], envelope["command"]) == (False, "soundtouch-zonemaster-service library status")
+    assert "only the service creates the house database" in envelope["message"]

@@ -1,0 +1,148 @@
+# The station library: tens of thousands of internet radio stations, numbered on shelves.
+#
+# The library is written every night by the curator (tools/curate_stations.py) to a public data
+# repo on GitHub. The service downloads it once a day, replaces its copy in the house database in
+# one transaction, and gives every station on a shelf a number that never changes afterwards. A
+# library number has four or more digits: one starting with 2 is a style shelf (21111 is the first
+# numbered station of the first style), one starting with 3 is a country shelf. The house's own
+# channel list keeps every other number, every one of one to three digits included.
+#
+# None of these settings is needed for the radio and the music the house already has: a house
+# whose library cannot be downloaded keeps the one it last had, and a house that never had one
+# answers a library number with "no such channel".
+
+[library]
+
+# The GitHub data repo the library is downloaded from, written owner/name.
+#
+# Default: the public data repo the curator writes to every night.
+# When to change it: a house running its own curator into its own data repo.
+# Consequence of getting it wrong: no library update succeeds; the house keeps the library it has
+# and says so once a day.
+#   env: SOUNDTOUCH_ZONEMASTER___LIBRARY__REPO
+repo = "bitranox/soundtouch-zonemaster-stations"
+
+# The minute of the day the daily update runs at, 0 to 1439 (local time).
+#
+# Default: none, which derives a minute from the device id, so the houses sharing a data repo do
+# not all ask it in the same minute.
+# When to change it: the derived minute falls into a time the house wants left alone.
+# Consequence of getting it wrong: none beyond the time; one update a day either way.
+#   env: SOUNDTOUCH_ZONEMASTER___LIBRARY__UPDATE_MINUTE
+# update_minute = 240
+
+# The largest archive the house downloads, in MiB (1 to 1024). A larger one is refused unread, and
+# an archive may unpack to at most 16 times this (800 MiB at the default), so raising it raises both.
+#
+# Default: 50, many times the archive's size, which is a few megabytes.
+# When to change it: only if the library itself has grown that far.
+# Consequence of getting it wrong: too low refuses every update; the house keeps the library it has.
+#   env: SOUNDTOUCH_ZONEMASTER___LIBRARY__MAX_ARCHIVE_MB
+max_archive_mb = 50
+
+# The house's own countries, as two-letter codes in order of preference.
+#
+# Their stations stand first on every style shelf and need only country_floor votes there, and
+# their country shelves get the first country numbers (311, 312, ...). Written in any case; they
+# are kept upper-case and once each.
+#
+# Default: none, so every station competes on votes alone.
+# When to change it: always, for a house that wants its own stations first, for example
+#   house_countries = ["AT", "DE", "CH"]
+# Consequence of getting it wrong: the style shelves start with stations from elsewhere, and the
+# country numbers go to other countries for good. Set this BEFORE the service's first library
+# update: that update gives the country numbers, a number once given is never changed, and a list
+# set or changed later moves no number already given. Each update that gives country numbers names
+# them in the log ("country numbers given for good: AT=311, ...").
+# The log also says when the list is empty, and every update that loads a library names each house
+# country left without a country number: one with no station (UK where the data says GB), or one
+# listed after all 36 country numbers were given.
+#   env: SOUNDTOUCH_ZONEMASTER___LIBRARY__HOUSE_COUNTRIES
+#   The value is a list there too, written as one: ["AT", "DE"]. A bare AT, or an empty value, is
+#   refused by name rather than read letter by letter or as no country.
+house_countries = []
+
+# The votes a station from any other country needs to stand on a style shelf (0 to 2147483647).
+#
+# Default: 50, the curator's own world_floor; the two must agree, and a test holds them equal.
+# When to change it: together with the curator's, never alone.
+# Consequence of getting it wrong: style shelves hold stations the data repo does not mean for
+# them, or miss ones it does.
+#   env: SOUNDTOUCH_ZONEMASTER___LIBRARY__WORLD_FLOOR
+world_floor = 50
+
+# The votes a station needs to stand on a shelf at all: its country's, and a style shelf when its
+# country is one of the house's (0 to 2147483647).
+#
+# Default: 5, the curator's own country_floor; below it a station is not in the library anyway.
+# When to change it: to keep the country shelves shorter.
+# Consequence of getting it wrong: shelves shorter or longer than the house expects; a station
+# already numbered keeps its number and plays when dialled by it.
+#   env: SOUNDTOUCH_ZONEMASTER___LIBRARY__COUNTRY_FLOOR
+country_floor = 5
+
+# How long the daily ask for the data repo's newest commit may take as a whole, in seconds (more
+# than 0, at most 300).
+#
+# Default: 30.0, a connect, a TLS handshake and 41 bytes with plenty to spare.
+# When to change it: a connection so slow that the ask keeps running out.
+# Consequence of getting it wrong: too short and no update succeeds; the house keeps the library it
+# has and says so once a day.
+#   env: SOUNDTOUCH_ZONEMASTER___LIBRARY__LATEST_DEADLINE_S
+latest_deadline_s = 30.0
+
+# How long the download of the library archive may take as a whole, in seconds (more than 0, at
+# most 3600).
+#
+# Default: 600.0, which still carries an archive of max_archive_mb (50 MB) at about 90 KB/s; the
+# archive itself is a few megabytes.
+# When to change it: a connection slower than that.
+# Consequence of getting it wrong: too short and the download is given up every day; the house
+# keeps the library it has. A stalled download always ends here rather than never.
+#   env: SOUNDTOUCH_ZONEMASTER___LIBRARY__DOWNLOAD_DEADLINE_S
+download_deadline_s = 600.0
+
+# How long after the service starts the first library update waits, in seconds (0 to 3600).
+#
+# Default: 60.0. The start is the house's busiest minute (the speakers are asked what they play and
+# the zone is taken), and replacing the library holds the house database for about a second.
+# When to change it: 0 to update at once, for example to check a new data repo right away.
+# Consequence of getting it wrong: none beyond the time; the update runs either way.
+#   env: SOUNDTOUCH_ZONEMASTER___LIBRARY__SETTLE_S
+settle_s = 60.0
+
+# How long a dialled library station has to send its first audio frame, in seconds (more than 0,
+# at most 60).
+#
+# Default: 5.0. The house asks a library station BEFORE it switches the zone to it, and only a
+# confirmed MP3 or AAC frame counts; a station that answers a web page, stalls, or is gone is given
+# up on, and the house tries the next station of the same shelf (fallback_tries below).
+# When to change it: a slow uplink on which working stations take longer than that to start.
+# Consequence of getting it wrong: too short and working stations are skipped; too long and a dead
+# station keeps a person at the box waiting, once per station tried.
+#   env: SOUNDTOUCH_ZONEMASTER___LIBRARY__NO_AUDIO_S
+no_audio_s = 5.0
+
+# How many further stations of the same shelf the house tries when the dialled one gives no audio
+# (0 to 10).
+#
+# Default: 3. Each try costs up to no_audio_s, so at the defaults a shelf of dead stations is given
+# up on after twenty seconds and the zone stays on what it was playing.
+# When to change it: 0 to try only the station dialled.
+# Consequence of getting it wrong: too many and a dead shelf is a long silence before the house says
+# so; none and one dead station ends the dial.
+#   env: SOUNDTOUCH_ZONEMASTER___LIBRARY__FALLBACK_TRIES
+fallback_tries = 3
+
+# How long the house waits before it asks a remembered library number's shelf again, in seconds
+# (1 to 3600), when at a start no station of it gave audio.
+#
+# Default: 60.0. A start after a power cut often comes before the uplink or the router's DNS
+# answers, and the house would otherwise play nothing until somebody dials. The shelf is asked again
+# only while a box is on, at most once per this time after the last asking ended, with one line per
+# station asked (at most one more than fallback_tries per asking).
+# When to change it: longer to contact the stations less often.
+# Consequence of getting it wrong: too short and a shelf truly gone is asked, and logged, often; too
+# long and the house stays silent for that long after the uplink is back.
+#   env: SOUNDTOUCH_ZONEMASTER___LIBRARY__ASK_AGAIN_S
+ask_again_s = 60.0

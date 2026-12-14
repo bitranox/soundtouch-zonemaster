@@ -1,0 +1,81 @@
+# Default settings for tools/curate_stations.py, the station library's nightly curator.
+#
+# This is the LOWEST of six layers, read under the slug soundtouch-zonemaster-stations so that it
+# never meets the service's or the research scripts' files:
+#   defaults -> app -> host -> user -> dotenv -> env
+#
+#   app     /etc/xdg/soundtouch-zonemaster-stations/config.toml   (plus config.d/*)
+#   host    /etc/xdg/soundtouch-zonemaster-stations/hosts/<hostname>.toml
+#   user    ~/.config/soundtouch-zonemaster-stations/config.toml
+#   dotenv  a .env found by walking up from the working directory
+#   env     prefix SOUNDTOUCH_ZONEMASTER_STATIONS___, key path joined by double underscores:
+#           curate.concurrency is SOUNDTOUCH_ZONEMASTER_STATIONS___CURATE__CONCURRENCY
+#
+# A checkout keeps its own values in a gitignored curate_stations.d/9N-curate-rnhome.toml, which
+# loads after this file and so wins. tools/stations_settings.py holds the same defaults, and a test
+# keeps the two equal.
+
+[curate]
+# The data repo checkout a night writes stations/<cc>.jsonl and styles.json into. One machine's
+# path, so none is set here: give --data-dir, or set it in a layer above.
+# data_dir = "/var/lib/soundtouch-zonemaster-stations"
+
+# The check history and the night's ledger. On disk: the ledger holds a whole night.
+state_dir = "~/.local/state/soundtouch-zonemaster-stations"
+
+# The fallback radio-browser servers, for a night on which DNS lists none (each night first asks
+# DNS, as radio-browser asks its clients to); asked in this order, a failing page goes to the next.
+mirrors = [
+    "https://de1.api.radio-browser.info",
+    "https://fi1.api.radio-browser.info",
+    "https://de2.api.radio-browser.info",
+]
+
+# Stations per page of radio-browser's vote-ordered search, how many passes over it are begun
+# (each pass reads one mirror from the first page; a failed page sends a new pass to the next
+# mirror after a pause) before the night gives up and changes nothing, and the deadline for one page.
+page_size = 500
+attempts = 4
+retry_pause_s = 3.0
+page_timeout_s = 60.0
+
+# The most pages one pass may read before it is called broken and the next mirror begins one, so a
+# mirror (or a cache in front of one) that ignores the offset cannot keep a night paging for ever.
+# max_pages times page_size bounds how many stations one pass may read. A night reads only down to
+# country_floor, so the cap only has to cover the whole catalogue (radio-browser's /json/stats
+# gives its size), and the default covers several times that, so a growing catalogue does not hit
+# it. A smaller page_size needs a larger cap.
+max_pages = 1000
+
+# A night whose source returned fewer rows than this share of last night's active stations (or
+# none at all) refuses to run: a mirror answering a short list says nothing about the stations.
+min_source_fraction = 0.5
+
+# Votes a station needs: world_floor to stand on shelves outside its own country, country_floor to
+# enter the library at all (its own country's shelves only).
+world_floor = 50
+country_floor = 5
+
+# A station that passes again keeps its line byte for byte while only its votes moved, so a night's
+# diff shows the stations that changed. Its votes alone rewrite the line when they cross world_floor
+# or country_floor (either way), or move by at least vote_move_percent of the line's votes AND by at
+# least vote_move_votes votes.
+vote_move_percent = 25
+vote_move_votes = 10
+
+# Bitrate floors in kbit/s, by the codec the stream check finds. radio-browser's 0 means unknown.
+mp3_floor_kbps = 64
+aac_floor_kbps = 32
+
+# The stream check: how many run at once, how many of those against one host, how many bytes each
+# reads, and the one deadline for it. A check waiting for its host waits outside that deadline.
+concurrency = 50
+per_host = 4
+read_bytes = 16384
+timeout_s = 10.0
+
+# A station failing this many nights in a row is retired. A night that would retire more than this
+# share of the library writes nothing. The history forgets nights older than history_days.
+retire_after_nights = 7
+max_retire_fraction = 0.10
+history_days = 60

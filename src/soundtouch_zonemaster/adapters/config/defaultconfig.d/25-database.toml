@@ -1,0 +1,59 @@
+# Where the house database is.
+#
+# The service keeps what it remembers, the house's channel list and the switch in one database:
+# a SQLite file by default, or a PostgreSQL database for a machine that already runs one.
+
+[database]
+
+# The house database, as a plain path or as a URL.
+#
+# Default: none. Effect: a plain path (or sqlite:////absolute/path) is one SQLite file, plus its
+# -wal and -shm files while the service runs and a .lock file beside it. A PLAIN PATH's directory
+# is checked at startup, before anything is opened; a sqlite:////absolute/path URL is not - it is
+# the store's own open that then fails if the directory is missing. A plain path may be relative:
+# nothing here refuses one, but it then resolves against the process's current working directory,
+# which for the deployed unit is whatever WorkingDirectory= names (or the service's own directory
+# when that is unset) rather than anywhere obvious from this file alone - give an absolute path
+# unless that resolution is deliberate.
+# postgresql+psycopg://user@host/dbname is a PostgreSQL database, which needs the package
+# installed with its postgres extra; the one-writer lock is then an advisory lock on the server.
+# A URL carrying a password is REFUSED, because the URL is shown by `config`, envelopes and logs:
+# give the password as `password` below, or leave that empty and keep it in ~/.pgpass.
+# It must arrive as text: the environment layer reads a value opening with [ or { as JSON and
+# digits as a number, and such a url is refused by name rather than turned into a path (`config`
+# shows it masked). One that arrives as no value (null or none, in any case, from the environment;
+# --set database.url=null) is no database at all, and is refused as a database given nowhere;
+# `config` shows it as null.
+# When to set: always. It must not live in /tmp. On the deployed unit it sits in
+# /var/lib/zonemaster, which systemd creates through StateDirectory=.
+# Consequence of losing it: the house comes back on its default channel with every box in
+# multiroom, the channel list is rebuilt from a box's presets (places 1 to 6 only), and the
+# switch reads as on. Export the channel list (`channels export`) to keep a copy a person can read.
+#   env: SOUNDTOUCH_ZONEMASTER___DATABASE__URL
+# url = "/var/lib/zonemaster/zonemaster.sqlite"
+
+# The PostgreSQL password, handed to the database driver as a connect argument, never in the URL.
+#
+# Default: none. Effect: when set, the service and its `switch` and `channels` commands connect
+# with it. When empty or not set, nothing is passed and the PostgreSQL client finds the password
+# the way it always does: ~/.pgpass, the file PGPASSFILE names, or PGPASSWORD. A password given for
+# a SQLite database is refused, because SQLite has none and it would otherwise be ignored.
+# It goes only with the database configured here: a --database typed on the command line that is
+# not exactly this url is opened without it (the PostgreSQL client's own sources still apply), and
+# one line says so. A password that arrived as no value or as anything but text (below) refuses
+# even then, although that --database would not use it.
+# Where to put it on a real machine: the host file (/etc/soundtouch-zonemaster/hosts/<host>.toml,
+# mode 0600, owned by the service's user) or the environment variable below in a 0600 environment
+# file the unit names with EnvironmentFile=. Not in a file anybody else can read, and never in the
+# URL. `config` always shows it masked, with or without --redact; no envelope and no log line
+# carries it.
+# Write it as a quoted string. The environment layer reads a value of digits as a number and true
+# or false as a boolean, but keeps null and none as text for this setting, so PASSWORD=null is the
+# password "null"; a password that arrives as anything but text is refused rather than changed, so
+# give such a password in a file, or quoted with --set database.password='"8675309"'. A password
+# that arrives as no value (--set database.password=null, or a null in a JSON or YAML file in a
+# config.d directory) refuses the start rather than quietly meaning no password: for no password
+# leave the setting out, or the variable unset or empty. In a .env, quote a password containing " #":
+# unquoted, the value ends where that inline comment begins.
+#   env: SOUNDTOUCH_ZONEMASTER___DATABASE__PASSWORD
+# password = "..."
