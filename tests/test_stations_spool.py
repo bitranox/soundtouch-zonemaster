@@ -4,8 +4,6 @@ Every test writes a data directory the way a previous night left it, runs the sp
 reads the files back with plain ``json``, so what is judged is what the data repo would hold.
 """
 
-from __future__ import annotations
-
 import json
 import signal
 import subprocess

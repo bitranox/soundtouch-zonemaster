@@ -1,7 +1,5 @@
 """The library verbs, from argv to the house database and back: read-only, and in the envelope."""
 
-from __future__ import annotations
-
 import json
 import re
 import sqlite3

@@ -16,8 +16,6 @@ later, and under READ COMMITTED a person's ``switch off`` committing between a w
 its write would make that answer a change the writer never made.
 """
 
-from __future__ import annotations
-
 import asyncio
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING

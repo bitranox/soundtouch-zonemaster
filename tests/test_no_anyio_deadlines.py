@@ -10,8 +10,6 @@ The detector reads source rather than importing it, so it is proven on planted c
 checker that finds nothing in the package means something only if it finds the planted ones.
 """
 
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 

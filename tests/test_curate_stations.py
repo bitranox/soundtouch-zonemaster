@@ -6,8 +6,6 @@ CLI tests set the mirror through the environment layer, the way a host would, so
 command exactly as a timer would.
 """
 
-from __future__ import annotations
-
 import asyncio
 import fcntl
 import json

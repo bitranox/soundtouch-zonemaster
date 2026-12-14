@@ -49,8 +49,6 @@ One night at a time: a night holds ``state_dir/curate.lock`` (``flock``) while i
 second one started meanwhile is refused (``AlreadyRunning``) rather than queued.
 """
 
-from __future__ import annotations
-
 import asyncio
 import copy
 import fcntl

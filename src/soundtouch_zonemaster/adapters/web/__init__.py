@@ -6,8 +6,6 @@ inside the web adapter"), and nothing here reaches the house except through the 
 ``is_a_stop``, which the service asks before it reads what its page task raised as a failure.
 """
 
-from __future__ import annotations
-
 from .server import open_page_server
 from .stops import is_a_stop
 

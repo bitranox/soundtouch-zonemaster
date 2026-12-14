@@ -1,8 +1,6 @@
 """What a slave's ServerState carries beyond state/ms/byte: the trackData XML with the decoder's
 frame count (REPORT.md S6). Parsed from the exact string a speaker sends."""
 
-from __future__ import annotations
-
 from soundtouch_zonemaster.adapters.soundtouch.reports import TrackData, parse_track_data
 
 CAPTURED = (

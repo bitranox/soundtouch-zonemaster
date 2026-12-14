@@ -1,7 +1,5 @@
 """The test log sink: what a test asserts on, and what a failing test shows (OPEN-WORK rank 176)."""
 
-from __future__ import annotations
-
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING

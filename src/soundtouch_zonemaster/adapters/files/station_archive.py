@@ -27,8 +27,6 @@ Memory: the gzip decompression window, the tar reader's one block buffer, the la
 :data:`_WINDOW_BYTES` unpacked bytes, one line of at most the cap, one record.
 """
 
-from __future__ import annotations
-
 import gzip
 import io
 import re

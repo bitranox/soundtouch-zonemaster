@@ -1,7 +1,5 @@
 """The house database: where it is, how it opens, who may write, and which schema it holds."""
 
-from __future__ import annotations
-
 import importlib.util
 import io
 import itertools

@@ -21,8 +21,6 @@ which is why the preset number is a named field rather than a regex at a call si
 Exit codes: 0 frames were recorded, 1 it ran and recorded nothing, 2 it could not run.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import re

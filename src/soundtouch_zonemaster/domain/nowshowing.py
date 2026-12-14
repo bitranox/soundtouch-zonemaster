@@ -13,8 +13,6 @@ playlist that comes back to a directory it left numbers that second visit as its
 How a box shows a changed ``<track>`` mid-stream is not measured yet; this decides only the text.
 """
 
-from __future__ import annotations
-
 import re
 from typing import TYPE_CHECKING
 

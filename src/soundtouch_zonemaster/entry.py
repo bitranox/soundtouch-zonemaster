@@ -8,8 +8,6 @@ Each entry point takes the run as an optional keyword, which is the seam the CLI
 Given nothing it uses the real one, which is what an installed console script does.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from .__init__conf__ import service_command, shell_command

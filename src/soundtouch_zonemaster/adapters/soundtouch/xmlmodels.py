@@ -19,8 +19,6 @@ kept as an ELEMENT, because the master hands the document on to speakers and re-
 rather than reading values out of it.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Protocol, cast
 
 from pydantic import NonNegativeInt, ValidationError

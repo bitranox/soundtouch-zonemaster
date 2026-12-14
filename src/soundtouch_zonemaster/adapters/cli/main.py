@@ -14,8 +14,6 @@ attribute instead, mutated by ``main`` and restored in a ``finally``; this holds
 runs at all.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from ..logging.narration import LogRouting

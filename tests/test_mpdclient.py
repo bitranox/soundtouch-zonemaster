@@ -10,8 +10,6 @@ stopped ``status`` omits its position keys entirely, ``seekcur`` while stopped i
 and an unquoted argument is MISREAD rather than rejected.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import math

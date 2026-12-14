@@ -13,8 +13,6 @@ exception, and an observer that quietly stops after the first drop looks exactly
 that has gone quiet.
 """
 
-from __future__ import annotations
-
 import asyncio
 from typing import TYPE_CHECKING, cast
 

@@ -14,8 +14,6 @@ are standalone ``uv run --script`` files that must run on a host where the packa
 installed, so they cannot import it; the shipped package must not depend on ``research/`` either.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum
 from typing import TYPE_CHECKING, Protocol

@@ -1,7 +1,5 @@
 """IPC framing and clock packets, proven against bytes captured from two real speakers."""
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 from typing import TypedDict

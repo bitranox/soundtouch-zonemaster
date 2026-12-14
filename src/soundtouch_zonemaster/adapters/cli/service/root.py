@@ -19,8 +19,6 @@ does not run it, so a plain ``systemctl stop`` would leave real speakers in a zo
 has gone.
 """
 
-from __future__ import annotations
-
 import asyncio
 from typing import TYPE_CHECKING, Any, cast
 

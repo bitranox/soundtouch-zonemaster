@@ -12,8 +12,6 @@ serialises the payload, while the bare ``Envelope(...)`` is a field typed as the
 what any caller means.
 """
 
-from __future__ import annotations
-
 import sys
 import traceback
 

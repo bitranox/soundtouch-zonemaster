@@ -11,8 +11,6 @@ that recorded nothing: the file exists, the report counts zero, and the exit cod
 0 or 2. Those three are the CLI contract, and a contract nothing checks is a contract that drifts.
 """
 
-from __future__ import annotations
-
 import json
 import sys
 from pathlib import Path

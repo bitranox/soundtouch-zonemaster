@@ -16,8 +16,6 @@ What is NOT here is the three ways this can go wrong. ``MpdError``, ``MpdRefusal
 outcome. What stays here is the wire that tells them apart.
 """
 
-from __future__ import annotations
-
 from .client import MpdControl, quote
 
 __all__ = ["MpdControl", "quote"]

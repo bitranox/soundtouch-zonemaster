@@ -1,7 +1,5 @@
 """The page's reads are bounded, so a store that hangs answers the page busy and the house goes on."""
 
-from __future__ import annotations
-
 import asyncio
 
 import pytest

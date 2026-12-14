@@ -16,8 +16,6 @@ Nothing here reads a clock. Every call takes the moment it happened, which is wh
 boundary be asserted exactly rather than waited out.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from soundtouch_zonemaster.domain.calibration import (

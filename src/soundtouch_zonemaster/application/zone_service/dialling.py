@@ -11,8 +11,6 @@ digit arriving during the sleep MOVES it - which is what makes four digits 0.9 s
 instead of four.
 """
 
-from __future__ import annotations
-
 import asyncio
 import time
 from typing import TYPE_CHECKING

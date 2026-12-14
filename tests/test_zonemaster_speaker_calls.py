@@ -16,8 +16,6 @@ one unplugged speaker cannot stop a dissolve or an announcement reaching the oth
 that swallows what it must not is invisible until the day it matters.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import os

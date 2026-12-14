@@ -1,7 +1,5 @@
 """The channel list, as the house database holds it, with the channel file's own rules."""
 
-from __future__ import annotations
-
 import re
 from typing import TYPE_CHECKING
 

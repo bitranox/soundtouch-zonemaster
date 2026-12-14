@@ -11,8 +11,6 @@ the service already takes a store through, and everything it is asked goes on to
 runs on, and a sleep is the one stand-in for a slow disk or a slow network that blocks the same way.
 """
 
-from __future__ import annotations
-
 import threading
 import time
 from dataclasses import dataclass

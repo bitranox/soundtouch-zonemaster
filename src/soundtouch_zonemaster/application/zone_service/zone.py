@@ -14,8 +14,6 @@ they do is ask for a pass, and the reason the loop may come back unasked is a bu
 which is this class's state.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import time

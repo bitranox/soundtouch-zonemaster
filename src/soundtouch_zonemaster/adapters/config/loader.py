@@ -30,8 +30,6 @@ slug. The two uses do not collide: the hardware tests' keys are lowercase top-le
 A refusal raised here is translated into an exit code by whichever command is running, not here.
 """
 
-from __future__ import annotations
-
 import fnmatch
 from contextlib import contextmanager
 from dataclasses import dataclass

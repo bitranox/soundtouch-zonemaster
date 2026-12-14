@@ -13,8 +13,6 @@ tells them apart is MPD's wire and belongs in the adapter that reads the wire. S
 names the outcome and never the code.
 """
 
-from __future__ import annotations
-
 __all__ = [
     "LibraryFetchError",
     "MpdError",

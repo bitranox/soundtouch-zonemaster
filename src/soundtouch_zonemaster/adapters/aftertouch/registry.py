@@ -11,8 +11,6 @@ error for all of them because the caller's useful reaction is the same in every 
 person reading the log still needs to tell "the registry answered 500" from "the body is not JSON".
 """
 
-from __future__ import annotations
-
 import asyncio
 from typing import TYPE_CHECKING, cast
 

@@ -15,8 +15,6 @@ keeps everything it does not name. It needs SQLite 3.35; this program already re
 older than 3.37, which STRICT itself needs.
 """
 
-from __future__ import annotations
-
 import json
 
 import sqlalchemy as sa

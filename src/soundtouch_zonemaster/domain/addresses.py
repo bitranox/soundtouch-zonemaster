@@ -7,8 +7,6 @@ same address two ways. Nothing here resolves a name: a DNS name is judged where 
 connect, address by address, with :func:`is_public_host`.
 """
 
-from __future__ import annotations
-
 import ipaddress
 import re
 import unicodedata

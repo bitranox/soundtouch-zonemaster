@@ -10,8 +10,6 @@ was written for, whatever the domain says later.
 A downgrade drops the six tables, and with them every permanent number this house gave.
 """
 
-from __future__ import annotations
-
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.sqlite import REAL

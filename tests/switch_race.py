@@ -14,8 +14,6 @@ it reads anything, so no read can come between, and SQLite has no view of a wait
 synchronise on.
 """
 
-from __future__ import annotations
-
 import threading
 import time
 from contextlib import contextmanager

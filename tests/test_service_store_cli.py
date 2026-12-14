@@ -1,7 +1,5 @@
 """The store verbs of the service CLI, from argv to the database and back."""
 
-from __future__ import annotations
-
 import json
 import os
 import shutil

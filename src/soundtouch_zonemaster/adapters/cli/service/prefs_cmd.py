@@ -7,8 +7,6 @@ checked by the same rule a config file is, BEFORE anything is written. A refused
 nothing and opens nothing.
 """
 
-from __future__ import annotations
-
 import json
 from typing import TYPE_CHECKING, Any, NoReturn
 

@@ -16,8 +16,6 @@ Usage:
 Exit codes: 0 schemas written, 1 nothing found, 2 error. Prints a JSON envelope on stdout.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass, field
 from enum import IntEnum

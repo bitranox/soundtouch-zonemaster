@@ -11,8 +11,6 @@ itself: the checkout may hold this developer's ``-rnhome`` files, and a test tha
 pass or fail by whose machine it ran on.
 """
 
-from __future__ import annotations
-
 import shutil
 import sys
 from pathlib import Path

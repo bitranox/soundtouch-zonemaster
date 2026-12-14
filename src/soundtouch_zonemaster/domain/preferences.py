@@ -13,8 +13,6 @@ is decoded and judged. The rows arrive as the JSON text the database holds, and 
 is computation rather than I/O.
 """
 
-from __future__ import annotations
-
 import json
 import math
 from dataclasses import dataclass, replace

@@ -6,8 +6,6 @@ everything that touches a speaker, a file, the configuration or the command line
 ``composition`` wires the adapters to the ports. The package metadata lives in ``__init__conf__``.
 """
 
-from __future__ import annotations
-
 from .__init__conf__ import print_info
 
 __all__ = ["print_info"]

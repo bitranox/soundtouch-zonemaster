@@ -34,8 +34,6 @@ Refuses to start while either speaker is not in STANDBY (someone may be listenin
 Exit 0 finished, 1 refused, 2 error. Audible: yes, at --volume (default 12) for about 3 minutes.
 """
 
-from __future__ import annotations
-
 import base64
 import ipaddress
 import json

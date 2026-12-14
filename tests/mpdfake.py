@@ -10,8 +10,6 @@ the client returned would pass just as well with the bytes wrong, because a fake
 to anything answers OK to a misspelled verb too.
 """
 
-from __future__ import annotations
-
 import asyncio
 import time
 

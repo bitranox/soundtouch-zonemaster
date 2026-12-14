@@ -21,8 +21,7 @@ converted it to; :class:`PrototypeSettings` is a pydantic model, because it is r
 configuration file and nothing else validates it on the way.
 """
 
-from __future__ import annotations
-
+import annotationlib
 import dataclasses
 import re
 import tomllib
@@ -104,12 +103,12 @@ def _shipped() -> dict[str, Any]:
 def _fields(record: type, prefix: str = "") -> Iterator[tuple[str, dataclasses.Field[Any]]]:
     """Every leaf field of a frozen record, dotted, descending into nested records.
 
-    The annotations are strings (``from __future__ import annotations``) and ``Path`` and
-    ``Secret`` are imported for typing only, so they are resolved with the names supplied rather
-    than read off the field - which is the difference between knowing ``channel_policy`` is a
-    record and guessing it from whatever its default happens to be.
+    ``Path`` and ``Secret`` are imported for typing only, so evaluating the record's annotations
+    as values raises ``NameError``; the ``FORWARDREF`` format leaves such a name as a reference
+    that the names supplied then resolve. That is the difference between knowing
+    ``channel_policy`` is a record and guessing it from whatever its default happens to be.
     """
-    hints = get_type_hints(record, localns={"Path": Path, "Secret": Secret})
+    hints = get_type_hints(record, localns={"Path": Path, "Secret": Secret}, format=annotationlib.Format.FORWARDREF)
     for field in dataclasses.fields(record):
         annotation = hints[field.name]
         if dataclasses.is_dataclass(annotation):

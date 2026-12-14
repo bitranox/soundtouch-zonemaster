@@ -19,8 +19,6 @@ the Protocol is the real thing rather than a wrapper standing in front of it; th
 conformance is pinned at the bottom for the same reason.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 

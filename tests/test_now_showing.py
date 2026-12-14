@@ -6,8 +6,6 @@ the Number if any)>``. What a box actually shows for a changed ``<track>`` is no
 these pin only the text the master would hand it.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from soundtouch_zonemaster.domain.nowshowing import piece_title, showing

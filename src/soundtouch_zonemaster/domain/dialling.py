@@ -22,8 +22,6 @@ assertable instead of waited out, and it means this module owns no timer: it rep
 :meth:`Dialler.deadline` and the service sleeps to it.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:

@@ -33,8 +33,6 @@ take theirs. That is what makes each boundary assertable exactly instead of wait
 means this module owns no timer, does no I/O and logs nothing.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 __all__ = [

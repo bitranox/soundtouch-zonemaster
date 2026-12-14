@@ -54,8 +54,6 @@ Exit codes are the house's: 0 done, 1 refused because the database is held by an
 2 it could not run.
 """
 
-from __future__ import annotations
-
 import sqlite3
 import sys
 from contextlib import closing, contextmanager

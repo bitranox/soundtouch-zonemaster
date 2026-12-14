@@ -16,8 +16,6 @@ otherwise pass every "nothing private" check for the wrong reason. The tracked `
 share the pattern and are excluded with it; they document a checkout, not an installation.
 """
 
-from __future__ import annotations
-
 import shutil
 import tarfile
 import zipfile

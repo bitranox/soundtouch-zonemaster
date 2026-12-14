@@ -12,8 +12,6 @@ counts a stop that lands with its deadline and lets it through. ``tests/test_no_
 fails if a client anywhere else in the package is built by hand, or a request is given a timeout.
 """
 
-from __future__ import annotations
-
 import importlib
 from typing import TYPE_CHECKING, Any
 

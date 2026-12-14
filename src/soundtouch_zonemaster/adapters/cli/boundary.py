@@ -17,8 +17,6 @@ questions about the MACHINE rather than about the option set: whether the databa
 exists, and - for the other program - whether an address is one this house never touches.
 """
 
-from __future__ import annotations
-
 import dataclasses
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast

@@ -1,7 +1,5 @@
 """What the page shows of the library, as plain records: the search fold and the shelf filter."""
 
-from __future__ import annotations
-
 import pytest
 
 from soundtouch_zonemaster.domain.browse import (

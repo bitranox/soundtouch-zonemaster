@@ -6,8 +6,6 @@ was told, and the other three fields say what it did with it, so they are kept a
 together.
 """
 
-from __future__ import annotations
-
 import asyncio
 import math
 from dataclasses import dataclass, field

@@ -6,8 +6,6 @@ Cyrillic and accented names: it reads rows in batches, best-voted first, keeps a
 folded name holds the query, and stops at the limit, so it holds one batch and the hits.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final
 

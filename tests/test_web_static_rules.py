@@ -1,7 +1,5 @@
 """House rules for the page's own files: no HTML injection sinks, no outside fetches, no private names."""
 
-from __future__ import annotations
-
 import re
 
 import pytest

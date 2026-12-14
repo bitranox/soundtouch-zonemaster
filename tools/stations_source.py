@@ -39,8 +39,6 @@ address that is not global, ``localhost``, ``.local``, ``.lan``, ``.internal``, 
 station.
 """
 
-from __future__ import annotations
-
 import asyncio
 import json
 import random

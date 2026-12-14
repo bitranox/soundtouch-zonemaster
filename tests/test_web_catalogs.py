@@ -1,7 +1,5 @@
 """Every language catalog says everything English says, in the same placeholders, and nothing else."""
 
-from __future__ import annotations
-
 import json
 import re
 from typing import TYPE_CHECKING, cast

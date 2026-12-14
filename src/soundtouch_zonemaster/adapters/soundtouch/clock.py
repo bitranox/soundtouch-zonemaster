@@ -7,8 +7,6 @@ T1 of the previous exchange, and the precise transmit time of the previous reply
 echoes the last T2/T3 in its next request. The server is the time reference; the client slews.
 """
 
-from __future__ import annotations
-
 import asyncio
 import struct
 import time

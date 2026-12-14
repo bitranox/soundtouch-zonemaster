@@ -6,8 +6,6 @@ framework contract forbids `google`), so an option set carries the NAME and the 
 looked up here, at the edge that sends it.
 """
 
-from __future__ import annotations
-
 from ...domain.enums import Encryption
 from .pb import audio_data
 

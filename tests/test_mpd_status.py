@@ -6,8 +6,6 @@ the first one rather than silence. MPD's own ``next`` stops at the end unless ``
 the service works out the entry itself and asks MPD for exactly that one.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from soundtouch_zonemaster.domain.enums import MpdState

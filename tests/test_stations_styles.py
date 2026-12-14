@@ -7,8 +7,6 @@ order, six slots are left free, and no tag is claimed by two styles (a synonym b
 a station still reaches two shelves through two different tags).
 """
 
-from __future__ import annotations
-
 import json
 import sys
 from collections import Counter

@@ -4,8 +4,6 @@ The paging test counts the requests as well as the rows: a reader that stopped a
 but kept asking for pages would pass a row count and fail this one.
 """
 
-from __future__ import annotations
-
 import asyncio
 import json
 import sys

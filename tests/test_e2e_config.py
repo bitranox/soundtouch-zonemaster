@@ -9,8 +9,6 @@ These drive :func:`load_e2e_settings` with a defaults tree and a ``.env`` of the
 developer's machine holds cannot decide them.
 """
 
-from __future__ import annotations
-
 import shutil
 import tomllib
 from typing import TYPE_CHECKING

@@ -20,8 +20,6 @@ The clock is passed in on every call, as in ``longpress`` and ``dialling``: this
 timer, does no I/O and logs nothing.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:

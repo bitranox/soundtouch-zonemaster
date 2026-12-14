@@ -14,8 +14,6 @@ And the defaults every test reads are the tracked ones only, through the loader'
 developer's private file cannot make a local run differ from CI.
 """
 
-from __future__ import annotations
-
 import shutil
 import subprocess
 import tomllib

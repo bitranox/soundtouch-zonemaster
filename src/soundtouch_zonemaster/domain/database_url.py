@@ -31,8 +31,6 @@ cannot be proved to remove all of it. A setting without a password is shown as t
 password is shown as its scheme alone.
 """
 
-from __future__ import annotations
-
 import re
 from urllib.parse import unquote_plus
 

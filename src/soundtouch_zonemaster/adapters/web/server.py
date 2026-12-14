@@ -23,8 +23,6 @@ uvicorn answers whatever a request raises with a 500 and serves on, which would 
 into one failed request (``stops.py`` says why the stop arrives as an exception at all).
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import errno

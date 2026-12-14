@@ -8,8 +8,6 @@ database - SQLite always, PostgreSQL too when ``ZONEMASTER_TEST_POSTGRES_URL`` n
 store tests. No fixed port is bound, so it may run beside any other test.
 """
 
-from __future__ import annotations
-
 import threading
 from dataclasses import dataclass, field, replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer

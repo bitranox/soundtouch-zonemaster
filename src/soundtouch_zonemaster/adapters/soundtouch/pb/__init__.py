@@ -9,8 +9,6 @@ The generated modules import each other by their proto path (``SoundTouchInterfa
 so this directory goes on sys.path once, here, before anything imports them.
 """
 
-from __future__ import annotations
-
 import sys
 from pathlib import Path
 

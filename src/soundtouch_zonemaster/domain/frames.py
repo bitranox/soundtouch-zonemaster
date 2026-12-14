@@ -10,8 +10,6 @@ after it: a sync word occurs inside compressed payload often enough that a lone 
 nothing.
 """
 
-from __future__ import annotations
-
 import heapq
 from bisect import bisect_left
 from dataclasses import dataclass

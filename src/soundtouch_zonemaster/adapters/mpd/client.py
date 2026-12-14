@@ -14,8 +14,6 @@ Every shape here was measured against a real MPD 0.24.6 on 2026-09-10 and the me
 * an unquoted argument is MISREAD rather than rejected, which is why :func:`quote` exists.
 """
 
-from __future__ import annotations
-
 import asyncio
 import re
 from typing import TYPE_CHECKING

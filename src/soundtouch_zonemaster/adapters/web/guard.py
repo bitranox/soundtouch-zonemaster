@@ -18,8 +18,6 @@ hold its connection, and one of the page's slots, for good. A peer that goes awa
 is whole is answered nothing, and its request reaches no route.
 """
 
-from __future__ import annotations
-
 import asyncio
 import enum
 import json

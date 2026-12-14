@@ -1,7 +1,5 @@
 """The preference rows on a real database: set, replace and unset."""
 
-from __future__ import annotations
-
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 

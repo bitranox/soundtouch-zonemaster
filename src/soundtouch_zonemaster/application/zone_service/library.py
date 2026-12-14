@@ -14,8 +14,6 @@ line, and an update is attempted once a day, so a data repo that is down costs t
 a day and nothing else.
 """
 
-from __future__ import annotations
-
 import asyncio
 import shutil
 import tempfile

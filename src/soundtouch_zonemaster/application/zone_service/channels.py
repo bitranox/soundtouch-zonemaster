@@ -9,8 +9,6 @@ it would have said, in order, and :meth:`ChannelBook._say` writes them under the
 used, so a log from this service reads exactly as it did.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from ...domain.channellist import PresetStation, SeedingError, reserved_for_the_library, seed_from_presets

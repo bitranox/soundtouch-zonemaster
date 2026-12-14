@@ -62,8 +62,6 @@ Nothing here reads a clock, the way ``dialling`` and ``calibration`` do not: eve
 moment it happened, so the boundary is assertable rather than waited out.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 __all__ = [

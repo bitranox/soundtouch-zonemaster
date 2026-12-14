@@ -37,8 +37,6 @@ time, never the list. ``stream_client`` pools exactly that many connections, so 
 a connection inside its deadline.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 from dataclasses import dataclass

@@ -10,8 +10,6 @@ as 0.0 would write a position of zero over a real one the next time the house ch
 with nothing to report - the channel would simply start from the beginning next time.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 from .enums import MpdState

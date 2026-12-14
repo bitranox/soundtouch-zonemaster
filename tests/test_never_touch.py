@@ -16,8 +16,6 @@ Nothing here reaches a speaker. Every case is refused, or substituted through ``
 ``run_zone`` parameter, before the first socket.
 """
 
-from __future__ import annotations
-
 import json
 from typing import TYPE_CHECKING
 

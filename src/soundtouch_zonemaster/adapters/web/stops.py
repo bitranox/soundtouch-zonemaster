@@ -14,8 +14,6 @@ callbacks and hands whatever they raise to the loop's exception handler, which l
 on, so such a stop is lost here as it is in the zone's own protocol callbacks.
 """
 
-from __future__ import annotations
-
 import lib_cli_exit_tools
 
 __all__ = ["is_a_stop"]

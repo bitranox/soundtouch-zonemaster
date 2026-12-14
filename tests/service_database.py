@@ -5,8 +5,6 @@ test of a store verb therefore starts from a database this creates, through the 
 service's composition root uses, rather than relying on the verb to make one.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from soundtouch_zonemaster.composition import open_house_store

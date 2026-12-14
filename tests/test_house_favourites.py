@@ -1,7 +1,5 @@
 """The web page's favourite stations, as rows: kept by number, refused when full, never duplicated."""
 
-from __future__ import annotations
-
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 

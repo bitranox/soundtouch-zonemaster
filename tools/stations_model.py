@@ -11,8 +11,6 @@ in the package (``soundtouch_zonemaster.adapters.files.station_line``), because 
 updater parses the same format and the two must not drift.
 """
 
-from __future__ import annotations
-
 import re
 from dataclasses import dataclass
 from enum import StrEnum

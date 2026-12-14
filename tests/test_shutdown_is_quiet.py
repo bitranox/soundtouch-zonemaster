@@ -6,8 +6,6 @@ did. Noise rather than a fault, standing at exactly the place a person scrolls t
 a real one.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 from typing import TYPE_CHECKING, Any

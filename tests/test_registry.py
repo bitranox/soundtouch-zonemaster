@@ -15,8 +15,6 @@ container that can be restarting while ours is not, and "it answered 404" and "n
 listening" are different sentences a person reading a log needs to be able to tell apart.
 """
 
-from __future__ import annotations
-
 import json
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING

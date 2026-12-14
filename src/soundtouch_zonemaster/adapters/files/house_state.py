@@ -9,8 +9,6 @@ has always done with the file: the record is small, the writer is one, and a par
 would be a second way of being right that nothing tests.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import delete, insert, select

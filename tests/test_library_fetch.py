@@ -6,8 +6,6 @@ asks for (a status, too many bytes, a body that stops coming). No fixed port is 
 tests may run beside any other.
 """
 
-from __future__ import annotations
-
 import asyncio
 import socket
 import threading

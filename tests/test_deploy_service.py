@@ -14,8 +14,6 @@ tested as the functions they are. The real `VenvHouse` is driven once against th
 the envelope.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import signal

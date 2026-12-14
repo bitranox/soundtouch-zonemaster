@@ -6,8 +6,6 @@ through the `ZonePort` seam, so a stand-in here is a real substitution at a real
 than a patched module global.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 

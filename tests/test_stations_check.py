@@ -8,8 +8,6 @@ is the one place the production policy meets them. The deadline is judged by ela
 because a verdict of ``timeout`` that took a minute would still read as one.
 """
 
-from __future__ import annotations
-
 import asyncio
 import ipaddress
 import sys

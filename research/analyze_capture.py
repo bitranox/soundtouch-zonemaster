@@ -17,8 +17,6 @@ Prints a human-readable report on stdout, or the same document inside a JSON env
 --json / --json-bare. Exit 0 report written, 2 error.
 """
 
-from __future__ import annotations
-
 import io
 import ipaddress
 import struct

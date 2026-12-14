@@ -21,8 +21,6 @@ for plain documents of their own lengths. The seam ceilings for a megabyte are a
 against 0.9 to 3.3 s per run through the patterns this replaced.
 """
 
-from __future__ import annotations
-
 import asyncio
 import json
 import time

@@ -5,8 +5,6 @@ modules, serves the API answers from a JSON file, and reads back the text the sc
 page. The fake document (``tests/web_js/fake_dom.mjs``) holds only what these scripts call.
 """
 
-from __future__ import annotations
-
 import json
 import shutil
 import subprocess

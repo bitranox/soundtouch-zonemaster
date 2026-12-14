@@ -16,8 +16,6 @@ The order is this module's and not MPD's database order, which is why the servic
 one ``add`` per file rather than adding the directory.
 """
 
-from __future__ import annotations
-
 import re
 import unicodedata
 from typing import TYPE_CHECKING

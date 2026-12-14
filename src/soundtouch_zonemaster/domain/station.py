@@ -16,8 +16,6 @@ SAYS is read by the adapter that owns the parser (``adapters/soundtouch/xmlmodel
 because the document is XML and arrives from the LAN; what it MEANS is decided here.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 __all__ = ["ORION_STATION_PATH", "Station", "StationRequest", "is_relative_orion_location", "station_request_from"]

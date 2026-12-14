@@ -4,8 +4,6 @@ The store fills them; the web adapter turns them into JSON. Every list here is c
 defined, so an answer never grows with the size of the library.
 """
 
-from __future__ import annotations
-
 import unicodedata
 from dataclasses import dataclass
 from enum import StrEnum

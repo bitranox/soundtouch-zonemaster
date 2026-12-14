@@ -18,8 +18,6 @@ The ``oracle`` column is asserted too, so a row meant to exercise a password SQL
 cannot silently stop exercising one.
 """
 
-from __future__ import annotations
-
 import hashlib
 import re
 

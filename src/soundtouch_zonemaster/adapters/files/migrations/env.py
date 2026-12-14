@@ -6,8 +6,6 @@ connection to use. ``render_as_batch`` is what lets a later revision ALTER a SQL
 SQLite can only do by copying it.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, cast
 
 from alembic import context

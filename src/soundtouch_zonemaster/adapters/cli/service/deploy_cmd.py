@@ -1,7 +1,5 @@
 """``config-deploy``: the defaults that ship in the wheel, written into a layer as files to edit."""
 
-from __future__ import annotations
-
 import sys
 
 import rich_click as click

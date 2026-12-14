@@ -23,8 +23,6 @@ stores. One :class:`OrionBase` per service answers both the fetch and every spea
 the two can never name different bases.
 """
 
-from __future__ import annotations
-
 import asyncio
 import math
 import time

@@ -5,8 +5,6 @@ the only writer while it runs (``channels import`` is refused then), and every w
 service goes through the one store thread.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from sqlalchemy import and_, delete, func, insert, select

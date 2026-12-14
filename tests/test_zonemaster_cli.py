@@ -6,8 +6,6 @@ is a Lifestyle console whose input flips when it is sent a POWER, so a run that 
 audible in the house and hard to undo.
 """
 
-from __future__ import annotations
-
 import re
 from typing import TYPE_CHECKING
 

@@ -17,8 +17,6 @@ Lives in the adapters/platform layer; CLI transports import these constants to
 present authoritative project information without invoking packaging APIs.
 """
 
-from __future__ import annotations
-
 import sys
 
 __all__ = [

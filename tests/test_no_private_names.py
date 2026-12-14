@@ -11,8 +11,6 @@ skips saying so. It guards the machine where the names exist, which is the machi
 be written down.
 """
 
-from __future__ import annotations
-
 import shutil
 import subprocess
 import sys

@@ -13,8 +13,6 @@ house never touches, are questions about the machine rather than about the optio
 refused at the CLI boundary, with the same message and the same code.
 """
 
-from __future__ import annotations
-
 import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final

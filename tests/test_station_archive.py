@@ -6,8 +6,6 @@ read, and everything else is skipped and reported. Nothing is written to disk, w
 traversal class of defect rather than guarding against it.
 """
 
-from __future__ import annotations
-
 import gzip
 import tarfile
 from typing import TYPE_CHECKING

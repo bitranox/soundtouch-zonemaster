@@ -13,8 +13,6 @@ So the test makes the loop late on purpose: it queues the stop on a timer due BE
 deadline and then holds the loop past both, so the next turn runs them in that order.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import time

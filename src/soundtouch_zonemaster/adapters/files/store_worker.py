@@ -56,8 +56,6 @@ while the service awaits that very call, and one call is one line to the stream,
 service's own can land inside one.
 """
 
-from __future__ import annotations
-
 import asyncio
 import concurrent.futures
 import contextlib

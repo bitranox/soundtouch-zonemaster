@@ -4,8 +4,6 @@ The loopback file drives the same rule through the running service; this pins ea
 including the one no loopback case can see - a dialling worker woken for nothing hands over nothing.
 """
 
-from __future__ import annotations
-
 from dataclasses import replace
 
 from soundtouch_zonemaster.application.zone_service.preferences import WhatATakeAsks, what_a_take_asks

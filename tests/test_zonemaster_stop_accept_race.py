@@ -15,8 +15,6 @@ turn ahead of the task that builds the transport. Garbage collection is off for 
 the only thing that can close the speaker's socket is the master.
 """
 
-from __future__ import annotations
-
 import asyncio
 import gc
 import socket

@@ -16,8 +16,6 @@ A parser that agrees with a retyped frame and not with the stored bytes is the f
 avoids, and the substitution keeps every other attribute exactly as the speaker sent it.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import re

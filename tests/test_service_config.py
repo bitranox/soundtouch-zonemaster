@@ -10,8 +10,6 @@ different repository. If the argv in its ``ExecStart`` ever stopped meaning what
 speakers would find out at 04:00 rather than here.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import json

@@ -12,8 +12,6 @@ shows up here rather than on a host. The database password and URL are not cover
 number on purpose (``tests/test_database_password.py``), and one case below keeps it that way.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

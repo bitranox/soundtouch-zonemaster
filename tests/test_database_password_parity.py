@@ -10,8 +10,6 @@ refuse, each for its own reason. ``tests/test_database_url_differential.py`` hol
 SQLAlchemy's reading on the adversarial shapes.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

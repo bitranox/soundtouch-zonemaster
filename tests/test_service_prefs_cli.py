@@ -1,7 +1,5 @@
 """The prefs verbs, from argv to the house database and back."""
 
-from __future__ import annotations
-
 import contextlib
 import json
 import sqlite3

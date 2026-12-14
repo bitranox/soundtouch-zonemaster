@@ -16,8 +16,6 @@ nobody is dialling or holding a key - which is the dialling worker's to decide, 
 it.
 """
 
-from __future__ import annotations
-
 import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, cast

@@ -32,8 +32,6 @@ The verdict line per join compares the slave's first PLAYING report with the cap
 Exit 0 report written, 2 error.
 """
 
-from __future__ import annotations
-
 import io
 import re
 import statistics

@@ -8,8 +8,6 @@ The house database is not a config layer and does not become one here: a prefere
 and ``config-deploy`` never learn it exists.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import PurePath
 from typing import TYPE_CHECKING, Any

@@ -9,8 +9,6 @@ its answer depends on the shelf order the configuration gives (``library.house_c
 two floors). That order is read through the same config layers the service reads.
 """
 
-from __future__ import annotations
-
 import unicodedata
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING

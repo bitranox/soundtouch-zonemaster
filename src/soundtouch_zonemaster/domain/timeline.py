@@ -16,8 +16,6 @@ the rate of a variable-rate stream swings between windows, and a first byte hand
 costs the joiner the rest of that frame.
 """
 
-from __future__ import annotations
-
 from collections import deque
 from dataclasses import dataclass, field
 

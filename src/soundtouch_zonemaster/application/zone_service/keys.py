@@ -11,8 +11,6 @@ is LET GO because the same key carries two gestures, and a box that is asleep ch
 only while nothing is playing.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from ...domain.calibration import GESTURE_KEYS

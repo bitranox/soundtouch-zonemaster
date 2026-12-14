@@ -1,7 +1,5 @@
 """uvicorn on the service's loop: no signal handlers of its own, a bounded stop, a clear bind failure."""
 
-from __future__ import annotations
-
 import asyncio
 import logging
 import signal

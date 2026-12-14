@@ -69,8 +69,6 @@ is what the code does now, and why:
    from this run rather than from the archive.
 """
 
-from __future__ import annotations
-
 import asyncio
 import base64
 import contextlib

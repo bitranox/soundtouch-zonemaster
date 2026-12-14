@@ -10,8 +10,6 @@ reaches the parse and stops there instead, and the two log lines say which happe
 play would have proved only what the patch does.
 """
 
-from __future__ import annotations
-
 import asyncio
 
 from soundtouch_zonemaster.adapters.soundtouch.zone_master import ZoneMaster

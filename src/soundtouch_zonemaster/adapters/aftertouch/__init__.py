@@ -5,6 +5,4 @@ about a box - firmware versions, serial numbers, a components list - is dropped 
 rather than carried into a record that would then have to keep it true.
 """
 
-from __future__ import annotations
-
 __all__: list[str] = []

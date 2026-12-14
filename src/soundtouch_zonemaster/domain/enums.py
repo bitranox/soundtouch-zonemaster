@@ -9,8 +9,6 @@ renders as ``X.MEMBER`` from 3.11 on -- is not in play.
 The names come from a capture or a live run, never from reading a binary (research/REPORT.md).
 """
 
-from __future__ import annotations
-
 from enum import StrEnum
 
 __all__ = [

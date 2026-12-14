@@ -13,8 +13,6 @@ user's rule from 2026-09-06: a channel nobody can type would be worse than no ch
 list would say it is there.
 """
 
-from __future__ import annotations
-
 from dataclasses import FrozenInstanceError
 
 import pytest

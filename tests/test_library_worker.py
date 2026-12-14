@@ -7,8 +7,6 @@ to 0 through the options and subclass the service with two public doors onto the
 test of the start subclasses it to ask a second round.
 """
 
-from __future__ import annotations
-
 import asyncio
 import tempfile
 import time

@@ -1,7 +1,5 @@
 """The library as the page browses it: shelf tiles, a shelf page with its filter, the search."""
 
-from __future__ import annotations
-
 import asyncio
 import subprocess
 import sys

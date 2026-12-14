@@ -14,8 +14,6 @@ already passes keywords, and it is also what lets the fields keep the order they
 ``frame`` is required and sits after four optional ones, which a positional dataclass refuses.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 
 __all__ = ["KeyPress", "SpeakerEvent"]

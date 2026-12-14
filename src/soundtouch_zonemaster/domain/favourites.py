@@ -6,8 +6,6 @@ short rank (2111 to 2116) names whichever station stands in that place today. Fa
 part of the house channel list: they get no house number and are not exported.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final

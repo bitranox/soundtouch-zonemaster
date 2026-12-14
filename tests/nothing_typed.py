@@ -5,8 +5,6 @@ spelling out every other keyword argument again, so the only thing that can make
 is the field under test.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 __all__ = ["NOTHING_TYPED"]

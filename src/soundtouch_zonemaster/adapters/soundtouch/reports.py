@@ -5,8 +5,6 @@ frame count (REPORT.md S6). Frames are exact time whatever the codec or its rate
 counter is not, so this is the field the zone timeline needs.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 

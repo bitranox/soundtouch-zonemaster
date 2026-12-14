@@ -11,8 +11,6 @@ padding, and one of them is a real run that emitted no sync line at all. That on
 if the refusal ever stops firing, this file says so.
 """
 
-from __future__ import annotations
-
 import json
 import sys
 from pathlib import Path

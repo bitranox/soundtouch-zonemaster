@@ -1,7 +1,5 @@
 """Tests for research/extract_protos.py: a planted descriptor must be found, a mangled one not."""
 
-from __future__ import annotations
-
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, cast

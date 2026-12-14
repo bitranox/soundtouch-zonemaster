@@ -10,8 +10,6 @@ A service that will not start is a service somebody fixes. A service that silent
 house's channels is one nobody notices until the room goes quiet.
 """
 
-from __future__ import annotations
-
 import json
 from typing import TYPE_CHECKING
 

@@ -13,8 +13,6 @@ a browser writes there the name it was given, so a page on another site whose ow
 at this address (DNS rebinding) names that site, and is refused even from an allowed peer.
 """
 
-from __future__ import annotations
-
 import ipaddress
 import re
 from dataclasses import dataclass, field

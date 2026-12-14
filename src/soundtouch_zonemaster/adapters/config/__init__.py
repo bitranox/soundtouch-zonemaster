@@ -15,6 +15,4 @@ The identity the layers are found by - vendor, app and slug - is NOT here. It li
 this package cannot end up looking in different places while both still pass.
 """
 
-from __future__ import annotations
-
 __all__: list[str] = []

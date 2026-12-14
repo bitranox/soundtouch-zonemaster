@@ -11,8 +11,6 @@ One command per runnable area, driven through its real argv, because the three f
 files and a fix that reached only one of them would read as done.
 """
 
-from __future__ import annotations
-
 import ast
 import json
 import subprocess

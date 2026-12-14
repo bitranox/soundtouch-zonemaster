@@ -21,8 +21,6 @@ Nothing in this module reaches a speaker, a file or a clock. What a completed nu
 service's, and where the list is stored is the channel file's.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 

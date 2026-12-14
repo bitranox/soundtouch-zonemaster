@@ -11,8 +11,6 @@ and nothing here may ever change a switch somebody already set. A database that 
 switch row reads as ON to the service, so that is a switch somebody set too.
 """
 
-from __future__ import annotations
-
 import json
 import socket
 import sqlite3

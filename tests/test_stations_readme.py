@@ -6,8 +6,6 @@ one ``styles.json`` carries. A field added to the model without a row here fails
 format bump the README does not follow.
 """
 
-from __future__ import annotations
-
 import re
 import sys
 from pathlib import Path

@@ -16,8 +16,6 @@ interpreter standing in for the service venv's python (it has the package instal
 one thing that script needs). Only `uv` is faked.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import sqlite3

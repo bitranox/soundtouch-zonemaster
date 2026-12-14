@@ -8,8 +8,6 @@ of which skip unless the subprocess asks for them. The subprocess is bounded by 
 never by the watchdog it is testing.
 """
 
-from __future__ import annotations
-
 import asyncio
 import os
 import subprocess

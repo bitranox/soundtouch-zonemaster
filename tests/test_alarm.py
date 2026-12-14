@@ -1,7 +1,5 @@
 """The alarm rules: the record, when it is due, what a key and the clock do, and the ramp."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any

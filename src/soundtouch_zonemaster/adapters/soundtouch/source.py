@@ -7,8 +7,6 @@ station started. A slave that joins late is started a little behind the live edg
 forward from there.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import importlib

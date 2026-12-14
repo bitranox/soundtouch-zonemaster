@@ -12,8 +12,6 @@ reads on the platforms this runs on, so a line can be placed against the loop ti
 ``eventually`` shows in its assertion.
 """
 
-from __future__ import annotations
-
 import time
 from typing import TYPE_CHECKING
 

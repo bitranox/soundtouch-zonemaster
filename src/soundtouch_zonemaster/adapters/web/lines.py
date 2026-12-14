@@ -6,8 +6,6 @@ refused address is named once and at most ``MAX_REFUSED_PEERS`` of them, and a f
 at most once per code per ``window_s``, with the count of the ones held back.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Final
 
 if TYPE_CHECKING:

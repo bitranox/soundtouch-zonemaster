@@ -11,8 +11,6 @@ carries the envelope and nothing else - and the unit that will run this is drive
 file rather than by a person, so a caller has to be able to parse what it printed.
 """
 
-from __future__ import annotations
-
 import asyncio
 import json
 from typing import TYPE_CHECKING

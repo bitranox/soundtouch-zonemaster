@@ -6,8 +6,6 @@ An ampersand in a station name is not an attack, it is Tuesday - "Simon & Garfun
 end a slave's parse at the ampersand.
 """
 
-from __future__ import annotations
-
 from xml.etree import ElementTree
 
 import pytest

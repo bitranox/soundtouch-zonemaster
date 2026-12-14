@@ -18,8 +18,6 @@ worth telling apart: 1 means a real name or a private file reached the export, 2
 run never got that far.
 """
 
-from __future__ import annotations
-
 import shutil
 import subprocess
 import sys

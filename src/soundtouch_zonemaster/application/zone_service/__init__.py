@@ -11,8 +11,6 @@ Only the top of the chain is exported. The ten below it are the shape of one cla
 things a caller picks between.
 """
 
-from __future__ import annotations
-
 from .service import ZoneService
 
 __all__ = ["ZoneService"]

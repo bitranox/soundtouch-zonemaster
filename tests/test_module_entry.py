@@ -9,8 +9,6 @@ Nothing here reaches a speaker: every case is ``--help`` or a usage error, both 
 answers before a run is ever built.
 """
 
-from __future__ import annotations
-
 import runpy
 import subprocess
 import sys

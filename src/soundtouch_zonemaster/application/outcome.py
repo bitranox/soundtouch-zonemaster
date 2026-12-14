@@ -12,8 +12,6 @@ at the boundary that builds it - so that a caller who typed the value and a call
 into a config file are refused with the same sentence.
 """
 
-from __future__ import annotations
-
 from enum import IntEnum
 from typing import cast
 

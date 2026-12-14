@@ -24,8 +24,6 @@ The conformance check that each real adapter satisfies its port is in ``composit
 the one place that already names both sides.
 """
 
-from __future__ import annotations
-
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
 from enum import StrEnum

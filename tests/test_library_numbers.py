@@ -7,8 +7,6 @@ parsing is checked over EVERY number up to five digits rather than a handful of 
 the defect worth catching is the one number nobody thought of.
 """
 
-from __future__ import annotations
-
 import itertools
 
 import pytest

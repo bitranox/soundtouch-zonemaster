@@ -29,8 +29,6 @@ Contents
   own, such as the one a :class:`rich.console.Console` writes through
 """
 
-from __future__ import annotations
-
 import sys
 from typing import IO, Any, Final, TextIO
 

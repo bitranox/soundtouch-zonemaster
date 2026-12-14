@@ -20,8 +20,6 @@ it stands in, so a house names it in a layer of its own (service-host uses its h
 only difference between this command's help and the archive's.
 """
 
-from __future__ import annotations
-
 import asyncio
 from typing import TYPE_CHECKING, Any, cast
 

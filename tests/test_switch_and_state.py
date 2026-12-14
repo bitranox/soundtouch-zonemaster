@@ -3,8 +3,6 @@
 The switch file has one reader left, the installer's switch seed, which reads it once.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from soundtouch_zonemaster.adapters.files.switch_file import Switch

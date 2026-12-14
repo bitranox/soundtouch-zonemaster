@@ -4,6 +4,4 @@ The four protocols the speakers use - the UDP clock, the two TCP channels, and t
 poll - plus the stream source that feeds them and the placement that decides where a joiner starts.
 """
 
-from __future__ import annotations
-
 __all__: list[str] = []

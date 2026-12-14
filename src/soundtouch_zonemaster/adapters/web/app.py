@@ -6,8 +6,6 @@ answers, so no handler carries its own ``try``. The one thing it lets out is the
 (``stops.is_a_stop``), which is no failure of the request.
 """
 
-from __future__ import annotations
-
 import asyncio
 import time
 from datetime import UTC, datetime

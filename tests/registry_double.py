@@ -9,8 +9,6 @@ service that runs for days meets a registry that changes and one that goes away,
 things a test has to be able to do to it while it is running.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import json

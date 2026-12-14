@@ -26,8 +26,6 @@ in different places while both still passed. Sharing them costs nothing, because
 below are flat top-level keys and everything the service reads lives under a section.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import cast
 

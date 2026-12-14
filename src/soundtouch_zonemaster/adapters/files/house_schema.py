@@ -12,8 +12,6 @@ rather than whoever reads it next. This is not the schema's history: ``migration
 and ``tests/test_house_db.py`` holds the two to each other.
 """
 
-from __future__ import annotations
-
 from sqlalchemy import (
     CheckConstraint,
     Column,

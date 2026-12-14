@@ -8,8 +8,6 @@ in a machine-readable mode so that stdout carries the envelope and nothing else.
 Two programs share it, so that somebody reading their output is reading the same thing.
 """
 
-from __future__ import annotations
-
 import sys
 import time
 from typing import ClassVar, TextIO

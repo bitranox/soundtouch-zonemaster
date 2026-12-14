@@ -38,8 +38,6 @@ this repository: systemd configuration is a property of the machine, the program
 this one.
 """
 
-from __future__ import annotations
-
 import subprocess
 import sys
 from collections.abc import Callable, Sequence

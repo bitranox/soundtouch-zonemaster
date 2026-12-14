@@ -11,8 +11,6 @@ a cancelled fade still puts it back in one step, and why a level that could not 
 NOTHING WAS DONE rather than a guess.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import functools

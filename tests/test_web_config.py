@@ -1,7 +1,5 @@
 """The [web] scope: the page's port and the subnets that may open it, read through every layer."""
 
-from __future__ import annotations
-
 import dataclasses
 from pathlib import Path
 

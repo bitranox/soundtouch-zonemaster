@@ -6,8 +6,6 @@ numbers a house gives are the contract here: once given they never change, whate
 update does to the station, so most tests run two updates and read the numbers after both.
 """
 
-from __future__ import annotations
-
 import os
 import re
 import subprocess

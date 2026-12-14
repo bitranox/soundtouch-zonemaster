@@ -13,8 +13,6 @@ power cut can lose that separately. A writer with the directory fsync and one wi
 the same until the day it mattered.
 """
 
-from __future__ import annotations
-
 import os
 from typing import TYPE_CHECKING
 

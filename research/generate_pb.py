@@ -11,8 +11,6 @@ Usage:
 Exit 0 the modules were written, 1 protoc refused them, 2 the run could not be attempted.
 """
 
-from __future__ import annotations
-
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast

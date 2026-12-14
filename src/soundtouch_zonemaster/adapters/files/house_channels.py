@@ -9,8 +9,6 @@ Unusable is REFUSED, never read as empty, for the reason ``channel_file`` gives:
 copy of something a person built, and an empty start would let the next save overwrite it.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError

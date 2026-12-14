@@ -11,8 +11,6 @@ Each of those is a way the composition root can be wrong while every module it n
 record fails there; these tests are what says the record it fails in is the one being read.
 """
 
-from __future__ import annotations
-
 import dataclasses
 import inspect
 

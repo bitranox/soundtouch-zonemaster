@@ -13,8 +13,6 @@ an accident. The cost is that a typo means on.
 The word is the domain's (``domain/switch.py``); what is here is the reading of a real file.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 from ...domain.switch import OFF

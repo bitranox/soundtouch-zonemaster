@@ -15,8 +15,6 @@ fragment is exempt from ESCAPING, not from being XML, and it arrives from the sa
 LAN side as everything else here.
 """
 
-from __future__ import annotations
-
 import re
 
 # bandit B406 blacklists xml.sax imports because PARSING untrusted XML is attackable. Nothing here

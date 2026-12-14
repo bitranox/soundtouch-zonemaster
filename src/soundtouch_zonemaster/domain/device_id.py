@@ -6,8 +6,6 @@ surface that takes one - a console, an alarm's box, the master's own ``--device-
 shape the registry reports, however it was spelled.
 """
 
-from __future__ import annotations
-
 import re
 
 __all__ = [

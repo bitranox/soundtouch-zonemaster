@@ -5,8 +5,6 @@ the loader is the one they all import; a shared exception living in one of the s
 that sibling everybody's dependency for no other reason.
 """
 
-from __future__ import annotations
-
 __all__ = ["ConfigInputError"]
 
 

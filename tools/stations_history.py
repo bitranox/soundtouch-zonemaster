@@ -9,8 +9,6 @@ Everything a run records is one transaction, committed by the caller at the end:
 run that dies half way, leaves the history as it was.
 """
 
-from __future__ import annotations
-
 import sqlite3
 from contextlib import closing, contextmanager
 from datetime import date

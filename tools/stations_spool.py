@@ -38,8 +38,6 @@ without a ``stations/`` is put back, and the staging directory, a ``stations.new
 ``stations.old`` beside a complete ``stations/`` are removed.
 """
 
-from __future__ import annotations
-
 import contextlib
 import json
 import shutil

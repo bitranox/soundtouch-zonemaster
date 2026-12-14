@@ -6,8 +6,6 @@ belongs here is the rule itself, including the shapes neither adapter test happe
 (masking, rather than only refusing; a malformed port that a bare ``.port`` access would raise on).
 """
 
-from __future__ import annotations
-
 import pytest
 
 from soundtouch_zonemaster.domain.database_url import PASSWORD_QUERY_KEYS, UNREADABLE, carries_a_password, masked

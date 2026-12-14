@@ -16,8 +16,6 @@ the event loop, like every call into the house database (``ServiceStore``): awai
 caller may wait, and queued where it may not.
 """
 
-from __future__ import annotations
-
 import asyncio
 import math
 import time

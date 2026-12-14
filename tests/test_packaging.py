@@ -7,8 +7,6 @@ copy of the tree that also holds such decoys. The private ``*-rnhome.*`` files a
 guard with tests of their own (``test_wheel_contents.py``).
 """
 
-from __future__ import annotations
-
 import shutil
 import tarfile
 from pathlib import Path

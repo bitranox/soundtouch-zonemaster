@@ -27,8 +27,6 @@ Self-test: ``tests/test_hang_watchdog.py`` runs a stalled test in a subprocess w
 stopped dumping looks exactly like a suite that has stopped hanging.
 """
 
-from __future__ import annotations
-
 import asyncio
 import faulthandler
 import gc

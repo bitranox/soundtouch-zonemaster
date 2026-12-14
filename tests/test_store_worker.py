@@ -14,8 +14,6 @@ must happen on the worker for the lock to be released at all. What was written i
 afterwards through a second store of its own, the way a restart would read it.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import subprocess

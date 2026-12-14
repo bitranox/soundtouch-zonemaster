@@ -4,8 +4,6 @@ The file is read back through a SECOND connection wherever the question is what 
 test cannot pass on rows that live only in the writing connection's open transaction.
 """
 
-from __future__ import annotations
-
 import sqlite3
 import sys
 from contextlib import closing

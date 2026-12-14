@@ -11,8 +11,6 @@ the window". What moved is WHEN a hold is known and which call reports it; the r
 unchanged, because a broken pair is broken either way.
 """
 
-from __future__ import annotations
-
 from dataclasses import FrozenInstanceError
 
 import pytest

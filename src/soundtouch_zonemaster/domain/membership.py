@@ -33,8 +33,6 @@ Nothing here acts. It answers which speakers should be in the zone; ``ZoneMaster
 ``slave_left`` remain the only things that change one.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 

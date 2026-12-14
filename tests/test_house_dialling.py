@@ -19,8 +19,6 @@ The recording carries the house as it really is, our own volume fade included, s
 works on a quiet box fails here.
 """
 
-from __future__ import annotations
-
 import json
 from pathlib import Path
 

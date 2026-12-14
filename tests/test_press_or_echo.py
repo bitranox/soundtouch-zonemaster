@@ -13,8 +13,6 @@ the flat did something, written down while it was happening
 under test could only report that the rule ran.
 """
 
-from __future__ import annotations
-
 import json
 import math
 from pathlib import Path

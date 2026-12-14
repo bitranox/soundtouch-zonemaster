@@ -11,8 +11,6 @@ package calls ``click.echo`` or builds an unwrapped rich Console. They are kept 
 guard against is the line somebody adds next.
 """
 
-from __future__ import annotations
-
 import io
 import os
 import subprocess

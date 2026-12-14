@@ -1,7 +1,5 @@
 """The alarm rows on a real database, both backends: save, replace, remove, days and the pause."""
 
-from __future__ import annotations
-
 from dataclasses import replace
 from datetime import UTC, date, datetime, time
 from typing import Any

@@ -7,8 +7,6 @@ relative. The press path is meant to be independent of it - the preset NUMBER co
 through the real observer parser and the real pairing to hold that.
 """
 
-from __future__ import annotations
-
 import base64
 import math
 from urllib.parse import quote

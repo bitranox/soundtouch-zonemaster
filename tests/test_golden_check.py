@@ -6,8 +6,6 @@ can run anywhere is the decision in front of it: which capture it would replay c
 in, with exit 2, rather than pass with nothing compared or fail on a path that was never chosen.
 """
 
-from __future__ import annotations
-
 import sys
 from pathlib import Path
 

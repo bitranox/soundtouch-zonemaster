@@ -6,8 +6,6 @@ byte. The master knows which absolute byte that first one was, so every report i
 later, which is a short extrapolation from the latest point at the measured rate.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from soundtouch_zonemaster.domain.timeline import FrameTimeline, ZoneTimeline

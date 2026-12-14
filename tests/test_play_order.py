@@ -10,8 +10,6 @@ that differs, umlauts, a file named exactly like the directory beside it, and a 
 holds only directories.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from soundtouch_zonemaster.domain.playorder import directory_jump, play_order

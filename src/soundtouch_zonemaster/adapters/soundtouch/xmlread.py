@@ -38,8 +38,6 @@ in the frame, wherever it sat. ``element_anywhere`` and ``attribute_anywhere`` k
 document order, iteratively.
 """
 
-from __future__ import annotations
-
 # The one suppression in this package (S314, on the parse call below) is about parsing untrusted
 # XML with the stdlib, which is exactly what this module does - deliberately, and as the single
 # place it happens. The docstring above records what expat refuses by itself and what the three

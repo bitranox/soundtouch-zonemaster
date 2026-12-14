@@ -5,8 +5,6 @@ the data repo: what a line holds, what it can never hold, and what a reader does
 table written by a newer curator.
 """
 
-from __future__ import annotations
-
 import json
 from datetime import date
 from typing import TYPE_CHECKING

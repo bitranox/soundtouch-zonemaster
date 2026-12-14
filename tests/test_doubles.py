@@ -13,8 +13,6 @@ transports still open), so a box cannot rely on the other end tidying up. A real
 off does not wait for its callers either - it drops them.
 """
 
-from __future__ import annotations
-
 import asyncio
 
 import pytest

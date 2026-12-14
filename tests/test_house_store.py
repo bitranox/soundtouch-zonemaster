@@ -1,7 +1,5 @@
 """The house store end to end on a real database: opening, the channel export and import, the lock."""
 
-from __future__ import annotations
-
 import re
 import sqlite3
 import threading

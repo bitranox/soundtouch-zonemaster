@@ -9,8 +9,6 @@ Nothing is judged here: a row goes in as the caller checked it and comes out exa
 ``domain/preferences.stored`` is the one place a stored row is decoded and found usable or not.
 """
 
-from __future__ import annotations
-
 import json
 from typing import TYPE_CHECKING, Any
 

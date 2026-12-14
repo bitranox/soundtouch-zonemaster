@@ -10,8 +10,6 @@ than evidence a box has gone; membership has its own reachability timeout and th
 allowed to drop a speaker.
 """
 
-from __future__ import annotations
-
 import asyncio
 import time
 from dataclasses import replace

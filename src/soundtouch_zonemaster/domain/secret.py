@@ -15,8 +15,6 @@ Deliberately NOT a dataclass: ``dataclasses.asdict`` recurses into a dataclass f
 render the value as a plain dict entry. A plain class is copied whole by it instead.
 """
 
-from __future__ import annotations
-
 from typing import NoReturn
 
 __all__ = ["MASK", "Secret"]

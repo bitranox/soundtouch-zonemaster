@@ -9,8 +9,6 @@ quoted value is always the text inside the quotes.
 from dotted paths, and one of the two would otherwise be importing the other's private name.
 """
 
-from __future__ import annotations
-
 import json
 import math
 import re

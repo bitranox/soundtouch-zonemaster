@@ -15,8 +15,6 @@ Every failure is a :class:`~soundtouch_zonemaster.application.errors.LibraryFetc
 what went wrong; a stop is a cancellation and passes through untouched.
 """
 
-from __future__ import annotations
-
 import asyncio
 import re
 from typing import TYPE_CHECKING, Final

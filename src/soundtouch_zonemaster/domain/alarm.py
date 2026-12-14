@@ -6,8 +6,6 @@ the wall-time zone and the wire; none of them is reached from here, so a moment 
 about - ``set_at`` - arrives as an aware ``datetime``.
 """
 
-from __future__ import annotations
-
 import math
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta

@@ -8,8 +8,6 @@ The prototype is a single command and has no subcommand to hand anything to, but
 the same three things, so it builds one of these too rather than growing its own pair.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 

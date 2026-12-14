@@ -34,8 +34,6 @@ first half exists to keep out. The hardware tests read their own settings throug
 ``tests/e2e_config.py``.
 """
 
-from __future__ import annotations
-
 import os
 import shutil
 import socket

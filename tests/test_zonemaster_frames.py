@@ -7,8 +7,6 @@ live station: TechnikumCity (MPEG-1 Layer III, 128 kbit/s, 44.1 kHz) and Superfl
 ADTS, 22.05 kHz core rate, variable frame size).
 """
 
-from __future__ import annotations
-
 import asyncio
 import os
 from pathlib import Path

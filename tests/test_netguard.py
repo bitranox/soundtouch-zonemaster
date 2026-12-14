@@ -6,8 +6,6 @@ through passes a policy that allows it; one that must be refused keeps the produ
 names the loopback LITERALLY, which the request rule refuses whatever the policy says.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import ipaddress

@@ -16,8 +16,6 @@ Two rules in here come from measurements and each has a test that says so:
   release; getting the two the wrong way round reads every number as doubled.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from soundtouch_zonemaster.domain.dialling import WINDOW_CEILING_S, WINDOW_DEFAULT_S, WINDOW_FLOOR_S, Dialler

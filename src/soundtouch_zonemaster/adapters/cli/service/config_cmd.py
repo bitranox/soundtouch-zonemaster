@@ -4,8 +4,6 @@ For the house preferences it also names the live source: a value set in the hous
 (``prefs``) is shown over the file value it replaces, which stays listed beneath it.
 """
 
-from __future__ import annotations
-
 import json
 import sys
 from typing import TYPE_CHECKING, Any

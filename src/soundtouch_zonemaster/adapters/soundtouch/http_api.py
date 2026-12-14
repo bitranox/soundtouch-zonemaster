@@ -12,8 +12,6 @@ joined later. The event names the speaker by ADDRESS, because the body carries n
 registry is what turns one into the other.
 """
 
-from __future__ import annotations
-
 import asyncio
 import re
 import time

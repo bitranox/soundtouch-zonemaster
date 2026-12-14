@@ -10,8 +10,6 @@ key maps were here until M5 and are not any more, because ``KeyReading`` turned 
 reader of either - and a private name imported across a module boundary is a name in the wrong file.
 """
 
-from __future__ import annotations
-
 __all__ = [
     "DIAL_TICK_S",
     "FADE_STEPS",

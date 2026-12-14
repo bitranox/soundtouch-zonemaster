@@ -20,8 +20,6 @@ Exit codes: 0 every log had sync lines and they are summarised, 1 it ran and at 
 none, 2 it could not run.
 """
 
-from __future__ import annotations
-
 import re
 import statistics
 import sys

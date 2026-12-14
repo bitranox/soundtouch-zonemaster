@@ -22,8 +22,6 @@ This is a copy-style helper like ``_click.py``: the research scripts run where t
 installed, so they cannot import the package's own config adapter.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast

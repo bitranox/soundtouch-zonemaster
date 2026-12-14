@@ -19,8 +19,6 @@ already in standby when the service started has never sent us a frame, and its w
 "playing its own radio", which on its own is a reason to stay OUT.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import gc

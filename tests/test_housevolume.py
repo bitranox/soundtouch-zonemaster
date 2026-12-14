@@ -8,8 +8,6 @@ step, each from its own level, which keeps a quiet room quiet. The clock is pass
 call, so each edge of the window is asserted exactly.
 """
 
-from __future__ import annotations
-
 from soundtouch_zonemaster.domain.housevolume import (
     MAX_VOLUME,
     OPEN_S,

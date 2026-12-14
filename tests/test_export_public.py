@@ -9,8 +9,6 @@ Every name here is made up (Pantry, Attic, Cellar). The real list is private, gi
 only by the tests that say so and skip without it.
 """
 
-from __future__ import annotations
-
 import shutil
 import subprocess
 import sys

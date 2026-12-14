@@ -10,8 +10,6 @@ So the ring says it: the source that fills it marks it ended when it stops, and 
 never be satisfied says so instead of timing out.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 

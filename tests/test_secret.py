@@ -1,7 +1,5 @@
 """A secret held by the records: it can be handed on, and it cannot be shown by accident."""
 
-from __future__ import annotations
-
 import copy
 import dataclasses
 import pickle

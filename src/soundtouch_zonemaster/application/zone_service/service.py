@@ -15,8 +15,6 @@ The stand-down is in a ``finally``. Leaving a real speaker in a zone whose maste
 one outcome that needs a person to undo it by hand, which is why the unit ends this with SIGINT.
 """
 
-from __future__ import annotations
-
 import asyncio
 import time
 

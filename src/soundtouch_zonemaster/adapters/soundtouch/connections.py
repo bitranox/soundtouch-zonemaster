@@ -12,8 +12,6 @@ called channels.py in search of the station list found the frame traffic instead
 one thing a filename is there to prevent.
 """
 
-from __future__ import annotations
-
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
 from contextlib import suppress

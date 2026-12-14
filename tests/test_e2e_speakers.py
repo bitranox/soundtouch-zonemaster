@@ -19,8 +19,6 @@ from ``tests/e2e_config.py``; with no private ``tests/e2e_defaults.d/90-e2e-rnho
 no host and no speaker list, and every test here skips rather than guessing an address.
 """
 
-from __future__ import annotations
-
 import json
 import re
 import shutil

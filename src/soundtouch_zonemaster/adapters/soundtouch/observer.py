@@ -17,8 +17,6 @@ are copies; and this one is free to grow what the service needs while that one s
 whose recorded output is a contract.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import time

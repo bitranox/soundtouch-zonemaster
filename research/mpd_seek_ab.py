@@ -28,8 +28,6 @@ Exit codes: 0 every arm ran, 1 it ran but an arm could not be set up (no two pla
 MPD never answered), 2 it could not run.
 """
 
-from __future__ import annotations
-
 import shutil
 import signal
 import socket

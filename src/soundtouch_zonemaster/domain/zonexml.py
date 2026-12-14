@@ -5,8 +5,6 @@ between tags or inside quotes) is applied in one place rather than at each f-str
 string building - nothing here reaches a socket or reads master state on its own.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Protocol
 
 from .enums import ArtImageStatus, PlayStatus, SourceName, StreamType

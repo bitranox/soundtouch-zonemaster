@@ -14,8 +14,6 @@ The envelope matches the other tools in this repository: {ok, command, data, ski
 every speaker answered, 1 when one ran but did not, 2 when it could not run at all.
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import urllib.error

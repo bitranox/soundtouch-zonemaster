@@ -5,8 +5,6 @@ playback descriptor, that descriptor names a playlist, and the playlist names th
 is what the master has to survive before a single byte reaches a speaker.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import json

@@ -1,7 +1,5 @@
 """Who may open the house's web page: the TCP peer against the configured subnets, nothing else."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING
 
 import pytest

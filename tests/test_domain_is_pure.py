@@ -11,8 +11,6 @@ runs it over a module that is deliberately impure and requires it to name every 
 that silently matched nothing would otherwise report a clean domain for as long as nobody looked.
 """
 
-from __future__ import annotations
-
 import ast
 from pathlib import Path
 
@@ -89,8 +87,6 @@ def test_the_checker_fires_on_a_planted_violation() -> None:
     inside a function body.
     """
     planted = """
-from __future__ import annotations
-
 import os
 from typing import TYPE_CHECKING
 
@@ -113,8 +109,6 @@ def later() -> None:
 def test_the_checker_passes_a_module_that_only_imports_what_domain_may_use() -> None:
     """The negative control, so the test above is not passing because everything matches."""
     allowed = """
-from __future__ import annotations
-
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace

@@ -13,8 +13,6 @@ nothing is registered in the checkout's ``.git``, so a killed run leaves nothing
 clone without the tag (a shallow CI checkout fetches none) skips, naming the tag.
 """
 
-from __future__ import annotations
-
 import json
 import os
 import shutil

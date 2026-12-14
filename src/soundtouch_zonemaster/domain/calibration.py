@@ -45,8 +45,6 @@ Nothing here reads a clock. Every call takes the moment it happened, the way ``d
 the whole state machine is assertable rather than waited out.
 """
 
-from __future__ import annotations
-
 import math
 from dataclasses import dataclass
 

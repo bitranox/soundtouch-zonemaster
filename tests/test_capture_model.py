@@ -11,8 +11,6 @@ the analysers branch on. A rename or a renumber there still parses, still passes
 and produces a report that is quietly wrong.
 """
 
-from __future__ import annotations
-
 import sys
 from pathlib import Path
 

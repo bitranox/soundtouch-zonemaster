@@ -5,8 +5,6 @@ which is what MasterPort exists for. What a real slave actually sends is covered
 test_zonemaster_local_e2e.
 """
 
-from __future__ import annotations
-
 import asyncio
 
 from speaker_double import RecordingMaster

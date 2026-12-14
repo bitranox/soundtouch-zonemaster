@@ -13,8 +13,6 @@ The wire names (``ip_address``, ``mac_address``) are NOT here. They belong to th
 aliases live on the adapter's boundary model, which maps them onto ``ip`` and ``mac``.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 

@@ -5,8 +5,6 @@ The envelope names its payload type in clear text (``msg_typename``) and carries
 message classes come from the schemas recovered from the firmware.
 """
 
-from __future__ import annotations
-
 import struct
 from dataclasses import dataclass
 from typing import TypeVar

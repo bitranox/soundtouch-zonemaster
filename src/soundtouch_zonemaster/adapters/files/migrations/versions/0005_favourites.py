@@ -4,8 +4,6 @@ A frozen description of the change, never an import of ``house_schema`` (see 000
 A downgrade drops the table and every favourite with it; nothing else refers to it.
 """
 
-from __future__ import annotations
-
 import sqlalchemy as sa
 from alembic import op
 

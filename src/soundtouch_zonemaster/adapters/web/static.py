@@ -4,8 +4,6 @@ No request text is ever joined to a filesystem path: a request names a key of th
 404, so ``..``, an encoded separator, a backslash or a NUL is simply a key that does not exist.
 """
 
-from __future__ import annotations
-
 import hashlib
 from dataclasses import dataclass
 from pathlib import Path

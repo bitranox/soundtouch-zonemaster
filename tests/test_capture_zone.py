@@ -9,8 +9,6 @@ The journal assertion pins the record format: a later reader greps events.jsonl 
 ``"kind": "http"``, so the enum has to reach the file as its bare value, never as its member name.
 """
 
-from __future__ import annotations
-
 import json
 import socket
 import sys

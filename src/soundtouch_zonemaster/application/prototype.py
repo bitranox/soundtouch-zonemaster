@@ -15,8 +15,6 @@ The dissolve is in a ``finally`` here for the same reason it is in the service: 
 speaker in a zone whose master has gone is the one outcome that needs a person to undo it by hand.
 """
 
-from __future__ import annotations
-
 import asyncio
 import time
 from typing import TYPE_CHECKING

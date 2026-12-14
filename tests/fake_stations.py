@@ -43,8 +43,6 @@ test reaches them through ``loopback_resolver`` and an address policy that allow
 ``refused_url()`` names a loopback port nothing listens on, under the name it is given.
 """
 
-from __future__ import annotations
-
 import contextlib
 import functools
 import gzip

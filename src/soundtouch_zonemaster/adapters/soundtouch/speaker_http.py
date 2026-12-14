@@ -10,8 +10,6 @@ The document shapes they read are parsed elsewhere: a ``<ContentItem>`` by
 ``xmlmodels.station_request``, a nowPlaying frame by ``observer.parse_now_playing``.
 """
 
-from __future__ import annotations
-
 import asyncio
 import time
 from typing import TYPE_CHECKING

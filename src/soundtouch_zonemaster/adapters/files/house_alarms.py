@@ -8,8 +8,6 @@ Every alarm read back goes through ``domain.alarm.validated``, the rule the CLI 
 row somebody edited by hand costs that one alarm and a reason, never the whole book.
 """
 
-from __future__ import annotations
-
 import json
 from collections import defaultdict
 from datetime import date, datetime, time

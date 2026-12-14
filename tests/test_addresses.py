@@ -6,8 +6,6 @@ silently: that there is ONE copy of each rule, so the curator, the checker and t
 library cannot come to judge the same address two ways.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from soundtouch_zonemaster.adapters.files import station_line

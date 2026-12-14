@@ -10,8 +10,6 @@ flat, and the retry parameters are constructor arguments rather than module stat
 ask for a bound it is willing to wait for.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import errno

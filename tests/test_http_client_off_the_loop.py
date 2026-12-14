@@ -11,8 +11,6 @@ imports, a first request on the loop must import no module at all, and two clien
 SSL context: both are exact, where a stall in milliseconds depends on the machine.
 """
 
-from __future__ import annotations
-
 import json
 import subprocess
 import sys

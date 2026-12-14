@@ -17,8 +17,6 @@ before anything is sent to the host. A house channel is never fetched through th
 house's own music daemon on the LAN, which is the point of a house channel.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import ipaddress

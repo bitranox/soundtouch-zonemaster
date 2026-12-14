@@ -11,8 +11,6 @@ What a calibration measured is not here: it is a house preference (``preferences
 the house database's preference table.
 """
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 

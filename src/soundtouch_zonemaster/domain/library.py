@@ -19,8 +19,6 @@ read in are the house store's (``adapters/files/house_library.py``), which asks 
 what the rules are.
 """
 
-from __future__ import annotations
-
 import re
 import zlib
 from dataclasses import dataclass

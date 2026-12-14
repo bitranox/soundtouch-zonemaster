@@ -13,8 +13,6 @@ station that stalls ends at the deadline. HLS is refused on every hop, as the cu
 because the house does not play it. Nothing here raises: every way a station fails is a verdict.
 """
 
-from __future__ import annotations
-
 import asyncio
 import string
 from typing import TYPE_CHECKING, Any, Final

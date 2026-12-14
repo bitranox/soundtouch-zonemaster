@@ -5,8 +5,6 @@ Nothing existing is altered, so a downgrade is the five tables dropped and every
 them.
 """
 
-from __future__ import annotations
-
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.sqlite import REAL

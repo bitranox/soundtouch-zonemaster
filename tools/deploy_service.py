@@ -50,8 +50,6 @@ empty in time and nothing was changed, 2 it could not run or did not finish. The
 printed on stdout; progress goes to stderr.
 """
 
-from __future__ import annotations
-
 import re
 import signal
 import sys

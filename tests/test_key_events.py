@@ -13,8 +13,6 @@ is proved against the wrong bytes.
 Driven through `MasterPort`, the seam the HTTP face already has, with no socket and no ZoneMaster.
 """
 
-from __future__ import annotations
-
 import asyncio
 from typing import TYPE_CHECKING
 

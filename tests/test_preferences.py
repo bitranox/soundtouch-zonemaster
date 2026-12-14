@@ -1,7 +1,5 @@
 """The preference rule: which names are preferences, what each may hold, and how stored rows win."""
 
-from __future__ import annotations
-
 import math
 
 import pytest

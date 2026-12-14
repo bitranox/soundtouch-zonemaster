@@ -6,8 +6,6 @@ domain record; nothing a request says reaches the store as free text except the 
 which is length-capped and folded first.
 """
 
-from __future__ import annotations
-
 import re
 from typing import TYPE_CHECKING, Final
 

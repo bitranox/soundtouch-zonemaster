@@ -1,7 +1,5 @@
 """The state and the switch, as the house database holds them."""
 
-from __future__ import annotations
-
 import asyncio
 from typing import TYPE_CHECKING
 

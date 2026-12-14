@@ -5,8 +5,6 @@ and each test here starts the ``.env`` search in its own temporary directory, so
 the tracked file plus what the test sets.
 """
 
-from __future__ import annotations
-
 import sys
 import tomllib
 from pathlib import Path

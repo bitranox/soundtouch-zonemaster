@@ -9,8 +9,6 @@ old switch file is read by the same word (``adapters/files/switch_file.py``), an
 installer's switch seed.
 """
 
-from __future__ import annotations
-
 __all__ = ["OFF", "POLL_S"]
 
 OFF = "off"

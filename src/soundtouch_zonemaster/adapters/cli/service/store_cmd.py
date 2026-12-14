@@ -7,8 +7,6 @@ because the service keeps the list in memory and would write its own copy over t
 next change.
 """
 
-from __future__ import annotations
-
 from pathlib import Path
 from typing import TYPE_CHECKING
 

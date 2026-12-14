@@ -7,8 +7,6 @@ These hold the refusal to httpx's own decoder table, read from the installed htt
 table against what httpx actually does with each coding.
 """
 
-from __future__ import annotations
-
 import httpx
 import pytest
 

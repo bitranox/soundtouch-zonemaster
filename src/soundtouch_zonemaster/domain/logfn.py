@@ -11,8 +11,6 @@ are a property of the RUN rather than of the line, so they belong to the program
 caller writes it.
 """
 
-from __future__ import annotations
-
 from collections.abc import Callable
 
 __all__ = ["ERROR_KIND", "LogFn"]

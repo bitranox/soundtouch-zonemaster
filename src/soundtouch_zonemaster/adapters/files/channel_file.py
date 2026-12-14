@@ -16,8 +16,6 @@ into one; two field validators calling :func:`a_number_a_key_can_press` and
 :func:`a_url_the_master_can_fetch` keep the count and keep the rule in one place.
 """
 
-from __future__ import annotations
-
 from dataclasses import asdict
 from typing import TYPE_CHECKING
 

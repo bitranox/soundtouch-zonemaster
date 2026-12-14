@@ -7,8 +7,6 @@ Rows are dicts in radio-browser's own field names; ``row()`` builds one with the
 reads and a few it must ignore.
 """
 
-from __future__ import annotations
-
 import json
 import threading
 from contextlib import contextmanager

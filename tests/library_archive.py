@@ -7,8 +7,6 @@ or the worker can hand over a real file and the code under test opens it exactly
 download. ``hostile`` members (a symlink, a ``../`` name, an absolute name) are added on request.
 """
 
-from __future__ import annotations
-
 import gzip
 import io
 import json

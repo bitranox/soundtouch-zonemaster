@@ -5,8 +5,6 @@ is this test. It proves the join sequence, the data pull, the clock reply and th
 real slave makes - the plumbing, not the speaker's acceptance (that needs the real thing).
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import os

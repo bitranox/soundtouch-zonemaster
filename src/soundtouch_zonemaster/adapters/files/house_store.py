@@ -14,8 +14,6 @@ naming the database, which is the one type the service and the CLI are written t
 switch is the exception by design - a read that fails is ON (``house_switch.py`` says why).
 """
 
-from __future__ import annotations
-
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING

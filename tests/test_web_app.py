@@ -1,7 +1,5 @@
 """The page's HTTP face: who may ask, what each route answers, and what it refuses."""
 
-from __future__ import annotations
-
 import asyncio
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta

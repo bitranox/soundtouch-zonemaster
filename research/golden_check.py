@@ -31,8 +31,6 @@ documents and parsers are covered by tests/test_capture_zone.py instead.
 Exit codes: 0 all identical, 1 a mismatch, 2 the check itself could not run.
 """
 
-from __future__ import annotations
-
 import filecmp
 import subprocess
 import sys

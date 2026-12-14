@@ -4,8 +4,6 @@ A frozen copy of ``house_schema`` as it was then, never an import of it: a revis
 live MetaData would change what an old database is upgraded THROUGH every time the MetaData moved.
 """
 
-from __future__ import annotations
-
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.sqlite import REAL

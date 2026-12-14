@@ -9,8 +9,6 @@ helper every other surface uses (``domain/device_id.normalized_device_id``), and
 records the way a non-CLI caller would.
 """
 
-from __future__ import annotations
-
 import pytest
 
 from soundtouch_zonemaster.application.options import Options, ServiceOptions

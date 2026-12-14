@@ -17,8 +17,6 @@ Nothing in here does anything. It returns the set that should be in the zone; `Z
 still the only thing that changes one.
 """
 
-from __future__ import annotations
-
 from soundtouch_zonemaster.domain.enums import ProductCode, SourceName
 from soundtouch_zonemaster.domain.events import SpeakerEvent
 from soundtouch_zonemaster.domain.membership import UNREACHABLE_TIMEOUT_S, WAKE_WINDOW_S, Membership

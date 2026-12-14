@@ -20,8 +20,6 @@ only logic here, it is identical in the three copies, and ``tests/test_click_fac
 them to that.
 """
 
-from __future__ import annotations
-
 import json
 import sys
 from collections.abc import Callable, Sequence

@@ -3,8 +3,6 @@
 Pure logic on a source whose ring is pre-filled; no network, no speakers.
 """
 
-from __future__ import annotations
-
 import asyncio
 from pathlib import Path
 

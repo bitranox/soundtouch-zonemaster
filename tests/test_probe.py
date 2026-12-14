@@ -7,8 +7,6 @@ say how long a probe took assert the elapsed time, not only the verdict: a probe
 of noise until its deadline answers the same word as one that stopped at its read cap.
 """
 
-from __future__ import annotations
-
 import time
 import tracemalloc
 from typing import TYPE_CHECKING

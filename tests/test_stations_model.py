@@ -6,8 +6,6 @@ nearest wrong version (a ``>=`` that became ``>``, a tag compared before folding
 rounds where a quotient does not).
 """
 
-from __future__ import annotations
-
 import sys
 from pathlib import Path
 

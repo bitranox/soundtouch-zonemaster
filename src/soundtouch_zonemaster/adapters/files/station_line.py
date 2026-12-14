@@ -22,8 +22,6 @@ curator leaves a homepage or favicon on a home-network host empty when it writes
 rule still reads.
 """
 
-from __future__ import annotations
-
 from datetime import date
 from typing import TYPE_CHECKING, Annotated, Final, Self, cast
 

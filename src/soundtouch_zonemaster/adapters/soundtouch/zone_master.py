@@ -5,8 +5,6 @@ is left here is the zone itself - who is in it, what it is playing, and the list
 speaker reach it.
 """
 
-from __future__ import annotations
-
 import asyncio
 import errno
 from dataclasses import dataclass, field

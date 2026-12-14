@@ -13,8 +13,6 @@ which is why it sat at 0 percent while its directory was inside the coverage gat
 PATH here, under its own module name, both covers them and takes the import order out of it.
 """
 
-from __future__ import annotations
-
 import ast
 import importlib.util
 from pathlib import Path

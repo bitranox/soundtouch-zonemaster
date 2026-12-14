@@ -8,8 +8,6 @@ The reverse lookups are here rather than beside the refusal that uses them, for 
 they reverse this map, and a second copy of it living somewhere else could disagree with the first.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any, cast
 
 from .overrides import write_at

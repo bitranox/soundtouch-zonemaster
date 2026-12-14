@@ -5,8 +5,6 @@ every channel here takes bytes from whoever can reach the port. These tests pin 
 where "whoever" used to be able to grow the master without limit.
 """
 
-from __future__ import annotations
-
 import asyncio
 import struct
 import time

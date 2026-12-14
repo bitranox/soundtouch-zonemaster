@@ -31,8 +31,6 @@ revision this version does not know was written by a newer one, and is refused r
 with a schema that does not describe it.
 """
 
-from __future__ import annotations
-
 import fcntl
 import os
 import sqlite3

@@ -13,8 +13,6 @@ both ports are hardcoded because a real box has no other, so the two cannot shar
 master is bound to a second loopback address, and the file is skipped where the host has none.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import json

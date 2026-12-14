@@ -14,8 +14,6 @@ file mirrors every default below and ``tests/test_stations_settings.py`` fails i
 The command line's ``--data-dir``, ``--state-dir`` and ``--concurrency`` win over every layer.
 """
 
-from __future__ import annotations
-
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Self, cast

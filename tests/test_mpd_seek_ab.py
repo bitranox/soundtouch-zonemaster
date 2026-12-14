@@ -6,8 +6,6 @@ file, and everything that could collide with the house or write into its state i
 The run itself starts mpd and is measured on the machine, not here.
 """
 
-from __future__ import annotations
-
 import signal
 import sys
 from pathlib import Path

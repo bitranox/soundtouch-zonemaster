@@ -22,8 +22,6 @@ domain's ``on_style_shelf`` written as SQL. ``tests/test_house_library.py`` hold
 same answers.
 """
 
-from __future__ import annotations
-
 import time
 from dataclasses import dataclass
 from datetime import datetime

@@ -9,6 +9,4 @@ A group rather than a single command so that the two config commands can sit bes
 the deployed unit sends.
 """
 
-from __future__ import annotations
-
 __all__: list[str] = []
