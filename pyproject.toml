@@ -39,7 +39,9 @@ dependencies = [
     "pydantic-xml>=2.22.0",
     "rich-click>=1.9.9",
     "sqlalchemy>=2.1.10",
+    "starlette>=1.10.0",
     "typing-extensions>=4.16.0",
+    "uvicorn>=0.56.0",
     "websockets>=17.4",
 ]
 
@@ -275,6 +277,8 @@ forbidden_modules = [
   "click",
   "sqlalchemy",
   "alembic",
+  "starlette",
+  "uvicorn",
 ]
 
 [[tool.importlinter.contracts]]
@@ -330,6 +334,7 @@ modules = [
   "soundtouch_zonemaster.adapters.config",
   "soundtouch_zonemaster.adapters.mpd",
   "soundtouch_zonemaster.adapters.stations",
+  "soundtouch_zonemaster.adapters.web",
 ]
 
 [[tool.importlinter.contracts]]
@@ -349,6 +354,7 @@ source_modules = [
   "soundtouch_zonemaster.adapters.config",
   "soundtouch_zonemaster.adapters.mpd",
   "soundtouch_zonemaster.adapters.stations",
+  "soundtouch_zonemaster.adapters.web",
 ]
 forbidden_modules = [
   "soundtouch_zonemaster.adapters.soundtouch.pb",
@@ -374,6 +380,7 @@ source_modules = [
   "soundtouch_zonemaster.adapters.cli",
   "soundtouch_zonemaster.composition",
   "soundtouch_zonemaster.entry",
+  "soundtouch_zonemaster.adapters.web",
 ]
 forbidden_modules = ["sqlalchemy", "alembic"]
 allow_indirect_imports = true
@@ -421,6 +428,29 @@ modules = [
   "soundtouch_zonemaster.adapters.cli.prototype",
   "soundtouch_zonemaster.adapters.cli.service",
 ]
+
+[[tool.importlinter.contracts]]
+name = "The web framework stays inside the web adapter"
+type = "forbidden"
+source_modules = [
+  "soundtouch_zonemaster.domain",
+  "soundtouch_zonemaster.application",
+  "soundtouch_zonemaster.adapters.soundtouch",
+  "soundtouch_zonemaster.adapters.aftertouch",
+  "soundtouch_zonemaster.adapters.files",
+  "soundtouch_zonemaster.adapters.logging",
+  "soundtouch_zonemaster.adapters.config",
+  "soundtouch_zonemaster.adapters.mpd",
+  "soundtouch_zonemaster.adapters.stations",
+  "soundtouch_zonemaster.adapters.cli",
+  "soundtouch_zonemaster.adapters.http_client",
+  "soundtouch_zonemaster.adapters.netguard",
+  "soundtouch_zonemaster.__main__",
+  "soundtouch_zonemaster.composition",
+  "soundtouch_zonemaster.entry",
+]
+forbidden_modules = ["starlette", "uvicorn"]
+allow_indirect_imports = true
 
 [tool.coverage.run]
 branch = true
