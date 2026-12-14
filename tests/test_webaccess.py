@@ -1,0 +1,150 @@
+"""Who may open the house's web page: the TCP peer against the configured subnets, nothing else."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+import pytest
+
+from soundtouch_zonemaster.domain.webaccess import (
+    MAX_HOST_NAMES,
+    MAX_SUBNETS,
+    AllowedSubnets,
+    HostNameError,
+    PageAddress,
+    SubnetError,
+    parse_host_names,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+HOUSE = AllowedSubnets.parse(["192.0.2.0/24", "2001:db8::/32"])
+
+
+@pytest.mark.parametrize("peer", ["192.0.2.1", "192.0.2.254", "2001:db8::7"])
+def test_a_peer_inside_an_allowed_subnet_may_open_the_page(peer: str) -> None:
+    assert HOUSE.allows(peer)
+
+
+@pytest.mark.parametrize("peer", ["198.51.100.1", "192.0.3.1", "2001:db9::1", "127.0.0.1", "::1"])
+def test_a_peer_outside_every_allowed_subnet_is_refused(peer: str) -> None:
+    assert not HOUSE.allows(peer)
+
+
+def test_a_mapped_ipv6_peer_is_judged_as_its_ipv4_address() -> None:
+    assert HOUSE.allows("::ffff:192.0.2.7")
+    assert not HOUSE.allows("::ffff:198.51.100.7")
+
+
+def test_an_ipv6_peer_with_a_scope_id_is_judged() -> None:
+    assert AllowedSubnets.parse(["fe80::/10"]).allows("fe80::1%eth0")
+    assert not HOUSE.allows("fe80::1%eth0")
+
+
+@pytest.mark.parametrize("peer", [None, "", "testclient", "192.0.2.1:8400", "192.0.2.300"])
+def test_a_peer_that_is_no_address_is_refused(peer: str | None) -> None:
+    assert not HOUSE.allows(peer)
+
+
+def test_no_subnets_means_the_page_is_off() -> None:
+    off = AllowedSubnets.parse([])
+    assert (off.page_is_on, off.allows("192.0.2.1"), off.texts()) == (False, False, ())
+    assert HOUSE.page_is_on
+
+
+def test_a_bare_string_is_refused_as_a_whole() -> None:
+    with pytest.raises(SubnetError, match="a list of subnets") as caught:
+        AllowedSubnets.parse("192.0.2.0/24")
+    assert "'192.0.2.0/24'" in str(caught.value)
+
+
+@pytest.mark.parametrize("text", ["192.0.2.5/24", "2001:db8::1/32"])
+def test_a_subnet_with_host_bits_is_refused(text: str) -> None:
+    with pytest.raises(SubnetError, match="host bits"):
+        AllowedSubnets.parse([text])
+
+
+@pytest.mark.parametrize("text", ["", "lan", "192.0.2.0/33", " 192.0.2.0/24", "x" * 65])
+def test_text_that_is_no_subnet_is_refused_naming_it(text: str) -> None:
+    with pytest.raises(SubnetError, match="not a subnet"):
+        AllowedSubnets.parse([text])
+
+
+def test_a_bare_address_is_a_subnet_of_one() -> None:
+    assert AllowedSubnets.parse(["192.0.2.1"]).texts() == ("192.0.2.1/32",)
+
+
+def test_a_repeated_subnet_is_kept_once_in_the_order_given() -> None:
+    subnets = AllowedSubnets.parse(["198.51.100.0/24", "192.0.2.0/24", "198.51.100.0/24"])
+    assert subnets.texts() == ("198.51.100.0/24", "192.0.2.0/24")
+
+
+def test_more_subnets_than_the_cap_are_refused() -> None:
+    texts = [f"10.0.{n}.0/24" for n in range(MAX_SUBNETS + 1)]
+    with pytest.raises(SubnetError, match=f"at most {MAX_SUBNETS}"):
+        AllowedSubnets.parse(texts)
+    assert len(AllowedSubnets.parse(texts[:-1]).networks) == MAX_SUBNETS
+
+
+def test_the_cap_stops_reading_an_endless_list() -> None:
+    read = 0
+
+    def endless() -> Iterator[str]:
+        nonlocal read
+        while True:
+            read += 1
+            yield f"10.{read // 256 % 256}.{read % 256}.0/24"
+
+    with pytest.raises(SubnetError):
+        AllowedSubnets.parse(endless())
+    assert read == MAX_SUBNETS + 1
+
+
+SITE = PageAddress(host="192.0.2.1", port=8400, names=("radio", "radio.home.arpa"))
+
+
+@pytest.mark.parametrize("header", ["192.0.2.1", "192.0.2.1:8400", "radio", "radio:8400", "RADIO.home.arpa:8400"])
+def test_a_host_header_naming_the_page_is_answered(header: str) -> None:
+    assert SITE.allows_host(header)
+
+
+@pytest.mark.parametrize(
+    "header",
+    [None, "", "evil.example", "evil.example:8400", "192.0.2.1:8401", "192.0.2.10", "radio.evil.example", "a:8400:1"],
+)
+def test_a_host_header_naming_anything_else_is_refused(header: str | None) -> None:
+    assert not SITE.allows_host(header)
+
+
+def test_an_ipv6_page_is_named_in_brackets() -> None:
+    page = PageAddress(host="2001:db8::1", port=8400)
+    assert page.allows_host("[2001:db8::1]:8400")
+    assert page.allows_host("[2001:DB8::1]")
+    assert not page.allows_host("2001:db8::1")
+    assert page.url == "http://[2001:db8::1]:8400/"
+
+
+def test_host_names_are_kept_once_in_the_order_given() -> None:
+    assert parse_host_names(["zone-box", "radio.home.arpa", "zone-box"]) == ("zone-box", "radio.home.arpa")
+    assert parse_host_names([]) == ()
+
+
+@pytest.mark.parametrize(
+    "text", ["", "ZONE-BOX", "-radio", "radio-", "ra dio", "radio..home", "a" * 64, "radio_1", "x." * 127 + "x"]
+)
+def test_text_that_is_no_lower_case_host_name_is_refused(text: str) -> None:
+    with pytest.raises(HostNameError, match="not a host name"):
+        parse_host_names([text])
+
+
+def test_a_bare_string_of_host_names_is_refused_as_a_whole() -> None:
+    with pytest.raises(HostNameError, match="a list of host names"):
+        parse_host_names("zone-box")
+
+
+def test_more_host_names_than_the_cap_are_refused() -> None:
+    names = [f"radio{n}" for n in range(MAX_HOST_NAMES + 1)]
+    with pytest.raises(HostNameError, match=f"at most {MAX_HOST_NAMES}"):
+        parse_host_names(names)
+    assert len(parse_host_names(names[:-1])) == MAX_HOST_NAMES
