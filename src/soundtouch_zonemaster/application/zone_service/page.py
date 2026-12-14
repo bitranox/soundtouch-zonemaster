@@ -4,8 +4,9 @@ Tenth in the chain, above the keys and below the service that starts it.
 Every answer is a read of the state the service keeps or a store call through the worker, and
 every store call is bounded, so a database that hangs answers the page "busy" while the zone, its
 clock and its frames go on. The worker can never stand the house down: a page that cannot listen
-is said once and the house runs on without it. Nor can it delay the stand-down: it is let go
-after it, within ``PAGE_STOP_BOUND_S``.
+is said once and the house runs on without it. Only the service's own stop, when its signal lands
+in the page, is carried on to the hold, which stands the house down as for a stop anywhere else.
+Nor can it delay the stand-down: it is let go after it, within ``PAGE_STOP_BOUND_S``.
 """
 
 from __future__ import annotations
@@ -105,7 +106,7 @@ class PageAnswers(KeyReading):
         return NowOn(number=heard.number, name=heard.name, station=pick.station.id, shelf=pick.shelf)
 
     async def _serve_the_page(self) -> None:
-        """Serve the page until the service stops; never raise, so the page cannot stand the house down."""
+        """Serve the page until the service stops; raise nothing but the service's stop (``ports.is_a_stop``)."""
         access = self.options.page_access
         if not access.page_is_on:
             self.log("page", "page: off - web.allowed_subnets names no subnet")
@@ -116,8 +117,22 @@ class PageAnswers(KeyReading):
             await server.serve()
         except PageServerError as exc:
             self.log("page", f"page: not served, the house runs on without it: {exc}")
-        except Exception as exc:  # noqa: BLE001 - the page must never end the hold; named in the line
+        except Exception as exc:  # the page must never end the hold, only a stop may; named in the line
+            if self.ports.is_a_stop(exc):
+                raise  # the service is being stopped: _carry_a_stop_from takes it to the hold
             self.log("page", f"page: not served, the house runs on without it: {type(exc).__name__}: {exc}")
+
+    async def _carry_a_stop_from(self, page: asyncio.Task[None]) -> None:
+        """Raise, among the hold's workers, a stop that ended the page; return when the page ends any other way.
+
+        The page is not one of the workers the hold gathers, so that it cannot delay the stand-down;
+        a stop it let out would otherwise end the page's task alone, and the house would run on
+        until systemd's KILL with its zone never dissolved. Raised here, it ends the hold the way a
+        stop that lands in any worker does.
+        """
+        await asyncio.wait({page})
+        if not page.cancelled() and (stop := page.exception()) is not None:
+            raise stop
 
     async def _let_the_page_go(self, page: asyncio.Task[None] | None) -> None:
         """Wait for the page the caller already cancelled, at most ``PAGE_STOP_BOUND_S`` and a second.

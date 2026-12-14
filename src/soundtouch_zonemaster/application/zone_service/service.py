@@ -73,6 +73,7 @@ class ZoneService(PageAnswers):
                 asyncio.create_task(self._reconcile_when_asked()),
                 asyncio.create_task(self._complete_dialled_numbers()),
                 asyncio.create_task(self._keep_the_library_current()),
+                asyncio.create_task(self._carry_a_stop_from(page)),
             ]
             await asyncio.gather(*workers)
         finally:

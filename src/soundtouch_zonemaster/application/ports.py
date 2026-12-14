@@ -61,6 +61,7 @@ __all__ = [
     "FetchSpeakers",
     "HouseFace",
     "HouseStore",
+    "IsAStop",
     "LibraryFetch",
     "LocationResolver",
     "MpdControlPort",
@@ -368,6 +369,14 @@ class FetchSpeakers(Protocol):
 
     def __call__(self, base_url: str = ..., *, log: LogFn | None = ...) -> Awaitable[tuple[Speaker, ...]]: ...
 
+
+IsAStop = Callable[[BaseException], bool]
+"""Whether an exception is the service being stopped, rather than something that failed.
+
+The service's signal handlers raise the stop into whatever frame runs when the signal lands, so it
+can arrive inside a block that keeps the house running through any failure (the page's task). That
+block asks this first and lets the stop go on; what a stop looks like belongs to the adapter that
+installs the handlers, which ``application`` may not name."""
 
 AddressOf = Callable[[str], "Awaitable[str | None]"]
 """Where a box is right now, or ``None`` while the registry does not list it.
@@ -754,7 +763,8 @@ class PageServer(Protocol):
     The server names its address in the log once it listens, and never before: a line written
     ahead of the bind would announce a page on a port that turns out to be taken.
 
-    A cancelled ``serve`` returns within ``PAGE_STOP_BOUND_S``.
+    A cancelled ``serve`` returns within ``PAGE_STOP_BOUND_S``. A service stop (``IsAStop``) raised
+    into one of its requests ends ``serve`` with that stop, within the same bound.
     """
 
     async def serve(self) -> None: ...
@@ -806,6 +816,7 @@ class ZoneServicePorts:
     open_library_fetch: OpenLibraryFetch
     open_probe: OpenProbe
     open_page_server: OpenPageServer
+    is_a_stop: IsAStop
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

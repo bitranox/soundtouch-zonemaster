@@ -34,7 +34,7 @@ from ..adapters.soundtouch.orion import OrionBase
 from ..adapters.soundtouch.probe import AudioProbe
 from ..adapters.soundtouch.zone_master import ZoneMaster
 from ..adapters.stations.fetch import open_library_fetch
-from ..adapters.web import open_page_server
+from ..adapters.web import is_a_stop, open_page_server
 from ..application.outcome import ExitCode
 from ..application.ports import PrototypePorts, ZoneServicePorts
 from ..application.prototype import run
@@ -113,6 +113,7 @@ def build_production() -> AppServices:
             open_library_fetch=open_library_fetch,
             open_probe=AudioProbe,
             open_page_server=open_page_server,
+            is_a_stop=is_a_stop,
         ),
         prototype_ports=PrototypePorts(
             open_master=open_prototype_master,

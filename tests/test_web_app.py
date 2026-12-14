@@ -9,12 +9,14 @@ from typing import TYPE_CHECKING
 
 import httpx
 import pytest
+from lib_cli_exit_tools import SigIntInterrupt, SigTermInterrupt
 
 from soundtouch_zonemaster.adapters.web.app import build_app
 from soundtouch_zonemaster.adapters.web.guard import MAX_BODY_BYTES
 from soundtouch_zonemaster.adapters.web.lines import MAX_REFUSED_PEERS, OncePer
 from soundtouch_zonemaster.adapters.web.models import status_json
 from soundtouch_zonemaster.adapters.web.static import STATIC_ROOT, StaticBundle
+from soundtouch_zonemaster.adapters.web.stops import is_a_stop
 from soundtouch_zonemaster.domain.browse import (
     Facet,
     NowOn,
@@ -460,3 +462,18 @@ def test_a_library_age_is_clamped_to_what_the_page_can_show(seconds: int, age: i
     )
     body = status_json(status, languages=(), now=loaded + timedelta(seconds=seconds))
     assert body["library"] == {"sha": "a" * 12, "loaded_at": loaded.isoformat(), "age_s": age, "stations": 3}
+
+
+async def test_a_service_stop_raised_into_a_request_is_let_out_not_answered() -> None:
+    """lib_cli_exit_tools raises SIGINT in whatever frame runs; in a request it must leave the app, not become a 503."""
+    async with _client(FakeHouse(fail_with=SigIntInterrupt())) as client:
+        with pytest.raises(SigIntInterrupt):
+            await client.get("/api/v1/shelves")
+
+
+@pytest.mark.parametrize(
+    ("raised", "stop"),
+    [(SigIntInterrupt(), True), (SigTermInterrupt(), True), (RuntimeError("db gone"), False), (OSError(), False)],
+)
+def test_only_the_service_s_signals_are_a_stop(raised: BaseException, stop: bool) -> None:
+    assert is_a_stop(raised) is stop

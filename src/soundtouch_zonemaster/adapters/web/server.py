@@ -16,6 +16,10 @@ Every request head has a deadline, ``HEAD_TIMEOUT_S``, which uvicorn does not gi
 connection that opens and says nothing would otherwise hold one of the page's sixteen slots for
 good, and sixteen of them, from any address on the LAN, would answer every later request 503
 until the service restarts.
+
+And a service stop that lands in a request is carried out of uvicorn to ``serve``'s caller:
+uvicorn answers whatever a request raises with a 500 and serves on, which would turn the stop
+into one failed request (``stops.py`` says why the stop arrives as an exception at all).
 """
 
 from __future__ import annotations
@@ -36,10 +40,12 @@ from ...application.ports import PAGE_STOP_BOUND_S
 from .app import FAILURE_LINE_EVERY_S, build_app
 from .lines import OncePer
 from .static import STATIC_ROOT, StaticBundle
+from .stops import is_a_stop
 
 if TYPE_CHECKING:
     from collections.abc import Generator
 
+    from starlette.types import ASGIApp, Receive, Scope, Send
     from uvicorn.protocols.http.h11_impl import RequestResponseCycle
 
     from ...application.ports import HouseFace, PageServer
@@ -102,6 +108,25 @@ class _HeadTimed(H11Protocol):
             self.transport.close()
 
 
+class _CarryStops:
+    """The page app, with a service stop raised into a request handed to ``stopped`` as well as raised.
+
+    Written against uvicorn 0.56, whose ``RequestResponseCycle.run_asgi`` catches every exception
+    an app raises, logs it and answers 500: a stop raised on into uvicorn ends there.
+    """
+
+    def __init__(self, app: ASGIApp, stopped: asyncio.Future[BaseException]) -> None:
+        self._app, self._stopped = app, stopped
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await self._app(scope, receive, send)
+        except Exception as exc:
+            if is_a_stop(exc) and not self._stopped.done():
+                self._stopped.set_result(exc)
+            raise
+
+
 class _QuietServer(uvicorn.Server):
     """uvicorn without its signal handlers: the service owns SIGINT."""
 
@@ -150,10 +175,10 @@ class UvicornPageServer:
         self._host, self._port, self._log = address.host, address.port, log
         self._address, self._access, self._house = address, access, house
 
-    def _config(self, bundle: StaticBundle) -> uvicorn.Config:
+    def _config(self, bundle: StaticBundle, stopped: asyncio.Future[BaseException]) -> uvicorn.Config:
         app = build_app(house=self._house, access=self._access, address=self._address, bundle=bundle, log=self._log)
         return uvicorn.Config(
-            app,
+            _CarryStops(app, stopped),
             host=self._host,
             port=self._port,
             log_config=None,
@@ -179,28 +204,44 @@ class UvicornPageServer:
         # Said only now: a page announced before its bind would point at a port that is not there.
         self._log("page", f"page: {self._address.url} for {', '.join(self._access.texts())}")
         try:
-            server = _QuietServer(self._config(bundle))
+            stopped: asyncio.Future[BaseException] = asyncio.get_running_loop().create_future()
+            server = _QuietServer(self._config(bundle, stopped))
             serving = asyncio.ensure_future(server.serve(sockets=[sock]))
             with _uvicorn_into(self._log):
-                await self._until_stopped(server, serving)
+                await self._until_stopped(server, serving, stopped)
         finally:
             sock.close()
 
-    @staticmethod
-    async def _until_stopped(server: uvicorn.Server, serving: asyncio.Future[None]) -> None:
-        """Serve until cancelled, then stop within ``PAGE_STOP_BOUND_S``: gracefully, then by force."""
+    @classmethod
+    async def _until_stopped(
+        cls, server: uvicorn.Server, serving: asyncio.Future[None], stopped: asyncio.Future[BaseException]
+    ) -> None:
+        """Serve until cancelled or a request carries out a stop; either way stop within ``PAGE_STOP_BOUND_S``.
+
+        A stop a request carried out is raised here once uvicorn has stopped, so it reaches the
+        service the way it would have had it landed anywhere else.
+        """
         try:
-            await asyncio.shield(serving)
+            await asyncio.wait({serving, stopped}, return_when=asyncio.FIRST_COMPLETED)
         except asyncio.CancelledError:
-            server.should_exit = True
-            with contextlib.suppress(TimeoutError, Exception):
-                async with asyncio.timeout(PAGE_STOP_BOUND_S):
-                    await asyncio.shield(serving)
-            if not serving.done():
-                server.force_exit = True
-                serving.cancel()
-                await asyncio.gather(serving, return_exceptions=True)
+            await cls._stop(server, serving)
             raise
+        if stopped.done():
+            await cls._stop(server, serving)
+            raise stopped.result()
+        serving.result()  # uvicorn ended by itself: what it raised, a stop included, goes on up
+
+    @staticmethod
+    async def _stop(server: uvicorn.Server, serving: asyncio.Future[None]) -> None:
+        """Stop uvicorn within ``PAGE_STOP_BOUND_S``: gracefully, then by force."""
+        server.should_exit = True
+        with contextlib.suppress(TimeoutError, Exception):
+            async with asyncio.timeout(PAGE_STOP_BOUND_S):
+                await asyncio.shield(serving)
+        if not serving.done():
+            server.force_exit = True
+            serving.cancel()
+            await asyncio.gather(serving, return_exceptions=True)
 
     def _bind(self) -> socket.socket:
         family = socket.AF_INET6 if ":" in self._host else socket.AF_INET

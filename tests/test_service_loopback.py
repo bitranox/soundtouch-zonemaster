@@ -39,6 +39,7 @@ from typing import TYPE_CHECKING
 import anyio
 import pytest
 from fake_stations import LOOPBACK, loopback_resolver, serve_stations
+from lib_cli_exit_tools import SigIntInterrupt
 from library_archive import UNPACKED_CAP, Archive, Line, library_of, write_archive
 from mpdfake import HOST as MPD_HOST
 from mpdfake import FakeMpd
@@ -7431,6 +7432,46 @@ class _PageSlowToStop:
         finally:
             await asyncio.sleep(self.STOP_S)
             self.stopped = True
+
+
+class _PageStoppedBySignal:
+    """A page server into which the service's SIGINT lands, raised there the way lib_cli_exit_tools raises it."""
+
+    def __init__(self) -> None:
+        self.serving = asyncio.Event()
+        self.signal = asyncio.Event()
+
+    def __call__(self, *, address: PageAddress, access: AllowedSubnets, house: HouseFace, log: LogFn) -> PageServer:
+        return self
+
+    async def serve(self) -> None:
+        self.serving.set()
+        await self.signal.wait()
+        raise SigIntInterrupt
+
+
+async def test_a_stop_that_lands_in_the_page_stops_the_service_and_stands_the_house_down(
+    world: World, tmp_path: Path
+) -> None:
+    """A stop the page lets out ends the hold like a stop anywhere else: the zone is dissolved, the stop goes on up."""
+    page = _PageStoppedBySignal()
+    options = replace(_options(world, tmp_path), web_allowed_subnets=("127.0.0.0/8",))
+    logs: list[str] = []
+    ports = replace(build_production().zone_ports, open_page_server=page)
+    service = ZoneService(options, log=recording_into(logs), ports=ports)
+    task = asyncio.create_task(service.run())
+    try:
+        await asyncio.wait_for(page.serving.wait(), timeout=10)
+        await _both_wake(world)
+        page.signal.set()
+        done, _ = await asyncio.wait({task}, timeout=10)
+        assert done, "the stop landed in the page and the house ran on"
+        assert isinstance(task.exception(), SigIntInterrupt), task.exception()
+        assert len(dissolves(world.studio)) == 1, "the house was not stood down"
+        assert not any("page: not served" in line for line in logs), "the stop was read as a page failure"
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 async def test_a_page_slow_to_stop_never_holds_up_the_stand_down(world: World, tmp_path: Path) -> None:

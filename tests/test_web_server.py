@@ -9,6 +9,7 @@ import socket
 
 import httpx
 import pytest
+from lib_cli_exit_tools import SigIntInterrupt
 from test_web_app import FakeHouse
 
 from soundtouch_zonemaster.adapters.web.server import HEAD_TIMEOUT_S, UVICORN_LOGGERS, open_page_server
@@ -346,6 +347,26 @@ async def test_a_kept_alive_connection_that_trickles_its_next_head_is_closed() -
         assert await _closed_by_the_server(reader, within=HEAD_TIMEOUT_S + 1.5)
         assert loop.time() - answered >= HEAD_TIMEOUT_S - 0.5, "closed by the timer, not at once"
         trickle.cancel()
+        writer.close()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_a_service_stop_raised_into_a_request_ends_serve_with_it() -> None:
+    """uvicorn answers whatever a request raises with a 500 and serves on; a service stop must end ``serve``."""
+    port = _free_port()
+    house = FakeHouse(fail_with=SigIntInterrupt())
+    server = open_page_server(address=_at(port), access=LOOPBACK, house=house, log=lambda _k, _t: None)
+    task = asyncio.create_task(server.serve())
+    try:
+        await _until_listening(port)
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(f"GET /api/v1/shelves HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n".encode())
+        done, _ = await asyncio.wait({task}, timeout=PAGE_STOP_BOUND_S + 1.0)
+        assert done, "the stop raised into the request was answered and the page served on"
+        assert isinstance(task.exception(), SigIntInterrupt), task.exception()
+        await asyncio.wait_for(reader.read(), 5)
         writer.close()
     finally:
         task.cancel()

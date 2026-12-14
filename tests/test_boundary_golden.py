@@ -102,6 +102,7 @@ from soundtouch_zonemaster.adapters.soundtouch.http_api import HttpApi, Request,
 from soundtouch_zonemaster.adapters.soundtouch.observer import parse_frame, parse_now_playing
 from soundtouch_zonemaster.adapters.soundtouch.orion import OrionBase
 from soundtouch_zonemaster.adapters.soundtouch.wire import encryption_type
+from soundtouch_zonemaster.adapters.web import is_a_stop
 from soundtouch_zonemaster.application.errors import PageServerError, RegistryError
 from soundtouch_zonemaster.application.options import (
     DEFAULT_BASE_URL,
@@ -1117,6 +1118,7 @@ def wired_service(
         open_library_fetch=_no_library,
         open_probe=_NoProbe,
         open_page_server=_no_page,
+        is_a_stop=is_a_stop,
     )
     return ZoneService(options, log=house.log, ports=ports), house.lines
 

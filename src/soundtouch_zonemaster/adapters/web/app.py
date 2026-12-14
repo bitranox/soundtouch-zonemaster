@@ -2,7 +2,8 @@
 
 The handlers are the methods of one ``_Routes`` per app, which holds what they share (the house,
 the bundle, the search lock); ``_answering`` turns what a handler raises into the page's error
-answers, so no handler carries its own ``try``.
+answers, so no handler carries its own ``try``. The one thing it lets out is the service's stop
+(``stops.is_a_stop``), which is no failure of the request.
 """
 
 from __future__ import annotations
@@ -16,7 +17,6 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from ...application.errors import StoreError
 from ...domain.browse import query_or_refuse
 from ...domain.favourites import FavouriteRefusal, FavouriteRefusedError
 from ...domain.library import ShelfKind
@@ -35,6 +35,7 @@ from .models import (
     status_json,
     summary_json,
 )
+from .stops import is_a_stop
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -166,7 +167,9 @@ def _answering(handler: Handler, *, failures: _Failures) -> Handler:
         except TimeoutError:
             failures.say("busy", f"{request.url.path} busy: the store did not answer in time")
             return _error(503, "busy")
-        except (StoreError, Exception) as exc:  # noqa: BLE001 - one page request, never the house
+        except Exception as exc:  # one page request, never the house: only the stop goes on
+            if is_a_stop(exc):
+                raise  # the service is being stopped: carried out of uvicorn by the server (server._CarryStops)
             failures.say("unavailable", f"{request.url.path} unavailable: {type(exc).__name__}: {exc}")
             return _error(503, "unavailable")
 
