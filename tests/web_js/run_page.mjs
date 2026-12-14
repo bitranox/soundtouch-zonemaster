@@ -17,7 +17,8 @@ const regions = installDom(async (path) => {
 });
 
 const page = (name) => import(pathToFileURL(join(staticDir, "js", name)).href);
-const { startI18n } = await page("i18n.js");
+const { startI18n, language } = await page("i18n.js");
+const { langChip } = await page("chrome.js");
 const { route, show } = await page("router.js");
 const { renderSearch } = await page("views/search.js");
 const { renderBrowse } = await page("views/browse.js");
@@ -44,9 +45,24 @@ const scenarios = {
     await open("#/browse");
     return { raised, after: regions.toast.textContent };
   },
+  // A person who chose German comes back while the house cannot say which languages it offers,
+  // then again once it can; then taps the language chip.
+  async language() {
+    localStorage.setItem("zonemaster.language", "de");
+    await startI18n(["en"]);
+    const unanswered = { shown: language(), kept: localStorage.getItem("zonemaster.language") };
+    await startI18n(["en", "de", "ru"]);
+    const recovered = { shown: language(), kept: localStorage.getItem("zonemaster.language") };
+    langChip().click();
+    for (let turn = 0; turn < 5; turn += 1) await settle();
+    return { unanswered, recovered, picked: { shown: language(), kept: localStorage.getItem("zonemaster.language") } };
+  },
 };
 
-await startI18n(["en"]);
+// Scenarios that start the language themselves.
+const ownStart = new Set(["language"]);
+
+if (!ownStart.has(scenario)) await startI18n(["en"]);
 route("search", renderSearch);
 route("browse", renderBrowse);
 const shown = await scenarios[scenario]();

@@ -24,19 +24,26 @@ export async function startI18n(offered) {
   english = await load("en");
   const saved = stored();
   const wanted = saved ? [saved] : navigator.languages || [navigator.language || "en"];
-  await use(pickLanguage(languages, wanted));
+  await show(pickLanguage(languages, wanted));
 }
 
+// The person's own choice (the language chip): shown, and kept for the next visit.
 export async function use(code) {
-  current = languages.includes(code) ? code : "en";
-  chosen = current === "en" ? english : await load(current).catch(() => english);
-  document.documentElement.lang = current;
-  document.documentElement.dir = t("meta.dir") === "rtl" ? "rtl" : "ltr";
+  await show(code);
   try {
     localStorage.setItem(STORE_KEY, current);
   } catch {
     // a browser that keeps no storage (private mode, storage off) starts in its own language next time
   }
+}
+
+// Shown only. A language the page picked by itself is never kept: English shown while the house
+// could not say which languages it offers would otherwise replace the person's choice for good.
+async function show(code) {
+  current = languages.includes(code) ? code : "en";
+  chosen = current === "en" ? english : await load(current).catch(() => english);
+  document.documentElement.lang = current;
+  document.documentElement.dir = t("meta.dir") === "rtl" ? "rtl" : "ltr";
 }
 
 function stored() {

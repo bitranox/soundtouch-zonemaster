@@ -84,3 +84,11 @@ def test_the_not_integrated_notice_goes_when_the_screen_changes(tmp_path: Path) 
     shown = _run(tmp_path, "toast")
     assert "Not integrated yet" in str(shown["raised"])
     assert shown["after"] == ""
+
+
+def test_only_a_language_the_person_picked_is_kept_for_the_next_visit(tmp_path: Path) -> None:
+    """English shown while the house cannot say what it offers is not stored over the person's own choice."""
+    shown = _run(tmp_path, "language")
+    assert shown["unanswered"] == {"shown": "en", "kept": "de"}, "the fallback overwrote the choice"
+    assert shown["recovered"] == {"shown": "de", "kept": "de"}
+    assert shown["picked"] == {"shown": "ru", "kept": "ru"}, "the chip's choice is kept"
