@@ -11,6 +11,11 @@ this service configures, so its lines would reach Python's last-resort handler o
 a stamp. While the page serves, the access logger is silent and ``uvicorn.error`` speaks only from
 WARNING up, into the service's narration, once a minute at most: a host that sends junk decides
 how often uvicorn warns.
+
+Every request head has a deadline, ``HEAD_TIMEOUT_S``, which uvicorn does not give it: a
+connection that opens and says nothing would otherwise hold one of the page's sixteen slots for
+good, and sixteen of them, from any address on the LAN, would answer every later request 503
+until the service restarts.
 """
 
 from __future__ import annotations
@@ -24,6 +29,7 @@ import time
 from typing import TYPE_CHECKING, Final
 
 import uvicorn
+from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from ...application.errors import PageServerError
 from ...application.ports import PAGE_STOP_BOUND_S
@@ -34,18 +40,66 @@ from .static import STATIC_ROOT, StaticBundle
 if TYPE_CHECKING:
     from collections.abc import Generator
 
+    from uvicorn.protocols.http.h11_impl import RequestResponseCycle
+
     from ...application.ports import HouseFace, PageServer
     from ...domain.logfn import LogFn
     from ...domain.webaccess import AllowedSubnets, PageAddress
 
-__all__ = ["UVICORN_LOGGERS", "open_page_server"]
+__all__ = ["HEAD_TIMEOUT_S", "UVICORN_LOGGERS", "open_page_server"]
+
+_KEEP_ALIVE_S: Final = 5
+HEAD_TIMEOUT_S: Final = float(_KEEP_ALIVE_S)
+"""How long a connection may take to send a complete request head: after it opens, and after each answer.
+
+The same five seconds a kept-alive connection gets to start its next request, so an open
+connection is never held longer for saying nothing before its first request than after it."""
 
 UVICORN_LOGGERS: Final = ("uvicorn.error", "uvicorn.access")
 _GRACEFUL_S: Final = 2.0
 _MAX_CONNECTIONS: Final = 16
-_KEEP_ALIVE_S: Final = 5
 _BACKLOG: Final = 32
 _MAX_HEAD_BYTES: Final = 16 * 1024
+
+
+class _HeadTimed(H11Protocol):
+    """uvicorn's h11 protocol, with a deadline on every request head.
+
+    Written against uvicorn 0.56 (``h11_impl``), which arms its keep-alive timer only once a
+    response is complete and cancels it at every byte that arrives: a connection that opens and
+    sends nothing, or sends its head a byte at a time, is never closed. The guard cannot see such a
+    connection, because it is handed a request only once its head is complete, so the deadline has
+    to live here. It runs from the moment the connection opens, and again from each answer when no
+    further request has begun; data arriving does not reset it, only a complete head ends it.
+    """
+
+    _head_deadline: asyncio.TimerHandle | None = None
+
+    def connection_made(self, transport: asyncio.Transport) -> None:  # the type H11Protocol takes
+        super().connection_made(transport)
+        self._head_due()
+
+    def on_response_complete(self) -> None:
+        answered = self.cycle
+        super().on_response_complete()
+        if self.cycle is answered:  # no pipelined request began inside the call above
+            self._head_due()
+
+    def connection_lost(self, exc: Exception | None) -> None:
+        if self._head_deadline is not None:
+            self._head_deadline.cancel()
+        super().connection_lost(exc)
+
+    def _head_due(self) -> None:
+        """Close the connection ``HEAD_TIMEOUT_S`` from now unless a new request head arrives first."""
+        if self._head_deadline is not None:
+            self._head_deadline.cancel()
+        waiting_after = self.cycle
+        self._head_deadline = self.loop.call_later(HEAD_TIMEOUT_S, self._no_head, waiting_after)
+
+    def _no_head(self, waiting_after: RequestResponseCycle | None) -> None:
+        if self.cycle is waiting_after and not self.transport.is_closing():
+            self.transport.close()
 
 
 class _QuietServer(uvicorn.Server):
@@ -107,7 +161,7 @@ class UvicornPageServer:
             proxy_headers=False,
             server_header=False,
             date_header=False,
-            http="h11",
+            http=_HeadTimed,
             ws="none",
             lifespan="off",
             limit_concurrency=_MAX_CONNECTIONS,

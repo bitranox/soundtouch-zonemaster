@@ -11,12 +11,14 @@ import httpx
 import pytest
 from test_web_app import FakeHouse
 
-from soundtouch_zonemaster.adapters.web.server import UVICORN_LOGGERS, open_page_server
+from soundtouch_zonemaster.adapters.web.server import HEAD_TIMEOUT_S, UVICORN_LOGGERS, open_page_server
 from soundtouch_zonemaster.application.errors import PageServerError
 from soundtouch_zonemaster.application.ports import PAGE_STOP_BOUND_S
 from soundtouch_zonemaster.domain.webaccess import AllowedSubnets, PageAddress
 
 LOOPBACK = AllowedSubnets.parse(["127.0.0.0/8"])
+FULL = 16
+"""The page server's connection limit: with this many connections open, uvicorn answers 503."""
 ELSEWHERE = AllowedSubnets.parse(["192.0.2.0/24"])
 
 
@@ -253,3 +255,98 @@ async def test_uvicorn_speaks_into_the_narration_once_a_minute_and_is_put_back_a
     ]
     after = [(logging.getLogger(name).level, logging.getLogger(name).propagate) for name in UVICORN_LOGGERS]
     assert after == before
+
+
+async def _status_of_one_request(port: int) -> int:
+    """The status line's code for one complete request on a connection of its own."""
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(f"GET /api/v1/channels HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n".encode())
+    answer = await asyncio.wait_for(reader.read(), 5)
+    writer.close()
+    return int(answer.split(b" ", 2)[1])
+
+
+async def _closed_by_the_server(reader: asyncio.StreamReader, *, within: float) -> bool:
+    """Whether the server closed this connection within ``within`` seconds (EOF, or a reset)."""
+    try:
+        return await asyncio.wait_for(reader.read(), within) == b""
+    except TimeoutError:
+        return False
+    except ConnectionError:
+        return True
+
+
+async def _trickle(writer: asyncio.StreamWriter, head: bytes) -> None:
+    """A request head sent one byte every 0.3 s, never finished: every byte is a sign of life."""
+    for byte in head:
+        try:
+            writer.write(bytes([byte]))
+            await writer.drain()
+        except ConnectionError:
+            return
+        await asyncio.sleep(0.3)
+
+
+async def test_connections_that_never_send_a_request_head_are_closed_and_the_page_recovers() -> None:
+    """Silent connections fill every slot, and are closed within ``HEAD_TIMEOUT_S``: the page answers again.
+
+    One of them sends its head a byte at a time and never finishes it, which keeps any timer that
+    is reset by arriving data from ever firing.
+    """
+    port = _free_port()
+    server = open_page_server(address=_at(port), access=LOOPBACK, house=FakeHouse(), log=lambda _k, _t: None)
+    task = asyncio.create_task(server.serve())
+    loop = asyncio.get_running_loop()
+    try:
+        await _until_listening(port)
+        silent = [await asyncio.open_connection("127.0.0.1", port) for _ in range(FULL - 1)]
+        trickling = await asyncio.open_connection("127.0.0.1", port)
+        trickle = asyncio.create_task(
+            _trickle(trickling[1], b"GET /api/v1/channels HTTP/1.1\r\nHost: 127.0.0.1\r\n" * 4)
+        )
+        opened = loop.time()
+        assert await _status_of_one_request(port) == 503, "the slots are full: the control"
+
+        deadline = opened + HEAD_TIMEOUT_S + 2.0
+        status = 503
+        while status != 200 and loop.time() < deadline:
+            await asyncio.sleep(0.1)
+            status = await _status_of_one_request(port)
+        recovered = loop.time() - opened
+        assert status == 200, f"still {status} {recovered:.1f} s after the silent connections opened"
+        assert HEAD_TIMEOUT_S - 0.5 <= recovered <= HEAD_TIMEOUT_S + 1.5, recovered
+        closed = [await _closed_by_the_server(reader, within=1.0) for reader, _ in (*silent, trickling)]
+        assert all(closed), closed
+        trickle.cancel()
+        for _, writer in (*silent, trickling):
+            writer.close()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_a_kept_alive_connection_that_trickles_its_next_head_is_closed() -> None:
+    """After an answer the connection is kept for the next request, whose head must come in time too."""
+    port = _free_port()
+    server = open_page_server(address=_at(port), access=LOOPBACK, house=FakeHouse(), log=lambda _k, _t: None)
+    task = asyncio.create_task(server.serve())
+    loop = asyncio.get_running_loop()
+    try:
+        await _until_listening(port)
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        writer.write(f"GET /api/v1/channels HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
+        head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 5)
+        assert head.startswith(b"HTTP/1.1 200"), head
+        length = int(
+            next(line for line in head.split(b"\r\n") if line.lower().startswith(b"content-length:")).split(b":")[1]
+        )
+        await asyncio.wait_for(reader.readexactly(length), 5)
+        answered = loop.time()
+        trickle = asyncio.create_task(_trickle(writer, b"GET /api/v1/channels HTTP/1.1\r\nHost: 127.0.0.1\r\n" * 4))
+        assert await _closed_by_the_server(reader, within=HEAD_TIMEOUT_S + 1.5)
+        assert loop.time() - answered >= HEAD_TIMEOUT_S - 0.5, "closed by the timer, not at once"
+        trickle.cancel()
+        writer.close()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
