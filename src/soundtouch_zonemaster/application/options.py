@@ -25,6 +25,7 @@ from ..domain.longpress import HOLD_THRESHOLD_DEFAULT_S
 from ..domain.membership import UNREACHABLE_TIMEOUT_S
 from ..domain.preferences import FADE_DEFAULT_S, HousePreferences, PreferenceName
 from ..domain.switch import POLL_S
+from ..domain.webaccess import AllowedSubnets, HostNameError, PageAddress, SubnetError, parse_host_names
 from .outcome import ExitCode, OptionsError, device_id_or_refuse, preference_or_refuse, tcp_port_or_refuse
 
 if TYPE_CHECKING:
@@ -50,11 +51,15 @@ __all__ = [
     "MPD_REWIND_S",
     "RECONNECT_BACKOFF_S",
     "REGISTRY_POLL_S",
+    "WEB_PORT",
     "WS_PORT",
+    "ZONE_PORTS",
     "ChannelPolicy",
     "Options",
     "ServiceOptions",
+    "allowed_subnets_or_refuse",
     "default_device_id",
+    "host_names_or_refuse",
     "house_countries_or_refuse",
     "shelf_order_or_refuse",
 ]
@@ -90,6 +95,15 @@ decision of 2026-09-20.
 
 MPD_PORT = 6600
 """MPD's own default control port, and what a house that has not changed it answers on."""
+
+WEB_PORT = 8400
+"""Where the house's web page answers, on ``bind_ip``, once ``web.allowed_subnets`` names a subnet.
+
+Clear of every port the house's machine was seen to use: the zone's five, MPD's control and httpd
+ports, the registry's. A deployment checks it is free before turning the page on."""
+
+ZONE_PORTS: Final = frozenset({8090, 40002, 40003, 40005, 40030})
+"""The ports the zone master binds on ``bind_ip``; the page may not take one of them."""
 
 MPD_REWIND_S = 20.0
 """How far back a channel starts when the house comes back to it, in seconds.
@@ -234,6 +248,39 @@ def _library_timings_or_refuse(options: ServiceOptions) -> None:
     if not _SHORTEST_ASK_AGAIN_S <= options.library_ask_again_s <= _LONGEST_ASK_AGAIN_S:
         rule = f"{_SHORTEST_ASK_AGAIN_S:g} to {_LONGEST_ASK_AGAIN_S:g} seconds"
         raise _library_refusal("ask_again_s", rule, options.library_ask_again_s)
+
+
+def allowed_subnets_or_refuse(given: Iterable[str]) -> tuple[str, ...]:
+    """The page's subnets written canonically, or refused naming ``web.allowed_subnets``.
+
+    The boundary calls this for a bare string before pydantic would call it "a valid tuple", so the
+    service refuses one configuration in one set of words wherever the value came from.
+    """
+    try:
+        return AllowedSubnets.parse(given).texts()
+    except SubnetError as exc:
+        message = f"refused: web.allowed_subnets {exc}"
+        raise OptionsError(message, exit_code=ExitCode.REFUSED) from None
+
+
+def host_names_or_refuse(given: Iterable[str]) -> tuple[str, ...]:
+    """The names the page answers to besides its address, or refused naming ``web.host_names``."""
+    try:
+        return parse_host_names(given)
+    except HostNameError as exc:
+        message = f"refused: web.host_names {exc}"
+        raise OptionsError(message, exit_code=ExitCode.REFUSED) from None
+
+
+def _web_or_refuse(options: ServiceOptions) -> tuple[str, ...]:
+    """Refuse a web port the zone or MPD uses, then hand back the subnets written canonically."""
+    tcp_port_or_refuse(options.web_port, what="the web port")
+    taken = ZONE_PORTS | {options.mpd_port}
+    if options.web_port in taken:
+        ports = ", ".join(str(port) for port in sorted(taken))
+        message = f"refused: web.port must be a port the zone and MPD do not use ({ports}), not {options.web_port}"
+        raise OptionsError(message, exit_code=ExitCode.REFUSED)
+    return allowed_subnets_or_refuse(options.web_allowed_subnets)
 
 
 def _hold(record: object, name: str, value: object) -> None:
@@ -395,6 +442,12 @@ class ServiceOptions:
     """How many further stations of the same shelf the house asks when the dialled one gives no audio."""
     library_ask_again_s: float = LIBRARY_ASK_AGAIN_S
     """How long after a remembered library number found no audio its shelf is asked again, in seconds."""
+    web_port: int = WEB_PORT
+    """The port the house's web page answers on, on ``bind_ip``."""
+    web_allowed_subnets: tuple[str, ...] = ()
+    """The subnets whose hosts may open the page (``domain/webaccess.py``); empty means no page."""
+    web_host_names: tuple[str, ...] = ()
+    """Names a browser may call the page by besides its address (the ``Host`` header); none by default."""
 
     def __post_init__(self) -> None:
         """Refuse a device id that is not one, then every preference outside its bounds.
@@ -412,6 +465,10 @@ class ServiceOptions:
         reason :class:`Options` gives: a record built outside the CLI must compare equal to what
         the registry and the speakers report.
 
+        The web page's port, subnets and host names arrived after the library's settings, so they
+        are checked last; the subnets and names are HELD as their checks write them, the subnets
+        in canonical form, so the record compares equal however the configuration spelled them.
+
         Whether the state file's directory exists is NOT checked here: it is a question
         about the machine rather than about the option set, and it is refused at the CLI
         boundary with the same message and the same exit code.
@@ -425,6 +482,8 @@ class ServiceOptions:
         _hold(self, "consoles_allowed", preference_or_refuse(PreferenceName.CONSOLES, self.consoles_allowed))
         _hold(self, "library_house_countries", _library_or_refuse(self))
         _library_timings_or_refuse(self)
+        _hold(self, "web_allowed_subnets", _web_or_refuse(self))
+        _hold(self, "web_host_names", host_names_or_refuse(self.web_host_names))
 
     @property
     def shelf_order(self) -> ShelfOrder:
@@ -449,6 +508,16 @@ class ServiceOptions:
     def library_unpacked_cap_bytes(self) -> int:
         """What an archive under :attr:`library_cap_bytes` may unpack to: that cap times ``UNPACK_RATIO``."""
         return self.library_cap_bytes * UNPACK_RATIO
+
+    @property
+    def page_access(self) -> AllowedSubnets:
+        """Who may open the house's web page; empty means the page is off."""
+        return AllowedSubnets.parse(self.web_allowed_subnets)
+
+    @property
+    def page_address(self) -> PageAddress:
+        """Where the page listens (``bind_ip``, ``web_port``) and the names it answers to."""
+        return PageAddress(host=self.bind_ip, port=self.web_port, names=self.web_host_names)
 
     @property
     def preferences(self) -> HousePreferences:

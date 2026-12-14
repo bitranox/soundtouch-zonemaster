@@ -1,0 +1,43 @@
+# The house's web page: browse the station library, find a station, see what the house plays.
+#
+# The zone service serves it itself, on the address it binds for the zone (zone.bind_ip) and the
+# port below. It has no login: who may open it is decided by the address a connection comes from,
+# and nothing else. A header such as X-Forwarded-For is never believed.
+#
+# Nothing here is on until allowed_subnets names a subnet: the shipped default opens no port.
+
+[web]
+
+# The port the page answers on (1 to 65535).
+#
+# Default: 8400, clear of every port the zone and MPD use on the house's machine.
+# When to change it: the port is taken by something else on that machine.
+# Consequence of getting it wrong: the house keeps running without the page and says once that
+# the port was taken. One of the zone's ports (8090, 40002, 40003, 40005, 40030) or MPD's control
+# port is refused at startup by name.
+#   env: SOUNDTOUCH_ZONEMASTER___WEB__PORT
+port = 8400
+
+# The subnets whose hosts may open the page, each written address/prefix with no host bits.
+#
+# Default: none, so there is no page at all and no port is opened.
+# When to change it: to turn the page on, naming the house's own network, for example
+#   allowed_subnets = ["192.0.2.0/24"]
+# Consequence of getting it wrong: too narrow, and a phone in the house gets 403; too wide, and a
+# host that should not choose the house's radio can. At most 32 subnets.
+#   env: SOUNDTOUCH_ZONEMASTER___WEB__ALLOWED_SUBNETS
+#   The value is a list there too: ["192.0.2.0/24"]. A bare subnet is refused by name rather
+#   than read character by character.
+allowed_subnets = []
+
+# Names a browser may call the page by, besides the address it listens on (lower case, at most 16).
+#
+# Default: none, so the page answers only to its own address, with or without the port.
+# When to change it: the house opens the page by a name, for example
+#   host_names = ["radio.example.org"]
+# Consequence of getting it wrong: a name left out gets 421 (misdirected) when somebody opens the
+# page by it. The page refuses every other name even from an allowed host, which is what keeps a
+# web page on another site from reaching it through a name it pointed here (DNS rebinding).
+#   env: SOUNDTOUCH_ZONEMASTER___WEB__HOST_NAMES
+#   The value is a list there too: ["radio.example.org"].
+host_names = []

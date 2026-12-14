@@ -51,9 +51,12 @@ from ...application.options import (
     MPD_PORT,
     MPD_REWIND_S,
     REGISTRY_POLL_S,
+    WEB_PORT,
     ChannelPolicy,
     ServiceOptions,
+    allowed_subnets_or_refuse,
     default_device_id,
+    host_names_or_refuse,
     house_countries_or_refuse,
     shelf_order_or_refuse,
 )
@@ -198,6 +201,26 @@ class ServiceOptionsInput(BaseModel):
     library_no_audio_s: float = LIBRARY_NO_AUDIO_S
     library_fallback_tries: int = LIBRARY_FALLBACK_TRIES
     library_ask_again_s: float = LIBRARY_ASK_AGAIN_S
+    # The web settings carry no bound here either: ServiceOptions.__post_init__ decides them.
+    web_port: int = WEB_PORT
+    web_allowed_subnets: tuple[str, ...] = ()
+    web_host_names: tuple[str, ...] = ()
+
+    @field_validator("web_allowed_subnets", mode="before")
+    @classmethod
+    def _subnets_never_bare_text(cls, value: object) -> object:
+        """A bare string is the record's refusal by name, not pydantic's "a valid tuple"."""
+        if isinstance(value, str):
+            allowed_subnets_or_refuse(value)
+        return value
+
+    @field_validator("web_host_names", mode="before")
+    @classmethod
+    def _host_names_never_bare_text(cls, value: object) -> object:
+        """A bare string is the record's refusal by name, as for the subnets."""
+        if isinstance(value, str):
+            host_names_or_refuse(value)
+        return value
 
     @field_validator("device_id")
     @classmethod
@@ -336,6 +359,9 @@ class ServiceOptionsInput(BaseModel):
             library_no_audio_s=self.library_no_audio_s,
             library_fallback_tries=self.library_fallback_tries,
             library_ask_again_s=self.library_ask_again_s,
+            web_port=self.web_port,
+            web_allowed_subnets=self.web_allowed_subnets,
+            web_host_names=self.web_host_names,
         )
 
 
