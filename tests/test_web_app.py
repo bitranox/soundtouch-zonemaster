@@ -1,0 +1,462 @@
+"""The page's HTTP face: who may ask, what each route answers, and what it refuses."""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
+
+import httpx
+import pytest
+
+from soundtouch_zonemaster.adapters.web.app import build_app
+from soundtouch_zonemaster.adapters.web.guard import MAX_BODY_BYTES
+from soundtouch_zonemaster.adapters.web.lines import MAX_REFUSED_PEERS, OncePer
+from soundtouch_zonemaster.adapters.web.models import status_json
+from soundtouch_zonemaster.adapters.web.static import STATIC_ROOT, StaticBundle
+from soundtouch_zonemaster.domain.browse import (
+    Facet,
+    NowOn,
+    PageStatus,
+    SearchHit,
+    ShelfFilter,
+    ShelfPage,
+    ShelfRow,
+    ShelfSummary,
+    SpeakerLine,
+    SpeakerState,
+)
+from soundtouch_zonemaster.domain.channellist import Channel
+from soundtouch_zonemaster.domain.enums import ChannelKind
+from soundtouch_zonemaster.domain.favourites import Favourite, FavouriteRefusal, FavouriteRefusedError, FavouriteRow
+from soundtouch_zonemaster.domain.library import LibraryStation, LibraryStatus, Shelf, ShelfKind, StationStatus
+from soundtouch_zonemaster.domain.webaccess import AllowedSubnets, PageAddress
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+    from pathlib import Path
+
+    from starlette.types import Message, Scope
+
+    from soundtouch_zonemaster.adapters.web.guard import PageGuard
+
+ROCK = Shelf(kind=ShelfKind.STYLE, key="11")
+AUSTRIA = Shelf(kind=ShelfKind.COUNTRY, key="11")
+STATION_ID = "00000000-0000-0000-0000-000000000001"
+STATION = LibraryStation(
+    id=STATION_ID, name="First <b>FM</b>", url="http://stream1.example.org/", country="AT", status=StationStatus.ACTIVE
+)
+INSIDE = ("192.0.2.5", 50000)
+SITE = PageAddress(host="192.0.2.1", port=8400, names=("radio.example.org",))
+
+
+@dataclass
+class FakeHouse:
+    """A HouseFace with fixed answers, recording what the page asked."""
+
+    asked: list[str] = field(default_factory=list[str])
+    favourites_kept: list[Favourite] = field(default_factory=list[Favourite])
+    search_gate: asyncio.Event | None = None
+    fail_with: BaseException | None = None
+    channels: tuple[Channel, ...] = ()
+
+    async def page_status(self) -> PageStatus:
+        self._ask("status")
+        return PageStatus(library=None, house_on=True, now=NowOn(None, None, None, None), speakers=())
+
+    async def shelves(self) -> tuple[ShelfSummary, ...]:
+        self._ask("shelves")
+        return (
+            ShelfSummary(shelf=ROCK, number="211", name="Rock", stations=1),
+            ShelfSummary(shelf=AUSTRIA, number="311", name="AT", stations=2),
+        )
+
+    async def shelf_page(self, shelf: Shelf, *, only: ShelfFilter, after: int) -> ShelfPage | None:
+        self._ask(f"shelf {shelf.kind.value}{shelf.key} {only.country} {only.style} {after}")
+        if shelf != ROCK:
+            return None
+        summary = ShelfSummary(shelf=ROCK, number="211", name="Rock", stations=1)
+        row = ShelfRow(number="21111", short="2111", station=STATION)
+        return ShelfPage(summary=summary, only=only, total=1, facets=(Facet("AT", 1),), rows=(row,), next_after=None)
+
+    async def search(self, folded: str) -> tuple[SearchHit, ...]:
+        self._ask(f"search {folded}")
+        if self.search_gate is not None:
+            await self.search_gate.wait()
+        return (SearchHit(number="21111", station=STATION, shelf=ROCK),)
+
+    def house_channels(self) -> tuple[Channel, ...]:
+        return self.channels
+
+    async def favourites(self) -> tuple[FavouriteRow, ...]:
+        return tuple(
+            FavouriteRow(favourite=f, number="21111", name=STATION.name, active=True) for f in self.favourites_kept
+        )
+
+    async def add_favourite(self, favourite: Favourite) -> None:
+        self._ask("add")
+        if favourite.shelf != ROCK:
+            raise FavouriteRefusedError(FavouriteRefusal.NOT_ON_THE_SHELF, favourite)
+        if favourite not in self.favourites_kept:
+            self.favourites_kept.append(favourite)
+
+    async def remove_favourite(self, favourite: Favourite) -> None:
+        if favourite in self.favourites_kept:
+            self.favourites_kept.remove(favourite)
+
+    def _ask(self, what: str) -> None:
+        self.asked.append(what)
+        if self.fail_with is not None:
+            raise self.fail_with
+
+
+def _app(house: FakeHouse, logs: list[str]) -> PageGuard:
+    access = AllowedSubnets.parse(["192.0.2.0/24"])
+    bundle = StaticBundle.load(STATIC_ROOT)
+    return build_app(house=house, access=access, address=SITE, bundle=bundle, log=lambda _kind, text: logs.append(text))
+
+
+def _client(house: FakeHouse, *, peer: tuple[str, int] = INSIDE, logs: list[str] | None = None) -> httpx.AsyncClient:
+    app = _app(house, [] if logs is None else logs)
+    # The base URL is the page's own address: httpx sends it as the Host header the guard checks.
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app, client=peer), base_url="http://192.0.2.1:8400")
+
+
+async def test_an_allowed_peer_gets_the_page_with_its_security_headers() -> None:
+    async with _client(FakeHouse()) as client:
+        answer = await client.get("/")
+    assert answer.status_code == 200
+    assert answer.headers["content-type"].startswith("text/html")
+    assert "default-src 'self'" in answer.headers["content-security-policy"]
+    assert answer.headers["x-content-type-options"] == "nosniff"
+    assert answer.headers["referrer-policy"] == "no-referrer"
+
+
+@pytest.mark.parametrize("peer", [("198.51.100.7", 1), ("127.0.0.1", 1), ("testclient", 1)])
+async def test_a_peer_outside_the_subnets_is_refused_before_any_route(peer: tuple[str, int]) -> None:
+    house = FakeHouse()
+    async with _client(house, peer=peer) as client:
+        answers = [await client.get(path) for path in ("/", "/api/v1/status", "/static/app.css", "/nope")]
+    assert {answer.status_code for answer in answers} == {403}
+    assert answers[1].json() == {"ok": False, "error": "forbidden"}
+    assert house.asked == []
+
+
+async def test_a_refused_peer_is_told_to_close_and_named_in_the_log_once() -> None:
+    logs: list[str] = []
+    async with _client(FakeHouse(), peer=("198.51.100.7", 1), logs=logs) as client:
+        answers = [await client.get("/api/v1/status") for _ in range(3)]
+    assert {answer.headers["connection"] for answer in answers} == {"close"}
+    assert logs == ["page: refused 198.51.100.7, outside web.allowed_subnets"]
+
+
+async def test_refused_peers_past_the_cap_are_not_named() -> None:
+    logs: list[str] = []
+    app = _app(FakeHouse(), logs)
+    for n in range(MAX_REFUSED_PEERS + 5):
+        transport = httpx.ASGITransport(app=app, client=(f"198.51.100.{n}", 1))
+        async with httpx.AsyncClient(transport=transport, base_url="http://192.0.2.1:8400") as client:
+            await client.get("/")
+    assert len(logs) == MAX_REFUSED_PEERS + 1
+    assert logs[-1] == "page: further refused peers not logged"
+    assert logs[0] == "page: refused 198.51.100.0, outside web.allowed_subnets"
+
+
+@pytest.mark.parametrize("host", ["evil.example", "evil.example:8400", "192.0.2.1:8401", "radio.example.org.evil"])
+async def test_an_allowed_peer_naming_another_host_is_misdirected(host: str) -> None:
+    house = FakeHouse()
+    async with _client(house) as client:
+        answer = await client.get("/api/v1/status", headers={"Host": host})
+    assert (answer.status_code, answer.json()) == (421, {"ok": False, "error": "misdirected"})
+    assert answer.headers["connection"] == "close"
+    assert house.asked == []
+
+
+@pytest.mark.parametrize("host", ["192.0.2.1", "192.0.2.1:8400", "radio.example.org", "RADIO.example.org:8400"])
+async def test_the_page_answers_to_its_address_and_its_configured_names(host: str) -> None:
+    async with _client(FakeHouse()) as client:
+        answer = await client.get("/api/v1/status", headers={"Host": host})
+    assert answer.status_code == 200
+
+
+@pytest.mark.parametrize("hosts", [[], [b"192.0.2.1", b"192.0.2.1"]])
+async def test_a_request_without_exactly_one_host_is_misdirected(hosts: list[bytes]) -> None:
+    # httpx always sends one Host header, so this request is built as the ASGI scope uvicorn would hand over.
+    sent: list[Message] = []
+    headers = [(b"host", host) for host in hosts]
+    scope: Scope = {"type": "http", "method": "GET", "path": "/", "headers": headers, "client": INSIDE}
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    await _app(FakeHouse(), [])(scope, receive, send)
+    assert sent[0]["status"] == 421
+
+
+async def test_a_forwarded_header_never_lets_a_refused_peer_in() -> None:
+    async with _client(FakeHouse(), peer=("198.51.100.7", 1)) as client:
+        answer = await client.get("/api/v1/status", headers={"X-Forwarded-For": "192.0.2.5", "X-Real-IP": "192.0.2.5"})
+    assert answer.status_code == 403
+
+
+async def test_a_shelf_page_reaches_the_house_with_its_filter_and_answers_json() -> None:
+    house = FakeHouse()
+    async with _client(house) as client:
+        answer = await client.get("/api/v1/shelves/style/11", params={"only": "AT", "after": "0"})
+    assert answer.status_code == 200
+    assert answer.headers["cache-control"] == "no-store"
+    body = answer.json()
+    assert body["rows"][0] == {
+        "number": "21111",
+        "short": "2111",
+        "station": STATION_ID,
+        "name": "First <b>FM</b>",
+        "country": "AT",
+    }
+    assert body["facets"] == [{"value": "AT", "stations": 1}]
+    # The shelf object carries kind and key like every other shelf on the wire, so a row's heart
+    # names the shelf being shown without the page keeping the URL it asked by.
+    assert body["shelf"] == {"kind": "style", "key": "11", "number": "211", "name": "Rock", "stations": 1}
+    assert house.asked == ["shelf 211 AT None 0"]
+
+
+async def test_a_country_shelf_is_narrowed_by_a_style() -> None:
+    house = FakeHouse()
+    async with _client(house) as client:
+        answer = await client.get("/api/v1/shelves/country/11", params={"only": "12"})
+    assert (answer.status_code, house.asked) == (404, ["shelf 311 None 12 0"])
+
+
+async def test_the_shelf_tiles_are_grouped_into_styles_and_countries() -> None:
+    async with _client(FakeHouse()) as client:
+        answer = await client.get("/api/v1/shelves")
+    assert answer.json() == {
+        "styles": [{"kind": "style", "key": "11", "number": "211", "name": "Rock", "stations": 1}],
+        "countries": [{"kind": "country", "key": "11", "number": "311", "name": "AT", "stations": 2, "code": "AT"}],
+    }
+
+
+async def test_the_house_channels_are_listed_by_number_name_and_kind() -> None:
+    channel = Channel(number="12", name="Room1 radio", kind=ChannelKind.RADIO, url="http://radio.example.org/")
+    async with _client(FakeHouse(channels=(channel,))) as client:
+        answer = await client.get("/api/v1/channels")
+    assert answer.json() == {"channels": [{"number": "12", "name": "Room1 radio", "kind": "radio"}]}
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/shelves/genre/11",
+        "/api/v1/shelves/style/17",
+        "/api/v1/shelves/style/11?only=at",
+        "/api/v1/shelves/style/11?only=12",
+        "/api/v1/shelves/country/11?only=AT",
+        "/api/v1/shelves/style/11?after=-1",
+        "/api/v1/shelves/style/11?after=100001",
+        "/api/v1/shelves/style/11?after=1e3",
+    ],
+)
+async def test_a_shelf_request_the_page_never_sends_is_refused(path: str) -> None:
+    house = FakeHouse()
+    async with _client(house) as client:
+        answer = await client.get(path)
+    assert (answer.status_code, answer.json()) == (400, {"ok": False, "error": "refused"})
+    assert house.asked == []
+
+
+async def test_an_unknown_api_path_is_not_found() -> None:
+    async with _client(FakeHouse()) as client:
+        answer = await client.get("/api/v1/nope")
+    assert answer.status_code == 404
+
+
+async def test_a_shelf_nobody_numbered_is_not_found() -> None:
+    async with _client(FakeHouse()) as client:
+        answer = await client.get("/api/v1/shelves/country/66")
+    assert (answer.status_code, answer.json()["error"]) == (404, "not_found")
+
+
+async def test_a_search_is_folded_before_it_reaches_the_house() -> None:
+    house = FakeHouse()
+    async with _client(house) as client:
+        answer = await client.get("/api/v1/search", params={"q": "  JAZZ "})
+    assert answer.json()["hits"][0]["number"] == "21111"
+    assert answer.json()["hits"][0]["shelf"] == {"kind": "style", "key": "11"}
+    assert house.asked == ["search jazz"]
+
+
+@pytest.mark.parametrize("query", ["x" * 65, "a" + chr(0) + "b"])
+async def test_a_search_the_page_never_sends_is_refused(query: str) -> None:
+    async with _client(FakeHouse()) as client:
+        answer = await client.get("/api/v1/search", params={"q": query})
+    assert answer.status_code == 400
+
+
+async def test_an_empty_search_finds_nothing_without_asking_the_house() -> None:
+    house = FakeHouse()
+    async with _client(house) as client:
+        answer = await client.get("/api/v1/search", params={"q": "   "})
+    assert (answer.json(), house.asked) == ({"hits": []}, [])
+
+
+async def test_a_second_search_while_one_runs_is_told_busy() -> None:
+    gate = asyncio.Event()
+    house = FakeHouse(search_gate=gate)
+    async with _client(house) as client:
+        first = asyncio.create_task(client.get("/api/v1/search", params={"q": "a"}))
+        async with asyncio.timeout(5):
+            while house.asked != ["search a"]:
+                await asyncio.sleep(0)
+        # Bounded: without the lock check the second search waits on the gate too, and the test
+        # must FAIL on that (TimeoutError) rather than hang the run.
+        second = await asyncio.wait_for(client.get("/api/v1/search", params={"q": "b"}), 5)
+        gate.set()
+        assert (await first).status_code == 200
+    assert (second.status_code, second.json()["error"]) == (429, "busy")
+
+
+async def test_favourites_are_added_once_listed_and_removed() -> None:
+    house = FakeHouse()
+    path = f"/api/v1/favourites/{STATION_ID}/style/11"
+    async with _client(house) as client:
+        assert (await client.put(path)).status_code == 204
+        assert (await client.put(path)).status_code == 204
+        listed = (await client.get("/api/v1/favourites")).json()["favourites"]
+        assert (await client.delete(path)).status_code == 204
+        assert (await client.delete(path)).status_code == 204
+    shelf = {"kind": "style", "key": "11"}
+    assert listed == [{"station": STATION_ID, "shelf": shelf, "number": "21111", "name": STATION.name, "active": True}]
+    assert house.favourites_kept == []
+
+
+async def test_a_favourite_on_a_shelf_without_the_station_is_refused_by_code() -> None:
+    async with _client(FakeHouse()) as client:
+        answer = await client.put(f"/api/v1/favourites/{STATION_ID}/style/12")
+    assert (answer.status_code, answer.json()) == (404, {"ok": False, "error": "not_on_the_shelf"})
+
+
+@pytest.mark.parametrize(
+    "station",
+    [
+        "00000000-0000-0000-0000-00000000000G",
+        "ABCDEF00-0000-0000-0000-000000000001",
+        "x" * 40,
+        # One character past a valid id: match() accepts it, only fullmatch() refuses it.
+        STATION_ID + "0",
+    ],
+)
+async def test_a_favourite_id_that_is_no_station_id_is_refused(station: str) -> None:
+    async with _client(FakeHouse()) as client:
+        answer = await client.put(f"/api/v1/favourites/{station}/style/11")
+    assert answer.status_code == 400
+
+
+@pytest.mark.parametrize(("failure", "code"), [(TimeoutError(), 503), (RuntimeError("db at 192.0.2.9 gone"), 503)])
+async def test_a_house_that_cannot_answer_is_unavailable_and_says_no_more(failure: BaseException, code: int) -> None:
+    async with _client(FakeHouse(fail_with=failure)) as client:
+        answer = await client.get("/api/v1/shelves")
+    assert answer.status_code == code
+    assert answer.json()["error"] in {"busy", "unavailable"}
+    assert "192.0.2.9" not in answer.text
+
+
+async def test_a_body_over_the_cap_is_refused_whether_or_not_it_declares_its_length() -> None:
+    path = f"/api/v1/favourites/{STATION_ID}/style/11"
+    async with _client(FakeHouse()) as client:
+        declared = await client.put(path, content=b"x" * (MAX_BODY_BYTES + 1))
+
+        async def chunks() -> AsyncIterator[bytes]:
+            yield b"x" * MAX_BODY_BYTES
+            yield b"x"
+
+        streamed = await client.put(path, content=chunks())
+    assert (declared.status_code, streamed.status_code) == (413, 413)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/static/../app.py",
+        "/static/%2e%2e/app.py",
+        "/static/..%2fapp.py",
+        "/static/js%5c..%5capp.py",
+        "/static//etc/passwd",
+        "/static/app.css%00.js",
+        "/static/",
+    ],
+)
+async def test_no_request_path_reaches_a_file_outside_the_bundle(path: str) -> None:
+    async with _client(FakeHouse()) as client:
+        answer = await client.get(path)
+    assert answer.status_code == 404
+
+
+async def test_a_static_file_carries_an_etag_and_answers_304_when_unchanged() -> None:
+    async with _client(FakeHouse()) as client:
+        first = await client.get("/static/app.css")
+        second = await client.get("/static/app.css", headers={"If-None-Match": first.headers["etag"]})
+    assert (first.status_code, second.status_code) == (200, 304)
+    assert first.headers["cache-control"] == "no-cache"
+
+
+def test_the_bundle_refuses_a_tree_past_its_caps(tmp_path: Path) -> None:
+    for n in range(201):
+        (tmp_path / f"{n}.js").write_text("x", encoding="utf-8")
+    with pytest.raises(ValueError, match="at most 200 files"):
+        StaticBundle.load(tmp_path)
+
+
+async def test_a_failing_store_is_said_once_however_often_the_page_asks() -> None:
+    logs: list[str] = []
+    async with _client(FakeHouse(fail_with=RuntimeError("gone")), logs=logs) as client:
+        answers = [await client.get("/api/v1/shelves") for _ in range(5)]
+    assert {answer.status_code for answer in answers} == {503}
+    assert logs == ["page: /api/v1/shelves unavailable: RuntimeError: gone"]
+
+
+def test_a_line_is_said_once_per_code_per_window_and_counts_what_it_held() -> None:
+    now = [100.0]
+    limit = OncePer(window_s=60.0, clock=lambda: now[0])
+    assert limit.admit("busy") == 0
+    assert limit.admit("busy") is None
+    assert limit.admit("unavailable") == 0
+    now[0] = 159.9
+    assert limit.admit("busy") is None
+    now[0] = 160.0
+    assert limit.admit("busy") == 2
+    assert limit.admit("busy") is None
+
+
+def test_the_status_carries_the_switch_the_age_and_the_shelf_as_an_object() -> None:
+    loaded = datetime(2026, 12, 14, 3, 0, tzinfo=UTC)
+    status = PageStatus(
+        library=LibraryStatus(sha="a" * 40, loaded_at=loaded, stations=3, bad_lines=0, seconds=1.0),
+        house_on=False,
+        now=NowOn(number="21111", name="First FM", station=STATION_ID, shelf=ROCK),
+        speakers=(SpeakerLine(name="Room1", state=SpeakerState.ON_ITS_OWN),),
+    )
+    body = status_json(status, languages=("de", "en"), now=loaded + timedelta(seconds=90, microseconds=900))
+    assert body == {
+        "library": {"sha": "a" * 12, "loaded_at": loaded.isoformat(), "age_s": 90, "stations": 3},
+        "house_on": False,
+        "now": {"number": "21111", "name": "First FM", "station": STATION_ID, "shelf": {"kind": "style", "key": "11"}},
+        "speakers": [{"name": "Room1", "state": "on_its_own"}],
+        "languages": ["de", "en"],
+    }
+
+
+@pytest.mark.parametrize(("seconds", "age"), [(-30, 0), (0, 0), (3 * 10**9, 2**31 - 1)])
+def test_a_library_age_is_clamped_to_what_the_page_can_show(seconds: int, age: int) -> None:
+    loaded = datetime(2026, 12, 14, 3, 0, tzinfo=UTC)
+    status = PageStatus(
+        library=LibraryStatus(sha="a" * 40, loaded_at=loaded, stations=3, bad_lines=0, seconds=1.0),
+        house_on=True,
+        now=NowOn(None, None, None, None),
+        speakers=(),
+    )
+    body = status_json(status, languages=(), now=loaded + timedelta(seconds=seconds))
+    assert body["library"] == {"sha": "a" * 12, "loaded_at": loaded.isoformat(), "age_s": age, "stations": 3}
