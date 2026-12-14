@@ -7456,3 +7456,43 @@ async def test_a_page_slow_to_stop_never_holds_up_the_stand_down(world: World, t
         await task
     assert dissolved_after < 0.5, f"the stand-down began {dissolved_after:.2f} s after the stop"
     assert page.stopped, "the service returned before the page it was serving had stopped"
+
+
+async def test_the_page_names_the_station_on_air_or_none_never_the_one_its_number_resolves_to_now(
+    world: World, tmp_path: Path
+) -> None:
+    """A library update that retires the station on air leaves it playing; the page's heart stars that one or none.
+
+    The number of a retired station resolves to its shelf's #1, so an answer built by resolving the
+    number again would put the #1's id under the retired station's name, and its heart would star
+    a station nobody is hearing.
+    """
+    page = _RecordingPage()
+    options = replace(_options(world, tmp_path, dial_window_s=0.5), web_allowed_subnets=("127.0.0.0/8",))
+    logs: list[str] = []
+    with serve_stations() as stations:
+        rock = _rock(stations, "/mp3", "/aac")
+        _with_library(options, tmp_path, rock)
+        async with _running(options, logs, ports=replace(_library_ports(), open_page_server=page)) as service:
+            await asyncio.wait_for(page.serving.wait(), timeout=10)
+            assert page.house is not None
+            await _both_wake(world)
+            await _dial(world, "21112")
+            await eventually(lambda: _station_url(service) == stations.url("/aac"), "the shelf's #2 plays")
+            now = (await page.house.page_status()).now
+            assert (now.number, now.name, now.station) == ("21112", "Station 2", rock[1].id), "the control"
+
+            update = write_archive(
+                tmp_path / "update.tar.gz", Archive(lines=library_of([rock[0], replace(rock[1], status="retired")]))
+            )
+            await service.store.replace_library(
+                update,
+                sha="f" * 40,
+                order=options.shelf_order,
+                max_bad_fraction=MAX_BAD_FRACTION,
+                max_unpacked_bytes=UNPACKED_CAP,
+            )
+            assert _station_url(service) == stations.url("/aac"), "nothing playing is interrupted by an update"
+            now = (await page.house.page_status()).now
+            assert now.name == "Station 2"
+            assert now.station in {rock[1].id, None}, f"the page names {now.station}, not the station on air"

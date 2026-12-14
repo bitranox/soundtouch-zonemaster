@@ -84,7 +84,14 @@ class PageAnswers(KeyReading):
         await bounded(self.store.remove_favourite(favourite))
 
     async def _what_is_on(self) -> NowOn:
-        """The number the house is on, its name, and for a library station the station and its shelf."""
+        """The number the house is on, its name, and for a library station the station and its shelf.
+
+        The station on air is known by its permanent number (``heard.number``), which the library
+        is asked again for its id and shelf. An update since may have retired that station, and its
+        number then resolves to the shelf's #1 while the retired one plays on: an answer naming
+        another station than its own is no answer, and the page is told no station rather than
+        one a heart would star in its place.
+        """
         number = self._channel
         if number is None:
             return NowOn(number=None, name=None, station=None, shelf=None)
@@ -93,7 +100,7 @@ class PageAnswers(KeyReading):
             channel = self._channels.by_number(number)
             return NowOn(number=number, name=None if channel is None else channel.name, station=None, shelf=None)
         pick = await self.store.resolve_library(heard.number, order=self.options.shelf_order)
-        if pick is None:
+        if pick is None or pick.permanent != heard.number:
             return NowOn(number=heard.number, name=heard.name, station=None, shelf=None)
         return NowOn(number=heard.number, name=heard.name, station=pick.station.id, shelf=pick.shelf)
 
