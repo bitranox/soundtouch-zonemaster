@@ -183,7 +183,7 @@ All notable changes to this project are documented here. The format follows
 - A `[web]` configuration section (`65-web.toml`): `port` (8400), `allowed_subnets` (at most 32,
   each `address/prefix` with no host bits) and `host_names` (at most 16, lower case). The page is
   OFF as shipped: while `allowed_subnets` is empty no port is opened and the log says
-  `page: off - web.allowed_subnets names no subnet`; with one named it says
+  `page: off - web.allowed_subnets names no subnet`; with one named it says, once the port listens,
   `page: http://192.0.2.10:8400/ for 192.0.2.0/24`. A port the zone uses (8090, 40002, 40003, 40005,
   40030) or MPD's control port is refused at startup by name. A port something else holds does not
   stop the house: one line says `page: not served, the house runs on without it: cannot listen on

@@ -46,7 +46,7 @@ allowed_subnets = ["192.0.2.0/24"]
 | `web.port`            | `8400`  | the port the page answers on; it listens on the service's `zone.bind_ip` and nowhere else                                       |
 | `web.host_names`      | `[]`    | names a browser may open the page by, besides its address, in lower case, at most 16; for example `["radio.example.org"]`       |
 
-The page is then at `http://<zone.bind_ip>:8400/`, and the service says so once at startup:
+The page is then at `http://<zone.bind_ip>:8400/`, and the service says so once the port listens:
 
 ```
 page: http://192.0.2.10:8400/ for 192.0.2.0/24

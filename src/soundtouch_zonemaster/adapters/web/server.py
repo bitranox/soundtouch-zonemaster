@@ -90,7 +90,7 @@ def _uvicorn_into(log: LogFn) -> Generator[None]:
 
 
 class UvicornPageServer:
-    """The page at ``address``, until cancelled; a bind failure is a PageServerError."""
+    """The page at ``address`` until cancelled, said once it listens; a bind failure is a PageServerError."""
 
     def __init__(self, *, address: PageAddress, access: AllowedSubnets, house: HouseFace, log: LogFn) -> None:
         self._host, self._port, self._log = address.host, address.port, log
@@ -122,6 +122,8 @@ class UvicornPageServer:
         # the zone's clock and frames.
         bundle = await asyncio.to_thread(StaticBundle.load, STATIC_ROOT)
         sock = self._bind()
+        # Said only now: a page announced before its bind would point at a port that is not there.
+        self._log("page", f"page: {self._address.url} for {', '.join(self._access.texts())}")
         try:
             server = _QuietServer(self._config(bundle))
             serving = asyncio.ensure_future(server.serve(sockets=[sock]))

@@ -751,6 +751,9 @@ the page go after the stand-down, and never waits longer than this for it."""
 class PageServer(Protocol):
     """The page, served until cancelled; a server that cannot listen raises PageServerError.
 
+    The server names its address in the log once it listens, and never before: a line written
+    ahead of the bind would announce a page on a port that turns out to be taken.
+
     A cancelled ``serve`` returns within ``PAGE_STOP_BOUND_S``.
     """
 

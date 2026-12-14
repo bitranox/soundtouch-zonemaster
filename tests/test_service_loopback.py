@@ -7353,6 +7353,22 @@ async def test_a_taken_web_port_leaves_the_house_running_and_is_said_once(world:
     said = [line for line in logs if f"{MASTER}:{port}: taken" in line]
     assert len(said) == 1, said
     assert "page: not served, the house runs on without it" in said[0]
+    # A page that never listened is never announced: its address would point at nothing.
+    assert [line for line in logs if "page: http" in line] == []
+
+
+async def test_a_page_that_listens_is_announced_once_with_its_address(world: World, tmp_path: Path) -> None:
+    with socket.socket() as probe:
+        probe.bind((MASTER, 0))
+        port = int(probe.getsockname()[1])
+    options = replace(_options(world, tmp_path), web_allowed_subnets=("127.0.0.0/8",), web_port=port)
+    logs: list[str] = []
+    ports = replace(build_production().zone_ports, open_page_server=open_page_server)
+    async with _running(options, logs, ports=ports):
+        await eventually(lambda: any("page: http" in line for line in logs), "the page's address said")
+        await asyncio.sleep(0.2)
+    said = [line for line in logs if "page: http" in line]
+    assert said == [f"page: page: http://{MASTER}:{port}/ for 127.0.0.0/8"], said
 
 
 class _PageThatBreaks:

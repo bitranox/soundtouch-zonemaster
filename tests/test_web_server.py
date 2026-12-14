@@ -65,6 +65,23 @@ async def test_serving_leaves_the_sigint_handler_alone() -> None:
     assert (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)) == before
 
 
+async def test_it_names_its_address_once_it_listens() -> None:
+    port = _free_port()
+    logs: list[str] = []
+    server = open_page_server(
+        address=_at(port), access=LOOPBACK, house=FakeHouse(), log=lambda _kind, text: logs.append(text)
+    )
+    task = asyncio.create_task(server.serve())
+    try:
+        await _until_listening(port)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert [line for line in logs if line.startswith("page: http")] == [
+        f"page: http://127.0.0.1:{port}/ for 127.0.0.0/8"
+    ]
+
+
 async def test_a_sigint_while_serving_reaches_the_handler_the_service_installed() -> None:
     hits: list[int] = []
     previous = signal.signal(signal.SIGINT, lambda number, _frame: hits.append(number))

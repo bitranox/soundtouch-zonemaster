@@ -105,7 +105,6 @@ class PageAnswers(KeyReading):
         address = self.options.page_address
         try:
             server = self.ports.open_page_server(address=address, access=access, house=self, log=self.log)
-            self.log("page", f"page: {address.url} for {', '.join(access.texts())}")
             await server.serve()
         except PageServerError as exc:
             self.log("page", f"page: not served, the house runs on without it: {exc}")
