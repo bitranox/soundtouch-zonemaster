@@ -66,6 +66,7 @@ from soundtouch_zonemaster.adapters.soundtouch.probe import AudioProbe
 from soundtouch_zonemaster.adapters.soundtouch.reports import SlaveState
 from soundtouch_zonemaster.adapters.soundtouch.speaker_http import SPEAKER_HTTP_TIMEOUT_S, http_get
 from soundtouch_zonemaster.adapters.soundtouch.zone_master import FIRST_BYTES_TIMEOUT_S, ZoneMaster
+from soundtouch_zonemaster.adapters.web import open_page_server
 from soundtouch_zonemaster.application.errors import PageServerError, StoreError
 from soundtouch_zonemaster.application.options import ChannelPolicy, ServiceOptions
 from soundtouch_zonemaster.application.zone_service.constants import (
@@ -7327,6 +7328,31 @@ async def test_a_page_that_cannot_listen_leaves_the_house_running_and_says_so(wo
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
+
+
+async def test_a_taken_web_port_leaves_the_house_running_and_is_said_once(world: World, tmp_path: Path) -> None:
+    # The real page server, not a double: 65-web.toml promises "the house keeps running without the
+    # page and says once that the port was taken", and only the real bind can keep or break that.
+    logs: list[str] = []
+    with socket.socket() as holder:
+        holder.bind((MASTER, 0))
+        holder.listen()
+        port = int(holder.getsockname()[1])
+        options = replace(_options(world, tmp_path), web_allowed_subnets=("127.0.0.0/8",), web_port=port)
+        ports = replace(build_production().zone_ports, open_page_server=open_page_server)
+        service = ZoneService(options, log=recording_into(logs), ports=ports)
+        task = asyncio.create_task(service.run())
+        try:
+            await eventually(lambda: any("page: not served" in line for line in logs), "page: not served")
+            await asyncio.sleep(0.5)
+            assert not task.done(), "a taken web port ended the hold"
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+    said = [line for line in logs if f"{MASTER}:{port}: taken" in line]
+    assert len(said) == 1, said
+    assert "page: not served, the house runs on without it" in said[0]
 
 
 class _PageThatBreaks:

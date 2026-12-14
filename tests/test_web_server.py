@@ -1,0 +1,238 @@
+"""uvicorn on the service's loop: no signal handlers of its own, a bounded stop, a clear bind failure."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import signal
+import socket
+
+import httpx
+import pytest
+from test_web_app import FakeHouse
+
+from soundtouch_zonemaster.adapters.web.server import UVICORN_LOGGERS, open_page_server
+from soundtouch_zonemaster.application.errors import PageServerError
+from soundtouch_zonemaster.application.ports import PAGE_STOP_BOUND_S
+from soundtouch_zonemaster.domain.webaccess import AllowedSubnets, PageAddress
+
+LOOPBACK = AllowedSubnets.parse(["127.0.0.0/8"])
+ELSEWHERE = AllowedSubnets.parse(["192.0.2.0/24"])
+
+
+def _at(port: int) -> PageAddress:
+    return PageAddress(host="127.0.0.1", port=port)
+
+
+def _free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+async def _until_listening(port: int) -> None:
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 10
+    while loop.time() < deadline:
+        try:
+            _reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        except OSError:
+            await asyncio.sleep(0.02)
+            continue
+        writer.close()
+        await writer.wait_closed()
+        return
+    pytest.fail(f"nothing listened on {port} within 10 s")
+
+
+async def _stopped_within(task: asyncio.Task[None], seconds: float) -> None:
+    """Wait for the cancelled ``task`` at most ``seconds``: a stop that hangs fails here, not by timeout."""
+    done, _ = await asyncio.wait({task}, timeout=seconds)
+    assert done, f"the page server was still stopping {seconds:g} s after the cancel"
+
+
+async def test_serving_leaves_the_sigint_handler_alone() -> None:
+    before = signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)
+    port = _free_port()
+    server = open_page_server(address=_at(port), access=LOOPBACK, house=FakeHouse(), log=lambda _k, _t: None)
+    task = asyncio.create_task(server.serve())
+    await _until_listening(port)
+    try:
+        assert (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)) == before
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert (signal.getsignal(signal.SIGINT), signal.getsignal(signal.SIGTERM)) == before
+
+
+async def test_a_sigint_while_serving_reaches_the_handler_the_service_installed() -> None:
+    hits: list[int] = []
+    previous = signal.signal(signal.SIGINT, lambda number, _frame: hits.append(number))
+    port = _free_port()
+    server = open_page_server(address=_at(port), access=LOOPBACK, house=FakeHouse(), log=lambda _k, _t: None)
+    task = asyncio.create_task(server.serve())
+    try:
+        await _until_listening(port)
+        signal.raise_signal(signal.SIGINT)
+        await asyncio.sleep(0)
+        assert hits == [signal.SIGINT]
+        assert not task.done()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        signal.signal(signal.SIGINT, previous)
+
+
+async def test_it_answers_over_real_tcp() -> None:
+    port = _free_port()
+    server = open_page_server(address=_at(port), access=LOOPBACK, house=FakeHouse(), log=lambda _k, _t: None)
+    task = asyncio.create_task(server.serve())
+    try:
+        await _until_listening(port)
+        async with httpx.AsyncClient(base_url=f"http://127.0.0.1:{port}") as client:
+            answer = await client.get("/api/v1/status")
+        assert answer.status_code == 200
+        assert "server" not in answer.headers
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_the_stop_is_bounded_with_a_connection_held_open() -> None:
+    port = _free_port()
+    server = open_page_server(address=_at(port), access=LOOPBACK, house=FakeHouse(), log=lambda _k, _t: None)
+    task = asyncio.create_task(server.serve())
+    await _until_listening(port)
+    _reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(b"GET /api/v1/status HTTP/1.1\r\nHost: x\r\n")  # never finished
+    await writer.drain()
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    task.cancel()
+    await _stopped_within(task, PAGE_STOP_BOUND_S + 0.5)
+    assert loop.time() - started <= PAGE_STOP_BOUND_S + 0.5
+    writer.close()
+
+
+async def test_the_stop_is_bounded_with_a_request_waiting_on_the_house() -> None:
+    # A request whose answer never comes (a store that hangs): the stop may not wait for it.
+    house = FakeHouse(search_gate=asyncio.Event())
+    port = _free_port()
+    server = open_page_server(address=_at(port), access=LOOPBACK, house=house, log=lambda _k, _t: None)
+    task = asyncio.create_task(server.serve())
+    await _until_listening(port)
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    writer.write(f"GET /api/v1/search?q=abc HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode())
+    await writer.drain()
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 10
+    while "search abc" not in house.asked and loop.time() < deadline:
+        await asyncio.sleep(0.02)
+    assert "search abc" in house.asked
+    started = loop.time()
+    task.cancel()
+    await _stopped_within(task, PAGE_STOP_BOUND_S + 0.5)
+    assert loop.time() - started <= PAGE_STOP_BOUND_S + 0.5
+    writer.close()
+    del reader
+
+
+async def test_a_stop_before_the_server_listens_leaves_no_socket() -> None:
+    port = _free_port()
+    server = open_page_server(address=_at(port), access=LOOPBACK, house=FakeHouse(), log=lambda _k, _t: None)
+    task = asyncio.create_task(server.serve())
+    await asyncio.sleep(0)
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+    with socket.socket() as again:
+        again.bind(("127.0.0.1", port))
+
+
+async def test_a_port_in_use_is_a_page_server_error_naming_it() -> None:
+    # The server says nothing itself: the service names the error in ONE line (65-web.toml's promise).
+    logs: list[str] = []
+    with socket.socket() as holder:
+        holder.bind(("127.0.0.1", 0))
+        holder.listen()
+        port = int(holder.getsockname()[1])
+        server = open_page_server(
+            address=_at(port), access=LOOPBACK, house=FakeHouse(), log=lambda _kind, text: logs.append(text)
+        )
+        with pytest.raises(PageServerError, match=f"^cannot listen on 127.0.0.1:{port}: taken$"):
+            await asyncio.wait_for(server.serve(), timeout=10)
+    assert logs == []
+
+
+async def test_an_address_this_machine_does_not_have_is_a_page_server_error_naming_it() -> None:
+    # 192.0.2.1 (RFC 5737) is on no interface of a test host: the bind fails EADDRNOTAVAIL.
+    address = PageAddress(host="192.0.2.1", port=_free_port())
+    server = open_page_server(address=address, access=LOOPBACK, house=FakeHouse(), log=lambda _k, _t: None)
+    with pytest.raises(PageServerError, match=f"^cannot listen on 192.0.2.1:{address.port}: "):
+        await asyncio.wait_for(server.serve(), timeout=10)
+
+
+async def _exchange(port: int, request: bytes) -> bytes:
+    """Send ``request`` on a fresh connection and read until the server closes it (10 s at most)."""
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    try:
+        writer.write(request)
+        await writer.drain()
+        return await asyncio.wait_for(reader.read(), timeout=10)
+    finally:
+        writer.close()
+
+
+async def test_a_refused_peer_gets_one_answer_and_a_closed_connection() -> None:
+    port = _free_port()
+    logs: list[str] = []
+    server = open_page_server(
+        address=_at(port), access=ELSEWHERE, house=FakeHouse(), log=lambda _kind, text: logs.append(text)
+    )
+    task = asyncio.create_task(server.serve())
+    try:
+        await _until_listening(port)
+        twice = f"GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n".encode() * 2
+        answer = await _exchange(port, twice)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert answer.startswith(b"HTTP/1.1 403")
+    assert answer.count(b"HTTP/1.1") == 1, "a keep-alive connection answered a refused peer twice"
+    assert logs.count("page: refused 127.0.0.1, outside web.allowed_subnets") == 1
+
+
+async def test_a_host_the_page_does_not_answer_to_is_misdirected_over_real_tcp() -> None:
+    port = _free_port()
+    server = open_page_server(address=_at(port), access=LOOPBACK, house=FakeHouse(), log=lambda _k, _t: None)
+    task = asyncio.create_task(server.serve())
+    try:
+        await _until_listening(port)
+        answer = await _exchange(port, b"GET /api/v1/status HTTP/1.1\r\nHost: evil.example\r\n\r\n")
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert answer.startswith(b"HTTP/1.1 421")
+
+
+async def test_uvicorn_speaks_into_the_narration_once_a_minute_and_is_put_back_after() -> None:
+    before = [(logging.getLogger(name).level, logging.getLogger(name).propagate) for name in UVICORN_LOGGERS]
+    port = _free_port()
+    logs: list[str] = []
+    server = open_page_server(
+        address=_at(port), access=LOOPBACK, house=FakeHouse(), log=lambda _kind, text: logs.append(text)
+    )
+    task = asyncio.create_task(server.serve())
+    try:
+        await _until_listening(port)
+        assert logging.getLogger("uvicorn.error").level == logging.WARNING
+        assert not logging.getLogger("uvicorn.access").isEnabledFor(logging.CRITICAL)
+        for _ in range(3):
+            await _exchange(port, b"NOT HTTP AT ALL\r\n\r\n")
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert [line for line in logs if line.startswith("page: uvicorn:")] == [
+        "page: uvicorn: Invalid HTTP request received."
+    ]
+    after = [(logging.getLogger(name).level, logging.getLogger(name).propagate) for name in UVICORN_LOGGERS]
+    assert after == before
