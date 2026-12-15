@@ -89,7 +89,7 @@ class FakeRegistry:
         self._callers.add(writer)
         try:
             await self._answer_one(reader, writer)
-        except (asyncio.IncompleteReadError, ConnectionError):
+        except asyncio.IncompleteReadError, ConnectionError:
             pass  # the list was stopped under this caller, or the caller went away; neither is news
         finally:
             self._callers.discard(writer)

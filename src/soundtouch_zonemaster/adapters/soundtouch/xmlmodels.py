@@ -149,5 +149,5 @@ def _read[ModelT: BaseXmlModel](model: type[ModelT], root: Element) -> ModelT | 
     reader = cast("_ReadsAnXmlTree", model)
     try:
         return cast("ModelT", reader.from_xml_tree(root))
-    except (ParsingError, ValidationError):
+    except ParsingError, ValidationError:
         return None

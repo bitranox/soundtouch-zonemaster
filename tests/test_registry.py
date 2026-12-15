@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
 
 @asynccontextmanager
-async def _serving(body: str, *, status_line: str = "200 OK") -> AsyncGenerator[FakeRegistry, None]:
+async def _serving(body: str, *, status_line: str = "200 OK") -> AsyncGenerator[FakeRegistry]:
     """A context manager rather than a bare generator, so an assertion cannot end up outside it.
 
     Written the other way first, the two error tests asserted on a name bound inside the loop,

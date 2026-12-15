@@ -43,6 +43,6 @@ class Switch:
         """
         try:
             written = self.path.read_bytes().decode("utf-8-sig")
-        except (OSError, UnicodeDecodeError):
+        except OSError, UnicodeDecodeError:
             return True
         return written.strip().casefold() != OFF

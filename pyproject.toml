@@ -37,7 +37,6 @@ dependencies = [
     "rich-click>=1.9.9",
     "sqlalchemy>=2.1.10",
     "starlette>=1.10.0",
-    "typing-extensions>=4.16.0",
     "uvicorn>=0.56.0",
     "websockets>=17.4",
 ]

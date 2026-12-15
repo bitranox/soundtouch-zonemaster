@@ -98,7 +98,7 @@ def parse(text: str) -> ET.Element | None:
         # the hardened parse they ask for instead - text screened for a DOCTYPE above, depth
         # checked below, and tests/test_xmlread.py holding every answer.
         root = ET.fromstring(text)  # noqa: S314  # nosec B314
-    except (ET.ParseError, ValueError):
+    except ET.ParseError, ValueError:
         # ValueError covers the UnicodeEncodeError a lone surrogate raises on the way to expat,
         # which is not a ParseError and would otherwise leave this function by the back door.
         return None

@@ -248,7 +248,7 @@ def retry_after_s(value: str | None, *, now: datetime) -> float | None:
         return float(text)
     try:
         when = parsedate_to_datetime(text)
-    except (TypeError, ValueError, IndexError):
+    except TypeError, ValueError, IndexError:
         return None
     if when.tzinfo is None:
         when = when.replace(tzinfo=UTC)

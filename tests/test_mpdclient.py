@@ -515,7 +515,7 @@ async def real_mpd(tmp_path: Path, *, also: tuple[str, ...] = ()) -> AsyncGenera
         async def listening() -> bool:
             try:
                 await setup.connect()
-            except (OSError, MpdError):
+            except OSError, MpdError:
                 return False
             return True
 

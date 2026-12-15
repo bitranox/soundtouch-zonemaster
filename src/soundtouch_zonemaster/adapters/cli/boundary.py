@@ -74,7 +74,6 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from lib_layered_config import Config
-    from typing_extensions import TypeForm
 
     from ...domain.library import ShelfOrder
     from ...domain.logfn import LogFn
@@ -712,25 +711,29 @@ def configured_settings(config: Config, *, narrate: LogFn = log) -> dict[str, An
     return found
 
 
-def _declared_annotation_of(field_name: str) -> TypeForm[Any]:
-    """The field's own declared type, refusing the one shape pydantic leaves room for and we do not.
+def _adapter_for_declared_type(field_name: str) -> TypeAdapter[Any]:
+    """An adapter for the field's own declared type, refusing the one shape pydantic leaves room for and we do not.
 
     :class:`~pydantic.fields.FieldInfo.annotation` is typed ``TypeForm[Any] | None`` because pydantic
     also models a field built with no annotation at all - a case this record never produces, every
     field here is declared with a real type. Reading ``None`` back would be a programming error, not
     a value to pass on, so it is refused by name here rather than reaching :class:`TypeAdapter` as an
     untyped ``None`` the type checker cannot narrow.
+
+    The adapter is built here, rather than the annotation handed back, because the annotation's
+    type has no name this module can write: pydantic declares it with ``typing_extensions.TypeForm``,
+    which is ``typing.TypeForm`` at runtime but a different type to pyright (typeshed's
+    ``typing_extensions`` stub declares its own).
     """
     annotation = ServiceOptionsInput.model_fields[field_name].annotation
     if annotation is None:
         message = f"{field_name!r} on ServiceOptionsInput has no declared annotation"
         raise AssertionError(message)
-    return annotation
+    return TypeAdapter[Any](annotation)
 
 
 _AS_THE_RUN_READS_THEM: Mapping[str, TypeAdapter[Any]] = {
-    field_name: TypeAdapter[Any](_declared_annotation_of(field_name))
-    for field_name in (*_PREFERENCE_FIELDS, *_SHELF_ORDER_FIELDS)
+    field_name: _adapter_for_declared_type(field_name) for field_name in (*_PREFERENCE_FIELDS, *_SHELF_ORDER_FIELDS)
 }
 """Each preference field's and shelf-order field's own pydantic type, taken off
 :class:`ServiceOptionsInput` rather than written out again, so ``prefs`` and ``library show``

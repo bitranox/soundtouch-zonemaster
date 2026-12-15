@@ -95,7 +95,7 @@ def codings_httpx_decodes(*, module: str = "httpx._decoders") -> frozenset[str] 
     try:
         table = cast("_DecoderTable", importlib.import_module(module))
         names = frozenset(str(name).lower() for name in table.SUPPORTED_DECODERS)
-    except (ImportError, AttributeError, TypeError):
+    except ImportError, AttributeError, TypeError:
         return None
     return names - {"identity"}
 
@@ -364,7 +364,7 @@ class StreamSource:
                     url = await resolve_stream_url(client, location, self.log)
                 async with asyncio.timeout(ANSWER_TIMEOUT_S):
                     resp = await client.send(client.build_request("GET", url), stream=True)
-            except (httpx.HTTPError, TimeoutError):
+            except httpx.HTTPError, TimeoutError:
                 # Before a byte came back, so the base it was completed against is suspect: the
                 # reconnect asks the registry again rather than the same place for ever.
                 self._locations.forget(location)
@@ -567,7 +567,7 @@ def readable_url(text: str) -> httpx.URL | None:
     try:
         parsed = httpx.URL(text)
         _ = parsed.host
-    except (httpx.InvalidURL, UnicodeError):
+    except httpx.InvalidURL, UnicodeError:
         return None
     return parsed
 

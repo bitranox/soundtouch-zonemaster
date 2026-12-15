@@ -111,7 +111,7 @@ def _sqlalchemy_reads_a_password(setting: str) -> bool:
         return False  # the store never parses a plain path as a URL
     try:
         url = make_url(setting)
-    except (ArgumentError, ValueError):
+    except ArgumentError, ValueError:
         return False
     return url.password is not None or any(key.strip().lower() in _ORACLE_KEYS for key in url.query)
 
@@ -272,7 +272,7 @@ def _sqlalchemy_read(setting: str) -> list[str] | None:
     """Every password SQLAlchemy reads out of ``setting`` (userinfo and query), or ``None`` if it cannot parse it."""
     try:
         url = make_url(setting)
-    except (ArgumentError, ValueError):
+    except ArgumentError, ValueError:
         return None
     read = [] if url.password is None else [url.password]
     for key, value in url.query.items():

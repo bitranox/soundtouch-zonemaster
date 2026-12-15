@@ -116,7 +116,7 @@ class DbSwitch:
     async def is_on(self) -> bool:
         return await self._is_on()
 
-    async def watch(self) -> AsyncGenerator[bool, None]:
+    async def watch(self) -> AsyncGenerator[bool]:
         """Yield the value now, and again each time it changes. Never yields the same value twice."""
         last: bool | None = None
         while True:

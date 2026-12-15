@@ -793,7 +793,7 @@ class FakeSwitch:
     def is_on(self) -> bool:
         return True
 
-    async def watch(self) -> AsyncGenerator[bool, None]:
+    async def watch(self) -> AsyncGenerator[bool]:
         yield True
         await asyncio.Event().wait()
 

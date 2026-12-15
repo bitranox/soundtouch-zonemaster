@@ -391,7 +391,7 @@ class FakeSpeaker:
         self._callers.add(writer)
         try:
             await self._answer_one(reader, writer)
-        except (asyncio.IncompleteReadError, ConnectionError):
+        except asyncio.IncompleteReadError, ConnectionError:
             # The box was switched off under this caller, or the caller went away mid-request.
             # Neither is an error worth a line: a real box drops its callers the same way.
             pass

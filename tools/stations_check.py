@@ -246,7 +246,7 @@ async def check_stream(client: httpx.AsyncClient, url: str, *, read_bytes: int, 
         return _failed(NightReason.TIMEOUT)
     except httpx.ProtocolError:
         return _failed(NightReason.PROTOCOL)
-    except (httpx.HTTPError, httpx.InvalidURL):
+    except httpx.HTTPError, httpx.InvalidURL:
         return _failed(NightReason.REFUSED)
     except UnicodeError:
         # httpx reads the host of every URL it asks for, a redirect's Location included, and idna

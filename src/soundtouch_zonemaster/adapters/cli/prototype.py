@@ -370,7 +370,7 @@ def cli(  # noqa: PLR0913 - a click callback's signature IS the option list; sho
         ctx.exit(ExitCode.ERROR)
     try:
         rc = asyncio.run(run_zone(options))
-    except (KeyboardInterrupt, lib_cli_exit_tools.CliSignalError):
+    except KeyboardInterrupt, lib_cli_exit_tools.CliSignalError:
         # A signal is how this is ENDED, not a failure. lib_cli_exit_tools installs the handlers
         # that raise here, and its exception is a RuntimeError, so it would otherwise fall into
         # the generic branch below and report "could not run" for a shutdown that ran correctly -

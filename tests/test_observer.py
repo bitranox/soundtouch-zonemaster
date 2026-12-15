@@ -89,7 +89,7 @@ async def _running(
     channel: FakeNotificationChannel,
     *,
     addresses: list[str | None] | None = None,
-) -> AsyncGenerator[tuple[asyncio.Queue[SpeakerEvent], list[str]], None]:
+) -> AsyncGenerator[tuple[asyncio.Queue[SpeakerEvent], list[str]]]:
     """The observer against that channel, torn down however the test ends."""
     await channel.start()
     events: asyncio.Queue[SpeakerEvent] = asyncio.Queue()

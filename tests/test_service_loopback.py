@@ -408,7 +408,7 @@ def _unset_preference(options: ServiceOptions, name: PreferenceName) -> None:
 @asynccontextmanager
 async def _running(
     options: ServiceOptions, logs: list[str], *, ports: ZoneServicePorts | None = None
-) -> AsyncGenerator[ZoneService, None]:
+) -> AsyncGenerator[ZoneService]:
     """The service as the unit runs it, ended the way SIGINT ends it: cancelled, then cleaned up.
 
     ``ports`` is the production wiring unless a test hands in its own, built from that wiring with
@@ -3932,7 +3932,7 @@ async def _mpd(
     status_lines: list[str] | None = None,
     directories: dict[str, list[str]] | None = None,
     playlists: dict[str, list[str]] | None = None,
-) -> AsyncGenerator[FakeMpd, None]:
+) -> AsyncGenerator[FakeMpd]:
     """An MPD on loopback for the life of one test, stopped however the test leaves it.
 
     It answers the shapes measured on 2026-09-10 and records every command line, which is what
@@ -4845,7 +4845,7 @@ def _ports_with_a_store_that_can_fail(
 @asynccontextmanager
 async def _running_with_a_store_that_can_fail(
     options: ServiceOptions, logs: list[str]
-) -> AsyncGenerator[tuple[ZoneService, _StoreThatCanFail], None]:
+) -> AsyncGenerator[tuple[ZoneService, _StoreThatCanFail]]:
     """The real wiring, except the store the service opens is the wrapper above."""
     created: list[_StoreThatCanFail] = []
     ports = _ports_with_a_store_that_can_fail(created)
@@ -5050,7 +5050,7 @@ waited for one would miss its clock and its frames by a margin no scheduler coul
 @asynccontextmanager
 async def _running_on_a_slow_store(
     options: ServiceOptions, logs: list[str], *, stall_s: float
-) -> AsyncGenerator[tuple[ZoneService, SlowStore], None]:
+) -> AsyncGenerator[tuple[ZoneService, SlowStore]]:
     """The real wiring, except the store the service opens is a :class:`SlowStore` over the real one.
 
     Injected at the ``open_store`` port, the seam the service takes its store through, so what the
@@ -5850,7 +5850,7 @@ class _PassCountingMaster(ZoneMaster):
 @asynccontextmanager
 async def _running_counting_passes(
     options: ServiceOptions, logs: list[str]
-) -> AsyncGenerator[tuple[ZoneService, Callable[[], int]], None]:
+) -> AsyncGenerator[tuple[ZoneService, Callable[[], int]]]:
     """The real wiring, with the master built through the ``open_zone_master`` port as the counter above."""
     ports = replace(build_production().zone_ports, open_zone_master=_PassCountingMaster)
     service = ZoneService(options, log=recording_into(logs), ports=ports)
