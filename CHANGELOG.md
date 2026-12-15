@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-15
+
 ### Fixed
 
 - The web page no longer says "Now playing" (and shows a stop button) while no box is in
