@@ -89,8 +89,8 @@ down by itself, and the stop has nothing left to undo. Switch it on again after 
 
 1. Back up the house database (for SQLite, copy the file while the service is stopped).
 2. `switch off`, then stop the service.
-3. Install the new version (`uv tool upgrade soundtouch-zonemaster`, or the same `pip install` into
-   the venv the unit names).
+3. Install the new version (`uv tool upgrade soundtouch-zonemaster`, or the same
+   `uv pip install --python <venv>/bin/python` into the venv the unit names).
 4. Start the service. It migrates the database to the new schema on its start; an older version
    refuses a database a newer one has migrated, so keep the backup until you are sure.
 5. `switch on`.

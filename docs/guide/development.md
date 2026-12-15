@@ -49,7 +49,7 @@ tools/                  the deploy, the export, and the station curator
   deploy_service.py     one deploy: backup, switch off and wait for the zone to empty, stop, install,
                         a one-distribution check, start and watch the unit stay up, switch back on
                         unless somebody set the switch themselves in the meantime
-  install_service.py    the venv, the wheel, and a new house database seeded with the switch OFF
+  install_service.py    the venv on uv's own Python 3.15, the wheel, and a new database seeded switch OFF
   service_venv.py       run by the service venv's python: the switch, the members, a backup
   _click.py             their CLI facade; these four are shipped to the service's machine and run there
   export_public.py      the anonymized export; beside it, the private name list's example

@@ -164,7 +164,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
 
 ### Tools (shipped to the service's machine and run there, beside `_click.py`)
 - `tools/deploy_service.py`  -  One deploy: backup, switch off and wait (bounded) for the zone to empty, stop, install through `install_service.py`, the one-distribution venv check, start and watch the unit stay up, then put the switch back - only while the switch row still holds the deploy's own switch-off (`set-switch on --if-changed-at`), so a `switch off` somebody ran in between stands, and one run during the backup (which leaves the deploy's switch-off nothing to change) leaves nothing to put back; the envelope's `switch_restored`/`switch_note` say which. A failure before the stop puts the switch back the same way
-- `tools/install_service.py`  -  The venv, the wheel, and a new house database seeded with the switch OFF
+- `tools/install_service.py`  -  The venv on a uv-managed CPython 3.15 (built again when an existing one is on another Python), the wheel, and a new house database seeded with the switch OFF
 - `tools/service_venv.py`  -  Run by the service venv's python: `seed-switch`, `show`, `set-switch on|off [--if-changed-at STAMP]` (answers the row's `changed_at`; the conditional form is one UPDATE; on PostgreSQL the switch is locked before it is read, so `changed` is never a person's write taken for the deploy's), `backup`, `distributions`. Runs against the package being REPLACED too (v0.5.2 on the house's machine), standing in for what that package lacks
 
 ### Tests

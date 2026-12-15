@@ -230,6 +230,21 @@ All notable changes to this project are documented here. The format follows
   contract, "The web framework stays inside the web adapter": nothing outside `adapters/web/`
   names `starlette` or `uvicorn`.
 
+### Changed
+- Python 3.15 only. `requires-python` is `>=3.15` and the classifiers name 3.15 alone, so CI tests
+  that one Python; 3.12, 3.13 and 3.14 are no longer supported. Install with uv and a Python it
+  manages: `uv tool install --python 3.15 --managed-python soundtouch-zonemaster`. The docs no
+  longer describe pipx or pip.
+- `tools/install_service.py` builds the service venv with
+  `uv venv --python 3.15 --managed-python --clear`, on uv's own CPython 3.15 rather than the
+  machine's Python, and builds an existing venv again when its `pyvenv.cfg` names any other
+  Python (or none) before the wheel goes in.
+
+### Removed
+- `from __future__ import annotations` in every module (3.15 evaluates annotations lazily), the
+  IPv4-mapped address unwrap that only older patch releases needed, and the direct dependency on
+  `typing-extensions`.
+
 ### Notes
 - Since 0.6.2 the house database has held five alarm tables (migration 0003), which the 0.6.2
   entry did not mention. Nothing uses them yet; they are the storage for a coming alarm feature.

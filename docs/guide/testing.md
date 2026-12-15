@@ -71,7 +71,7 @@ For a quicker loop while you work, install the project with its `dev` extra once
 directly:
 
 ```bash
-uv pip install -e ".[dev]"
+uv sync --python 3.15 --managed-python --extra dev
 uv run python -m pytest -q tests/
 uv run python -m pytest -q tests/test_dialling.py   # one file
 uv run python -m pytest -q -k "dial and not slave"  # by name

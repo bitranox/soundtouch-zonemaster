@@ -7,7 +7,7 @@
 [![Open in Codespaces](https://img.shields.io/badge/Codespaces-Open-blue?logo=github&logoColor=white&style=flat-square)](https://codespaces.new/bitranox/soundtouch-zonemaster?quickstart=1)
 [![PyPI](https://img.shields.io/pypi/v/soundtouch-zonemaster.svg)](https://pypi.org/project/soundtouch-zonemaster/)
 [![PyPI - Downloads](https://img.shields.io/pypi/dm/soundtouch-zonemaster.svg)](https://pypi.org/project/soundtouch-zonemaster/)
-[![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14%20%7C%203.15-blue.svg)](https://www.python.org/)
+[![Python](https://img.shields.io/badge/python-3.15-blue.svg)](https://www.python.org/)
 [![Code Style: Ruff](https://img.shields.io/badge/Code%20Style-Ruff-46A3FF?logo=ruff&labelColor=000)](https://docs.astral.sh/ruff/)
 [![Types: pyright strict](https://img.shields.io/badge/types-pyright%20strict-2A6DB2.svg)](https://microsoft.github.io/pyright/)
 [![codecov](https://codecov.io/gh/bitranox/soundtouch-zonemaster/branch/main/graph/badge.svg?token=e6FXPF11l5)](https://codecov.io/gh/bitranox/soundtouch-zonemaster)
@@ -68,12 +68,12 @@ speakers, a surround layout such as 5.1 may follow. This is not built yet either
 
 ## Quick start
 
-The master needs Python 3.12 or newer, runs on Linux, and must be on the same LAN as the
-speakers. Nothing is installed on the speakers and no firmware is changed.
+The master runs on Python 3.15 and Linux, and must be on the same LAN as the speakers. uv installs
+it with a Python 3.15 of its own. Nothing is installed on the speakers and no firmware is changed.
 
 ```bash
-uv tool install soundtouch-zonemaster                         # both commands on the PATH
-soundtouch-zonemaster-service config-deploy --target user     # your own copy of every setting
+uv tool install --python 3.15 --managed-python soundtouch-zonemaster   # both commands on the PATH
+soundtouch-zonemaster-service config-deploy --target user              # your own copy of every setting
 soundtouch-zonemaster-service --bind-ip 192.0.2.10 --database ~/house.sqlite
 ```
 
@@ -85,8 +85,8 @@ Bose cloud the speakers talk to and keeps the device list the service reads (`[r
 use [soundtouch-decloud](https://github.com/bitranox/soundtouch-decloud): a guided setup that an AI
 assistant runs with you step by step. It checks what your machine is missing, explains each step in
 plain words, and asks before it changes anything on a speaker, so that internet radio and the presets work again. The service holds the
-zone until it is stopped. [Installation](docs/guide/installation.md) has the other ways to install, and why we
-recommend uv; [Usage](docs/guide/usage.md) runs the prototype master and the service under
+zone until it is stopped. [Installation](docs/guide/installation.md) has the PostgreSQL extra, a development clone,
+and a cooldown against hijacked releases; [Usage](docs/guide/usage.md) runs the prototype master and the service under
 systemd.
 
 ## Operating with the remote
@@ -118,7 +118,7 @@ genre, search, keep favorites, and see which speakers are in multiroom. It is of
 | Page                                              | What it covers                                                                                        |
 |---------------------------------------------------|-------------------------------------------------------------------------------------------------------|
 | [How it works](docs/guide/how-it-works.md)        | how the master stands in for a SoundTouch speaker, where the protocol description comes from, scope   |
-| [Installation](docs/guide/installation.md)        | uv, pipx or pip, a development clone, and the supply-chain protection a lock file and a cooldown give |
+| [Installation](docs/guide/installation.md)        | uv with its own Python 3.15, a development clone, and the protection a lock file and a cooldown give  |
 | [Configuration](docs/guide/configuration.md)      | the six configuration layers, one file per scope, private values, the house database and its password |
 | [Usage](docs/guide/usage.md)                      | running the prototype master and the service under systemd, reserved ports, the remote's keys         |
 | [Operating with the remote](docs/guide/remote.md) | every key on the remote, and what it does for the whole house                                         |

@@ -20,8 +20,9 @@ Wants=network-online.target
 Type=exec
 # This sample runs the service as root. To run it as an account of its own, add User= and Group=
 # and give that account the state directory below and its configuration files.
-# CHANGE: where the program is installed. This assumes a venv in /opt/soundtouch-zonemaster:
-#   uv venv /opt/soundtouch-zonemaster/.venv
+# CHANGE: where the program is installed. This assumes a venv in /opt/soundtouch-zonemaster, on a
+# CPython 3.15 uv manages (kept in root's uv Python directory, so the service runs as root):
+#   uv venv --python 3.15 --managed-python /opt/soundtouch-zonemaster/.venv
 #   uv pip install --python /opt/soundtouch-zonemaster/.venv/bin/python soundtouch-zonemaster
 WorkingDirectory=/opt/soundtouch-zonemaster
 # CHANGE: --bind-ip is this machine's LAN address, which the speakers connect back to.

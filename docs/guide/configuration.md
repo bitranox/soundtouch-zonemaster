@@ -82,8 +82,8 @@ in one database. It creates it on its first start and brings its schema up to da
 one; the commands that read or change it from the command line never create one (see
 [Usage](usage.md#the-commands-that-work-on-the-database)).
 
-PostgreSQL support needs the package installed with its `postgres` extra (`pip install
-"soundtouch-zonemaster[postgres]"`); it is built against the same schema as SQLite. How the store tests run against PostgreSQL is in [Testing](testing.md#postgresql-store-tests).
+PostgreSQL support needs the package installed with its `postgres` extra (`uv tool install
+--python 3.15 --managed-python "soundtouch-zonemaster[postgres]"`); it is built against the same schema as SQLite. How the store tests run against PostgreSQL is in [Testing](testing.md#postgresql-store-tests).
 
 The PostgreSQL password is its own setting, `[database] password`
 (`SOUNDTOUCH_ZONEMASTER___DATABASE__PASSWORD`), and never part of the URL: a URL carrying one is
