@@ -171,7 +171,7 @@ class UvicornPageServer:
     """The page at ``address`` until cancelled, said once it listens; a bind failure is a PageServerError."""
 
     def __init__(self, *, address: PageAddress, access: AllowedSubnets, house: HouseFace, log: LogFn) -> None:
-        self._host, self._port, self._log = address.host, address.port, log
+        self._host, self._port, self._log = address.bind_host, address.port, log
         self._address, self._access, self._house = address, access, house
 
     def _config(self, bundle: StaticBundle, stopped: asyncio.Future[BaseException]) -> uvicorn.Config:
@@ -201,7 +201,7 @@ class UvicornPageServer:
         bundle = await asyncio.to_thread(StaticBundle.load, STATIC_ROOT)
         sock = self._bind()
         # Said only now: a page announced before its bind would point at a port that is not there.
-        self._log("page", f"page: {self._address.url} for {', '.join(self._access.texts())}")
+        self._log("page", f"page: {self._where()} for {', '.join(self._access.texts())}")
         try:
             stopped: asyncio.Future[BaseException] = asyncio.get_running_loop().create_future()
             server = _QuietServer(self._config(bundle, stopped))
@@ -241,6 +241,12 @@ class UvicornPageServer:
             server.force_exit = True
             serving.cancel()
             await asyncio.gather(serving, return_exceptions=True)
+
+    def _where(self) -> str:
+        """The page's URL, and the wildcard it binds when that is not the address the URL names."""
+        if self._address.listens_everywhere:
+            return f"{self._address.url} (listening on all addresses: {self._host})"
+        return self._address.url
 
     def _bind(self) -> socket.socket:
         family = socket.AF_INET6 if ":" in self._host else socket.AF_INET

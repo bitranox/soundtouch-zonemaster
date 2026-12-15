@@ -9,9 +9,11 @@ from soundtouch_zonemaster.domain.webaccess import (
     MAX_SUBNETS,
     AllowedSubnets,
     HostNameError,
+    ListenAddressError,
     PageAddress,
     SubnetError,
     parse_host_names,
+    parse_listen_address,
 )
 
 if TYPE_CHECKING:
@@ -146,3 +148,77 @@ def test_more_host_names_than_the_cap_are_refused() -> None:
     with pytest.raises(HostNameError, match=f"at most {MAX_HOST_NAMES}"):
         parse_host_names(names)
     assert len(parse_host_names(names[:-1])) == MAX_HOST_NAMES
+
+
+def test_an_address_written_as_its_ipv4_literal_is_a_host_name() -> None:
+    """A Tailscale address is how a browser outside the house names the page; host_names must take it."""
+    assert parse_host_names(["100.64.0.1"]) == ("100.64.0.1",)
+    page = PageAddress.serving(zone_ip="192.0.2.1", listen="0.0.0.0", port=8400, names=("100.64.0.1",))
+    assert page.allows_host("100.64.0.1:8400")
+    assert page.allows_host("100.64.0.1")
+
+
+def test_no_listen_address_serves_the_page_exactly_where_it_always_was() -> None:
+    page = PageAddress.serving(zone_ip="192.0.2.1", listen="", port=8400, names=("radio",))
+    assert page == PageAddress(host="192.0.2.1", port=8400, names=("radio",))
+    assert (page.bind_host, page.url, page.listens_everywhere) == ("192.0.2.1", "http://192.0.2.1:8400/", False)
+
+
+def test_no_listen_address_never_reads_a_wildcard_zone_address_as_the_page_s_own() -> None:
+    """A zone bound to 0.0.0.0 is a mistake of its own; the page says it as it always did."""
+    page = PageAddress.serving(zone_ip="0.0.0.0", listen="", port=8400, names=())
+    assert (page.bind_host, page.listens_everywhere, page.url) == ("0.0.0.0", False, "http://0.0.0.0:8400/")
+
+
+@pytest.mark.parametrize("wildcard", ["0.0.0.0", "::"])
+def test_a_wildcard_listener_is_named_by_the_zone_address_never_by_the_wildcard(wildcard: str) -> None:
+    page = PageAddress.serving(zone_ip="192.0.2.1", listen=wildcard, port=8400, names=("radio",))
+    assert (page.bind_host, page.listens_everywhere) == (wildcard, True)
+    assert page.url == "http://192.0.2.1:8400/"
+    assert page.allows_host("192.0.2.1:8400")
+    assert page.allows_host("radio:8400")
+    for header in ("0.0.0.0", "0.0.0.0:8400", "[::]", "[::]:8400", "::"):
+        assert not page.allows_host(header), header
+
+
+def test_a_concrete_listen_address_is_the_page_s_own_address_and_the_zone_s_is_not() -> None:
+    page = PageAddress.serving(zone_ip="192.0.2.1", listen="198.51.100.7", port=8400, names=())
+    assert (page.bind_host, page.listens_everywhere) == ("198.51.100.7", False)
+    assert page.url == "http://198.51.100.7:8400/"
+    assert page.allows_host("198.51.100.7:8400")
+    assert not page.allows_host("192.0.2.1:8400")
+
+
+@pytest.mark.parametrize(
+    ("text", "held"),
+    [
+        ("0.0.0.0", "0.0.0.0"),
+        ("::", "::"),
+        ("::0", "::"),
+        ("198.51.100.7", "198.51.100.7"),
+        ("2001:DB8::1", "2001:db8::1"),
+    ],
+)
+def test_a_listen_address_is_held_written_canonically(text: str, held: str) -> None:
+    assert parse_listen_address(text) == held
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        " 192.0.2.1",
+        "localhost",
+        "radio.home.arpa",
+        "192.0.2.0/24",
+        "192.0.2.1:8400",
+        "[::]",
+        "fe80::1%eth0",
+        "1" * 100,
+        0,
+        None,
+    ],
+)
+def test_anything_but_an_address_literal_is_refused_as_a_listen_address(text: object) -> None:
+    with pytest.raises(ListenAddressError, match="is not an IPv4 or IPv6 address"):
+        parse_listen_address(text)

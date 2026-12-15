@@ -4,6 +4,7 @@ import asyncio
 import logging
 import signal
 import socket
+import sys
 
 import httpx
 import pytest
@@ -191,9 +192,9 @@ async def test_an_address_this_machine_does_not_have_is_a_page_server_error_nami
         await asyncio.wait_for(server.serve(), timeout=10)
 
 
-async def _exchange(port: int, request: bytes) -> bytes:
-    """Send ``request`` on a fresh connection and read until the server closes it (10 s at most)."""
-    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+async def _exchange(port: int, request: bytes, *, at: str = "127.0.0.1") -> bytes:
+    """Send ``request`` to ``at`` on a fresh connection and read until the server closes it (10 s at most)."""
+    reader, writer = await asyncio.open_connection(at, port)
     try:
         writer.write(request)
         await writer.drain()
@@ -480,3 +481,113 @@ async def test_a_peer_that_leaves_mid_body_is_not_acted_on_and_nothing_is_logged
         await asyncio.gather(task, return_exceptions=True)
     assert "add" not in house.asked, "the route ran on a body the peer never finished"
     assert [line for line in logs if not line.startswith("page: http")] == []
+
+
+def _everywhere(port: int, *, names: tuple[str, ...] = ()) -> PageAddress:
+    """The page of a zone on 127.0.0.1 that listens on every IPv4 address of the machine."""
+    return PageAddress.serving(zone_ip="127.0.0.1", listen="0.0.0.0", port=port, names=names)
+
+
+def _get(host: str) -> bytes:
+    return f"GET /api/v1/status HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode()
+
+
+async def test_a_wildcard_page_names_the_zone_address_and_says_it_listens_everywhere() -> None:
+    port = _free_port()
+    logs: list[str] = []
+    server = open_page_server(
+        address=_everywhere(port), access=LOOPBACK, house=FakeHouse(), log=lambda _kind, text: logs.append(text)
+    )
+    task = asyncio.create_task(server.serve())
+    try:
+        await _until_listening(port)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert [line for line in logs if line.startswith("page: http")] == [
+        f"page: http://127.0.0.1:{port}/ (listening on all addresses: 0.0.0.0) for 127.0.0.0/8"
+    ]
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS answers 127.0.0.2 only once lo0 is given that alias")
+async def test_a_wildcard_page_answers_an_allowed_peer_on_another_address_it_is_named_by() -> None:
+    """The tailnet case on loopback: 127.0.0.2 stands for an address the zone does not bind."""
+    port = _free_port()
+    server = open_page_server(
+        address=_everywhere(port, names=("127.0.0.2",)), access=LOOPBACK, house=FakeHouse(), log=lambda _k, _t: None
+    )
+    task = asyncio.create_task(server.serve())
+    try:
+        await _until_listening(port)
+        elsewhere = await _exchange(port, _get(f"127.0.0.2:{port}"), at="127.0.0.2")
+        on_the_zone_address = await _exchange(port, _get(f"127.0.0.1:{port}"))
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert elsewhere.startswith(b"HTTP/1.1 200"), elsewhere[:80]
+    assert on_the_zone_address.startswith(b"HTTP/1.1 200"), on_the_zone_address[:80]
+
+
+async def test_a_wildcard_page_still_refuses_a_peer_outside_the_subnets() -> None:
+    port = _free_port()
+    logs: list[str] = []
+    server = open_page_server(
+        address=_everywhere(port), access=ELSEWHERE, house=FakeHouse(), log=lambda _kind, text: logs.append(text)
+    )
+    task = asyncio.create_task(server.serve())
+    try:
+        await _until_listening(port)
+        answer = await _exchange(port, _get(f"127.0.0.1:{port}"))
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert answer.startswith(b"HTTP/1.1 403"), answer[:80]
+    assert "page: refused 127.0.0.1, outside web.allowed_subnets" in logs
+
+
+@pytest.mark.parametrize("host", ["0.0.0.0", "0.0.0.0:{port}", "evil.example"])
+async def test_a_wildcard_page_misdirects_a_host_naming_the_wildcard(host: str) -> None:
+    port = _free_port()
+    server = open_page_server(address=_everywhere(port), access=LOOPBACK, house=FakeHouse(), log=lambda _k, _t: None)
+    task = asyncio.create_task(server.serve())
+    try:
+        await _until_listening(port)
+        answer = await _exchange(port, _get(host.format(port=port)))
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert answer.startswith(b"HTTP/1.1 421"), answer[:80]
+
+
+async def test_a_wildcard_page_binds_beside_a_zone_listening_on_its_own_address() -> None:
+    with socket.socket() as zone:
+        zone.bind(("127.0.0.1", 0))
+        zone.listen()
+        zone_port = int(zone.getsockname()[1])
+        port = _free_port()
+        server = open_page_server(
+            address=_everywhere(port), access=LOOPBACK, house=FakeHouse(), log=lambda _k, _t: None
+        )
+        task = asyncio.create_task(server.serve())
+        try:
+            await _until_listening(port)
+            answer = await _exchange(port, _get(f"127.0.0.1:{port}"))
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        assert answer.startswith(b"HTTP/1.1 200"), answer[:80]
+        assert zone_port != port
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows SO_REUSEADDR lets a wildcard bind share a taken port")
+async def test_a_wildcard_page_on_the_zone_s_port_is_a_page_server_error_naming_the_wildcard() -> None:
+    """Why web.port may not be a zone port even when the page listens elsewhere: the wildcard covers it."""
+    with socket.socket() as zone:
+        zone.bind(("127.0.0.1", 0))
+        zone.listen()
+        port = int(zone.getsockname()[1])
+        server = open_page_server(
+            address=_everywhere(port), access=LOOPBACK, house=FakeHouse(), log=lambda _k, _t: None
+        )
+        with pytest.raises(PageServerError, match=f"^cannot listen on 0.0.0.0:{port}: taken$"):
+            await asyncio.wait_for(server.serve(), timeout=10)

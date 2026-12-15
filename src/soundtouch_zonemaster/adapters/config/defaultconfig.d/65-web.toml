@@ -1,12 +1,27 @@
 # The house's web page: browse the station library, find a station, see what the house plays.
 #
-# The zone service serves it itself, on the address it binds for the zone (zone.bind_ip) and the
-# port below. It has no login: who may open it is decided by the address a connection comes from,
-# and nothing else. A header such as X-Forwarded-For is never believed.
+# The zone service serves it itself, on the address it binds for the zone (zone.bind_ip), or on
+# bind_ip below, and the port below. It has no login: who may open it is decided by the address a
+# connection comes from, and nothing else. A header such as X-Forwarded-For is never believed.
 #
 # Nothing here is on until allowed_subnets names a subnet: the shipped default opens no port.
 
 [web]
+
+# The address the page listens on: one IPv4 or IPv6 address, or 0.0.0.0 / :: for every address.
+#
+# Default: empty, so the page listens on zone.bind_ip, the address the speakers reach the zone on.
+# When to change it: the page should also be reachable on another address of the machine, such as
+# its Tailscale address. Listen everywhere and name that address among host_names, for example
+#   bind_ip = "0.0.0.0"
+#   host_names = ["100.64.0.1"]
+# zone.bind_ip stays as it is either way: the speakers connect back to it, and the page goes on
+# answering a browser that names it.
+# Consequence of getting it wrong: a name, a subnet, a port or an IPv6 zone (fe80::1%eth0) is
+# refused at startup by name. Listening wider opens nobody's door: allowed_subnets still decides
+# who may open the page, and a request naming 0.0.0.0 gets 421.
+#   env: SOUNDTOUCH_ZONEMASTER___WEB__BIND_IP
+bind_ip = ""
 
 # The port the page answers on (1 to 65535).
 #

@@ -199,6 +199,7 @@ class ServiceOptionsInput(BaseModel):
     library_fallback_tries: int = LIBRARY_FALLBACK_TRIES
     library_ask_again_s: float = LIBRARY_ASK_AGAIN_S
     # The web settings carry no bound here either: ServiceOptions.__post_init__ decides them.
+    web_bind_ip: str = ""
     web_port: int = WEB_PORT
     web_allowed_subnets: tuple[str, ...] = ()
     web_host_names: tuple[str, ...] = ()
@@ -356,6 +357,7 @@ class ServiceOptionsInput(BaseModel):
             library_no_audio_s=self.library_no_audio_s,
             library_fallback_tries=self.library_fallback_tries,
             library_ask_again_s=self.library_ask_again_s,
+            web_bind_ip=self.web_bind_ip,
             web_port=self.web_port,
             web_allowed_subnets=self.web_allowed_subnets,
             web_host_names=self.web_host_names,

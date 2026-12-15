@@ -23,7 +23,15 @@ from ..domain.longpress import HOLD_THRESHOLD_DEFAULT_S
 from ..domain.membership import UNREACHABLE_TIMEOUT_S
 from ..domain.preferences import FADE_DEFAULT_S, HousePreferences, PreferenceName
 from ..domain.switch import POLL_S
-from ..domain.webaccess import AllowedSubnets, HostNameError, PageAddress, SubnetError, parse_host_names
+from ..domain.webaccess import (
+    AllowedSubnets,
+    HostNameError,
+    ListenAddressError,
+    PageAddress,
+    SubnetError,
+    parse_host_names,
+    parse_listen_address,
+)
 from .outcome import ExitCode, OptionsError, device_id_or_refuse, preference_or_refuse, tcp_port_or_refuse
 
 if TYPE_CHECKING:
@@ -95,7 +103,7 @@ MPD_PORT = 6600
 """MPD's own default control port, and what a house that has not changed it answers on."""
 
 WEB_PORT = 8400
-"""Where the house's web page answers, on ``bind_ip``, once ``web.allowed_subnets`` names a subnet.
+"""Where the house's web page answers, on ``bind_ip`` or ``web.bind_ip``, once ``web.allowed_subnets`` names a subnet.
 
 Clear of every port the house's machine was seen to use: the zone's five, MPD's control and httpd
 ports, the registry's. A deployment checks it is free before turning the page on."""
@@ -270,6 +278,21 @@ def host_names_or_refuse(given: Iterable[str]) -> tuple[str, ...]:
         raise OptionsError(message, exit_code=ExitCode.REFUSED) from None
 
 
+def _listen_address_or_refuse(given: str) -> str:
+    """The page's own listen address written canonically, empty kept empty, or refused naming ``web.bind_ip``.
+
+    Empty is the absent setting, not an address: the page then binds ``bind_ip`` exactly as it did
+    before the setting existed.
+    """
+    if not given:
+        return ""
+    try:
+        return parse_listen_address(given)
+    except ListenAddressError as exc:
+        message = f"refused: web.bind_ip {exc}"
+        raise OptionsError(message, exit_code=ExitCode.REFUSED) from None
+
+
 def _web_or_refuse(options: ServiceOptions) -> tuple[str, ...]:
     """Refuse a web port the zone or MPD uses, then hand back the subnets written canonically."""
     tcp_port_or_refuse(options.web_port, what="the web port")
@@ -440,8 +463,15 @@ class ServiceOptions:
     """How many further stations of the same shelf the house asks when the dialled one gives no audio."""
     library_ask_again_s: float = LIBRARY_ASK_AGAIN_S
     """How long after a remembered library number found no audio its shelf is asked again, in seconds."""
+    web_bind_ip: str = ""
+    """Where the house's web page listens; empty listens on ``bind_ip`` (``PageAddress.serving``).
+
+    Its own setting because ``bind_ip`` is also the address the zone writes into what the speakers
+    connect back to, so it must stay one concrete LAN address, while the page may want every
+    address of the machine (``0.0.0.0``), a tailnet's among them. Who may open it is still decided
+    by ``web_allowed_subnets`` and the ``Host`` check alone."""
     web_port: int = WEB_PORT
-    """The port the house's web page answers on, on ``bind_ip``."""
+    """The port the house's web page answers on, on ``bind_ip`` or ``web_bind_ip``."""
     web_allowed_subnets: tuple[str, ...] = ()
     """The subnets whose hosts may open the page (``domain/webaccess.py``); empty means no page."""
     web_host_names: tuple[str, ...] = ()
@@ -466,6 +496,8 @@ class ServiceOptions:
         The web page's port, subnets and host names arrived after the library's settings, so they
         are checked last; the subnets and names are HELD as their checks write them, the subnets
         in canonical form, so the record compares equal however the configuration spelled them.
+        The page's own listen address arrived after those and is checked after them, held the same
+        way (``::0`` is held as ``::``).
 
         Whether the state file's directory exists is NOT checked here: it is a question
         about the machine rather than about the option set, and it is refused at the CLI
@@ -482,6 +514,7 @@ class ServiceOptions:
         _library_timings_or_refuse(self)
         _hold(self, "web_allowed_subnets", _web_or_refuse(self))
         _hold(self, "web_host_names", host_names_or_refuse(self.web_host_names))
+        _hold(self, "web_bind_ip", _listen_address_or_refuse(self.web_bind_ip))
 
     @property
     def shelf_order(self) -> ShelfOrder:
@@ -514,8 +547,10 @@ class ServiceOptions:
 
     @property
     def page_address(self) -> PageAddress:
-        """Where the page listens (``bind_ip``, ``web_port``) and the names it answers to."""
-        return PageAddress(host=self.bind_ip, port=self.web_port, names=self.web_host_names)
+        """Where the page listens (``web_bind_ip``, else ``bind_ip``; ``web_port``) and the names it answers to."""
+        return PageAddress.serving(
+            zone_ip=self.bind_ip, listen=self.web_bind_ip, port=self.web_port, names=self.web_host_names
+        )
 
     @property
     def preferences(self) -> HousePreferences:

@@ -11,6 +11,10 @@ and a house opts in by naming its own subnets.
 The ``Host`` header is the one thing a request says about itself that IS judged, and only to refuse:
 a browser writes there the name it was given, so a page on another site whose own name was pointed
 at this address (DNS rebinding) names that site, and is refused even from an allowed peer.
+
+Where the page LISTENS and what it is CALLED are two things once it listens on a wildcard (``0.0.0.0``
+or ``::``): a wildcard is no address a browser can open, so the page is then named by the zone's own
+address, and a ``Host`` naming the wildcard is refused like any other unknown name.
 """
 
 import ipaddress
@@ -26,9 +30,11 @@ __all__ = [
     "MAX_SUBNETS",
     "AllowedSubnets",
     "HostNameError",
+    "ListenAddressError",
     "PageAddress",
     "SubnetError",
     "parse_host_names",
+    "parse_listen_address",
 ]
 
 MAX_SUBNETS: Final = 32
@@ -43,6 +49,9 @@ MAX_HOST_NAMES: Final = 16
 _MAX_HOST_NAME_CHARS: Final = 253
 """The longest name DNS can carry, written without its trailing dot."""
 
+_MAX_LISTEN_CHARS: Final = 45
+"""Longer than any address literal without a zone (an IPv6 one with an embedded IPv4 is at most 45)."""
+
 _LABEL: Final = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 """One dot-separated part of a host name: ASCII lower case, digits and inner hyphens, 1 to 63 long."""
 
@@ -55,6 +64,10 @@ class SubnetError(ValueError):
 
 class HostNameError(ValueError):
     """A configured host name that is not one; the message says what was wrong and quotes it."""
+
+
+class ListenAddressError(ValueError):
+    """A configured listen address that is not one; the message quotes it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,6 +178,33 @@ def _host_name_or_refuse(text: object) -> str:
     return text
 
 
+def parse_listen_address(text: object) -> str:
+    """``text`` written canonically when it is one IPv4 or IPv6 address, the wildcards included.
+
+    Only a literal: a name would be resolved at bind time, to whatever the resolver says then. An
+    IPv6 address with a zone (``fe80::1%eth0``) is refused too: a browser writes the zone into
+    ``Host`` as ``%25eth0``, so the page would answer no request it was opened by.
+    """
+    refusal = f"{text!r} is not an IPv4 or IPv6 address (no name, no prefix, no port, no zone)"
+    if not isinstance(text, str) or not 0 < len(text) <= _MAX_LISTEN_CHARS:
+        raise ListenAddressError(refusal)
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        raise ListenAddressError(refusal) from None
+    if isinstance(address, ipaddress.IPv6Address) and address.scope_id is not None:
+        raise ListenAddressError(refusal)
+    return str(address)
+
+
+def _is_wildcard(host: str) -> bool:
+    """Whether ``host`` is ``0.0.0.0`` or ``::`` in any spelling; a name or no address at all is not."""
+    try:
+        return ipaddress.ip_address(host).is_unspecified
+    except ValueError:
+        return False
+
+
 @dataclass(frozen=True, slots=True)
 class PageAddress:
     """Where the page listens, and every name a browser may give it in the ``Host`` header.
@@ -176,13 +216,43 @@ class PageAddress:
     """
 
     host: str
+    """The address the page is called by: in its URL and among the ``Host`` values it answers."""
     port: int
     names: tuple[str, ...] = ()
+    listen: str = ""
+    """Where the socket binds; empty binds ``host``. A wildcard here leaves ``host`` naming the page."""
     _accepted: frozenset[str] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         bare = (_literal(self.host).lower(), *self.names)
         object.__setattr__(self, "_accepted", frozenset((*bare, *(f"{name}:{self.port}" for name in bare))))
+
+    @classmethod
+    def serving(cls, *, zone_ip: str, listen: str, port: int, names: tuple[str, ...]) -> PageAddress:
+        """The page for a zone on ``zone_ip`` whose own listen address is ``listen`` (empty: none).
+
+        No listen address is the page as it always was, on the zone's address and called by it. A
+        wildcard binds every address and is still called by the zone's, the one address of the
+        machine this program knows a browser can reach. Any other address is where the page is,
+        and the zone's address is then not one of its names: nothing listens for the page there.
+        """
+        if not listen:
+            return cls(host=zone_ip, port=port, names=names)
+        return cls(host=zone_ip if _is_wildcard(listen) else listen, port=port, names=names, listen=listen)
+
+    @property
+    def bind_host(self) -> str:
+        """The address the page's socket binds."""
+        return self.listen or self.host
+
+    @property
+    def listens_everywhere(self) -> bool:
+        """Whether the page's own listen address is a wildcard, so it is reached on every address.
+
+        Asked of ``listen`` alone: with none, the page binds the zone's address whatever that is,
+        and says so exactly as it always did.
+        """
+        return bool(self.listen) and _is_wildcard(self.listen)
 
     @property
     def url(self) -> str:

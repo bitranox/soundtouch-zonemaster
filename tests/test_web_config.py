@@ -11,6 +11,7 @@ from soundtouch_zonemaster.adapters.config.settings_map import SETTINGS, service
 from soundtouch_zonemaster.adapters.soundtouch import connections
 from soundtouch_zonemaster.application.options import WEB_PORT, ZONE_PORTS, ServiceOptions
 from soundtouch_zonemaster.application.outcome import ExitCode, OptionsError
+from soundtouch_zonemaster.domain.webaccess import PageAddress
 
 
 def _web_record(tmp_path: Path, **web: object) -> ServiceOptions:
@@ -32,17 +33,73 @@ def _web_record(tmp_path: Path, **web: object) -> ServiceOptions:
     )
 
 
-def test_the_web_scope_holds_the_port_the_subnets_and_the_names() -> None:
+def test_the_web_scope_holds_the_listen_address_the_port_the_subnets_and_the_names() -> None:
     web = sorted(path for path in SETTINGS if path.startswith("web."))
-    assert web == ["web.allowed_subnets", "web.host_names", "web.port"]
+    assert web == ["web.allowed_subnets", "web.bind_ip", "web.host_names", "web.port"]
     names = {field.name for field in dataclasses.fields(ServiceOptions)}
-    assert {name for name in names if name.startswith("web_")} == {"web_port", "web_allowed_subnets", "web_host_names"}
+    assert {name for name in names if name.startswith("web_")} == {
+        "web_bind_ip",
+        "web_port",
+        "web_allowed_subnets",
+        "web_host_names",
+    }
 
 
 def test_the_shipped_settings_leave_the_page_off(isolated_config_layers: Path, tmp_path: Path) -> None:
     options = _web_record(tmp_path)
     assert (options.web_port, options.web_allowed_subnets, options.web_host_names) == (WEB_PORT, (), ())
     assert not options.page_access.page_is_on
+
+
+@pytest.mark.parametrize("given", [None, ""])
+def test_no_listen_address_leaves_the_page_on_the_zone_address(
+    isolated_config_layers: Path, tmp_path: Path, given: str | None
+) -> None:
+    """Absent and empty are one case: the page binds zone.bind_ip and is the record it always was."""
+    options = _web_record(tmp_path) if given is None else _web_record(tmp_path, bind_ip=given)
+    assert options.web_bind_ip == ""
+    assert options.page_address == PageAddress(host="192.0.2.1", port=WEB_PORT)
+    assert options.page_address.bind_host == "192.0.2.1"
+
+
+@pytest.mark.parametrize(("given", "held"), [("0.0.0.0", "0.0.0.0"), ("::0", "::")])
+def test_a_wildcard_listen_address_reaches_the_page_and_the_zone_address_still_names_it(
+    isolated_config_layers: Path, tmp_path: Path, given: str, held: str
+) -> None:
+    options = _web_record(tmp_path, bind_ip=given, host_names=["100.64.0.1"])
+    assert options.web_bind_ip == held
+    page = options.page_address
+    assert (page.bind_host, page.host, page.listens_everywhere) == (held, "192.0.2.1", True)
+    assert page.allows_host("192.0.2.1:8400")
+    assert page.allows_host("100.64.0.1:8400")
+    assert not page.allows_host("0.0.0.0:8400")
+    assert options.bind_ip == "192.0.2.1"
+
+
+def test_the_listen_address_is_read_from_the_environment(
+    isolated_config_layers: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SOUNDTOUCH_ZONEMASTER___WEB__BIND_IP", "0.0.0.0")
+    assert _web_record(tmp_path).web_bind_ip == "0.0.0.0"
+
+
+@pytest.mark.parametrize("given", ["localhost", "192.0.2.0/24", "fe80::1%eth0", " 0.0.0.0"])
+def test_a_listen_address_that_is_no_address_literal_is_refused_by_name(
+    isolated_config_layers: Path, tmp_path: Path, given: str
+) -> None:
+    with pytest.raises(OptionsError, match=r"^refused: web\.bind_ip .* is not an IPv4 or IPv6 address") as caught:
+        _web_record(tmp_path, bind_ip=given)
+    assert caught.value.exit_code is ExitCode.REFUSED
+
+
+@pytest.mark.parametrize("given", [0, 3232235521])
+def test_a_listen_address_written_as_a_number_is_refused_by_name(
+    isolated_config_layers: Path, tmp_path: Path, given: int
+) -> None:
+    """A TOML number is no address, though ``ipaddress`` would read an int as one."""
+    with pytest.raises(OptionsError, match=rf"^refused: web\.bind_ip '{given}' is not an IPv4") as caught:
+        _web_record(tmp_path, bind_ip=given)
+    assert caught.value.exit_code is ExitCode.REFUSED
 
 
 def test_configured_subnets_reach_the_record_written_back_canonically(

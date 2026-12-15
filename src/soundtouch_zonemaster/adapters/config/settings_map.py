@@ -62,6 +62,7 @@ SETTINGS: Mapping[str, str] = {
     "library.no_audio_s": "library_no_audio_s",
     "library.fallback_tries": "library_fallback_tries",
     "library.ask_again_s": "library_ask_again_s",
+    "web.bind_ip": "web_bind_ip",
     "web.port": "web_port",
     "web.allowed_subnets": "web_allowed_subnets",
     "web.host_names": "web_host_names",
