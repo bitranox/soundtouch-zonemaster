@@ -33,11 +33,24 @@ silently writes `off` over that stops the music with nobody having touched a spe
 that exists without a switch row reads as ON, so that counts as set too: only a database this run
 creates is seeded, with OFF, or with the word of an old ``zone.switch`` beside it.
 
+The venv runs on a uv-managed CPython 3.15 (``uv venv --python 3.15 --managed-python``), never on
+the machine's own Python: the distribution's interpreter is whatever version it ships, and this
+program needs 3.15. A venv that exists on any other version is replaced (``--clear``) rather than
+installed into, because a wheel cannot change the interpreter a venv was built on. uv keeps the
+managed interpreter in ITS Python directory for the user running this - ``uv python dir`` prints
+it: ``$UV_PYTHON_INSTALL_DIR`` when set, else ``$XDG_DATA_HOME/uv/python``, else
+``~/.local/share/uv/python``, so ``/root/.local/share/uv/python`` for a deploy run as root - and
+the venv's ``python`` is a link into it (the minor-version directory, which ``uv python upgrade``
+moves to a new patch release). So the unit must run as a user that may read that directory
+(the house's unit has no ``User=`` and runs as root), and removing that interpreter with ``uv
+python uninstall`` takes the service's Python with it.
+
 The systemd unit that runs what this installs belongs to the machine's own configuration, not to
 this repository: systemd configuration is a property of the machine, the program a property of
 this one.
 """
 
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -58,6 +71,9 @@ STATE_DIR = Path("/var/lib/zonemaster")
 """The house database, unless a config layer names another. The unit declares it as its
 StateDirectory, so systemd creates and owns it; this creates it too, so a first install can put
 the database there before any start."""
+
+PYTHON = "3.15"
+"""The interpreter the service's venv is built on, a uv-managed CPython of this minor version."""
 
 HELPER = Path(__file__).with_name("service_venv.py")
 """The script the new venv's python runs to reach the house database; shipped beside this one."""
@@ -100,6 +116,15 @@ class Install:
         return self.venv / "bin" / "python"
 
     @property
+    def venv_argv(self) -> list[str]:
+        """The command that builds the venv on a uv-managed CPython 3.15, replacing whatever is there.
+
+        ``--clear`` because this runs only when the venv is missing or on another Python, and uv
+        refuses to create a venv over an existing one or a non-empty directory without it.
+        """
+        return ["uv", "venv", "--python", PYTHON, "--managed-python", "--clear", str(self.venv)]
+
+    @property
     def switch(self) -> Path:
         """The switch file from before the database: never written, only read for its word."""
         return self.state_dir / "zone.switch"
@@ -126,10 +151,12 @@ class Install:
 @dataclass(frozen=True)
 class Steps:
     """What this machine still needs. The wheel is always installed and the switch always seeded
-    (the seed decides for itself, from the database); the rest is what is missing."""
+    (the seed decides for itself, from the database); the rest is what is missing or wrong."""
 
     create_venv: bool
     create_state_dir: bool
+    replace_venv: bool = False
+    """The venv is there, but on another Python than :data:`PYTHON`: it is built again."""
 
 
 @dataclass(frozen=True)
@@ -169,11 +196,36 @@ class Report(BaseModel):
 
 
 def plan(install: Install) -> Steps:
-    """Read the machine and say what is missing. Touches nothing."""
+    """Read the machine and say what is missing or on the wrong Python. Touches nothing."""
+    present = install.python.exists()
     return Steps(
-        create_venv=not install.python.exists(),
+        create_venv=not present,
         create_state_dir=not install.state_dir.is_dir(),
+        replace_venv=present and venv_python(install.venv) != PYTHON,
     )
+
+
+_MAJOR_MINOR = re.compile(r"(?P<major_minor>[0-9]+\.[0-9]+)")
+"""The leading ``major.minor``; the digits are greedy, so ``3.150`` stays ``3.150`` and is not ``3.15``."""
+
+
+def venv_python(venv: Path) -> str | None:
+    """The ``major.minor`` the venv was built on, from its ``pyvenv.cfg``; None when it does not say.
+
+    uv writes ``version_info`` (``3.15``, or ``3.14.4`` for a venv built on an unnamed interpreter)
+    and the stdlib's ``venv`` writes ``version``; either is read. A venv whose file is missing,
+    unreadable or names neither answers None, which :func:`plan` treats like any other wrong Python.
+    """
+    try:
+        text = (venv / "pyvenv.cfg").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    for line in text.splitlines():
+        key, sep, value = line.partition("=")
+        if sep and key.strip() in {"version_info", "version"}:
+            version = _MAJOR_MINOR.match(value.strip())
+            return None if version is None else version["major_minor"]
+    return None
 
 
 def timeout_for(argv: Sequence[str]) -> float:
@@ -221,8 +273,8 @@ def apply(install: Install, steps: Steps, *, run: Runner = run_command, helper: 
     if steps.create_state_dir:
         install.state_dir.mkdir(parents=True, exist_ok=True)
         changed.append("state_dir")
-    if steps.create_venv:
-        _must(run, ["uv", "venv", str(install.venv)])
+    if steps.create_venv or steps.replace_venv:
+        _must(run, install.venv_argv)
         changed.append("venv")
     _must(
         run,

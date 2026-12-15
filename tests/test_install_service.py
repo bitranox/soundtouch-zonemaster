@@ -18,6 +18,7 @@ one thing that script needs). Only `uv` is faked.
 
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -34,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from install_service import (
     COMMAND_TIMEOUT_S,
     INSTALL_TIMEOUT_S,
+    PYTHON,
     CommandTimedOutError,
     Install,
     Ran,
@@ -42,6 +44,7 @@ from install_service import (
     plan,
     run_command,
     timeout_for,
+    venv_python,
 )
 
 _DATABASE_URL_ENV = "SOUNDTOUCH_ZONEMASTER___DATABASE__URL"
@@ -132,13 +135,71 @@ def test_a_fresh_machine_gets_every_piece(tmp_path: Path) -> None:
     assert steps.create_state_dir
 
 
-def test_a_venv_that_is_already_there_is_kept(tmp_path: Path) -> None:
-    """An update installs the new wheel into the venv that exists; it does not start over."""
-    install = _install(tmp_path)
+def _venv(install: Install, pyvenv_cfg: str | None) -> None:
+    """A venv as far as :func:`plan` looks: its python, and its ``pyvenv.cfg`` unless None."""
     (install.prefix / ".venv" / "bin").mkdir(parents=True)
     install.python.write_text("#!/bin/sh\n", encoding="utf-8")
+    if pyvenv_cfg is not None:
+        (install.venv / "pyvenv.cfg").write_text(pyvenv_cfg, encoding="utf-8")
 
-    assert not plan(install).create_venv
+
+@pytest.mark.parametrize(
+    "pyvenv_cfg",
+    [
+        "home = /root/.local/share/uv/python/cpython-3.15-linux-x86_64-gnu/bin\nversion_info = 3.15\n",
+        "home = /usr/bin\nimplementation = CPython\nversion_info = 3.15.3\n",
+        "home = /usr/bin\nversion = 3.15.0\n",
+    ],
+)
+def test_a_venv_already_on_python_3_15_is_kept(tmp_path: Path, pyvenv_cfg: str) -> None:
+    """An update installs the new wheel into the venv that exists; it does not start over."""
+    install = _install(tmp_path)
+    _venv(install, pyvenv_cfg)
+
+    steps = plan(install)
+
+    assert not steps.create_venv
+    assert not steps.replace_venv
+
+
+@pytest.mark.parametrize(
+    "pyvenv_cfg",
+    [
+        "home = /usr/bin\nimplementation = CPython\nuv = 0.9.2\nversion_info = 3.14.4\n",
+        "home = /usr/bin\nversion = 3.12.3\n",
+        "home = /usr/bin\nversion_info = 3.150.1\n",
+        "home = /usr/bin\n",
+        None,
+    ],
+    ids=["uv-3.14", "stdlib-3.12", "3.150-is-not-3.15", "no-version-line", "no-pyvenv-cfg"],
+)
+def test_a_venv_on_any_other_python_is_built_again(tmp_path: Path, pyvenv_cfg: str | None) -> None:
+    """A wheel cannot move a venv to another interpreter, so the venv itself is replaced."""
+    install = _install(tmp_path)
+    _venv(install, pyvenv_cfg)
+    recorder = Recorder()
+
+    steps = plan(install)
+    report = apply(install, steps, run=recorder)
+
+    assert not steps.create_venv
+    assert steps.replace_venv
+    assert [argv for argv in recorder.calls if argv[1:2] == ["venv"]] == [install.venv_argv]
+    assert "--clear" in install.venv_argv, "uv refuses to build over an existing venv without it"
+    assert "venv" in report.changed
+
+
+def test_the_version_is_read_from_a_pyvenv_cfg_that_uv_itself_wrote(tmp_path: Path) -> None:
+    """The parser is held to the real producer: ``uv venv`` on this interpreter, no download."""
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("uv is not on the PATH")
+    venv = tmp_path / "venv"
+    subprocess.run(  # noqa: S603 - argv list: uv, its own flags, and a path this test made
+        [uv, "venv", "--quiet", "--no-config", "--python", sys.executable, str(venv)], check=True, timeout=120
+    )
+
+    assert venv_python(venv) == f"{sys.version_info.major}.{sys.version_info.minor}"
 
 
 def test_a_fresh_machine_starts_with_the_switch_off_in_the_database(tmp_path: Path) -> None:
@@ -243,7 +304,10 @@ def test_the_wheel_is_installed_into_this_prefix_s_own_interpreter(tmp_path: Pat
 
     venv_call = [argv for argv in recorder.calls if argv[1:2] == ["venv"]]
     install_call = [argv for argv in recorder.calls if argv[1:3] == ["pip", "install"]]
-    assert venv_call == [["uv", "venv", str(install.prefix / ".venv")]]
+    assert venv_call == [
+        ["uv", "venv", "--python", PYTHON, "--managed-python", "--clear", str(install.prefix / ".venv")]
+    ], "a uv-managed CPython 3.15, never the machine's own Python"
+    assert PYTHON == "3.15"
     assert install_call, "the wheel has to be installed"
     assert "--python" in install_call[0], "never the interpreter uv happens to find"
     assert install_call[0][install_call[0].index("--python") + 1] == str(install.python)
@@ -375,7 +439,7 @@ def test_a_command_that_does_not_finish_is_killed_and_named() -> None:
     ("argv", "bound"),
     [
         (["uv", "pip", "install", "--python", "p", "w.whl"], INSTALL_TIMEOUT_S),
-        (["uv", "venv", "/opt/zonemaster/.venv"], INSTALL_TIMEOUT_S),
+        (["uv", "venv", "--python", "3.15", "--managed-python", "--clear", "/opt/zonemaster/.venv"], INSTALL_TIMEOUT_S),
         (["uv", "--version"], COMMAND_TIMEOUT_S),
         (["systemctl", "stop", "soundtouch-multiroom.service"], COMMAND_TIMEOUT_S),
     ],

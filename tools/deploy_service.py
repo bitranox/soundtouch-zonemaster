@@ -24,7 +24,8 @@ The steps, in the order that matters:
    whose master has gone. If the zone does not empty in time nothing else happens: the switch is
    put back, the unit keeps running, and the answer is exit 1.
 4. **Stop** the unit.
-5. **Install**, which is ``install_service.py``'s own ``apply`` - not a second copy of it.
+5. **Install**, which is ``install_service.py``'s own ``apply`` - not a second copy of it. A venv
+   on any Python but a uv-managed CPython 3.15 is built again there before the wheel goes in.
 6. **Check the venv** holds exactly one of this program's distributions and none of the console
    scripts an earlier name left behind: a new wheel never removes the old distribution, and a unit
    naming a superseded script starts cleanly on the OLD code while the deploy reports success.
