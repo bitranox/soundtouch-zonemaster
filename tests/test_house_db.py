@@ -876,7 +876,7 @@ def test_a_wrong_password_on_postgresql_is_refused_without_repeating_it(
 
 _TEXT_TOKENS = frozenset({tokenize.STRING, tokenize.FSTRING_MIDDLE})
 """Where a setting's name can be written in a module: a string, a docstring, or the text of an
-f-string, which tokenizes into pieces of its own since Python 3.12."""
+f-string, which tokenizes into pieces of its own (``FSTRING_MIDDLE``)."""
 
 _A_DATABASE_SETTING = re.compile(r"\bdatabase\.\w+")
 

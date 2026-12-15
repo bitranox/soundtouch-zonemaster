@@ -779,8 +779,8 @@ class OpenPageServer(Protocol):
 
 RunService = Callable[["ServiceOptions"], "Coroutine[Any, Any, int]"]
 """Hold the house until stopped. The seam the service command's tests substitute. A coroutine
-rather than any awaitable, because the command hands it to ``asyncio.run``, which the 3.12 and
-3.13 stubs type as taking a coroutine."""
+rather than any awaitable, because the command hands it to ``asyncio.run``, which typeshed types
+as taking a coroutine."""
 
 RunZone = Callable[["Options"], "Coroutine[Any, Any, int]"]
 """One whole run of the prototype. The seam the run-loop tests substitute. A coroutine for the

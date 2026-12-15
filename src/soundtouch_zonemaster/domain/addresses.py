@@ -75,10 +75,6 @@ def is_public_host(host: str) -> bool:
     except ValueError:
         labels = host.split(".")
         return not (len(labels) <= _INET_ATON_PARTS and all(_NUMERIC_LABEL.fullmatch(label) for label in labels))
-    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
-        # 3.12.15 and 3.15 already judge ::ffff:a.b.c.d by its IPv4 part; earlier patch releases the
-        # floor admits judged the mapped range as a whole. Unwrapping gives every one the same verdict.
-        address = address.ipv4_mapped
     refused = (
         address.is_private,
         address.is_loopback,

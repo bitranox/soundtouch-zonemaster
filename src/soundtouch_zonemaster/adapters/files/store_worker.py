@@ -343,10 +343,9 @@ class StoreWorker:
         """Queue a call its caller cannot take back, and say its failure if the caller stopped waiting.
 
         The caller awaits ``outer``; the call itself is ``inner``, which nothing on the loop cancels.
-        A shield of its own rather than ``asyncio.shield``, because what that does with the failure
-        of a call whose awaiter left depends on the Python: 3.12 marks it retrieved and drops it
-        without a word, 3.13 and later hand it to the loop's exception handler, which writes a
-        traceback beside the house's own log. Here it is said once, in the log, on every version.
+        A shield of its own rather than ``asyncio.shield``, because that hands the failure of a call
+        whose awaiter left to the loop's exception handler, which writes a traceback beside the
+        house's own log. Here it is said once, in the log.
 
         ``counted`` marks a write, which leaves ``_writes_out`` when the call is answered - by the
         call, not by its caller, who may have stopped waiting long before.

@@ -2,9 +2,8 @@
 
 Every one of these is a string on the wire, so they are ``StrEnum``: a member compares and
 serialises exactly as the literal it replaces, which is what lets the speaker protocol stay
-byte-identical while the code stops repeating bare strings. The Python floor here is 3.12, so
-``enum.StrEnum`` is available and the ``class X(str, Enum)`` fallback -- whose ``f"{member}"``
-renders as ``X.MEMBER`` from 3.11 on -- is not in play.
+byte-identical while the code stops repeating bare strings. Not ``class X(str, Enum)``: its
+``f"{member}"`` renders as ``X.MEMBER``.
 
 The names come from a capture or a live run, never from reading a binary (research/REPORT.md).
 """

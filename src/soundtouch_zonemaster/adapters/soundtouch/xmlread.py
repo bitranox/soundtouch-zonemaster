@@ -6,8 +6,8 @@ exists rather than a bare ``ET.fromstring`` at each call site: one place decides
 parsed at all, and it answers ``None`` for everything it will not touch instead of raising into
 an event loop.
 
-What the stdlib already does, measured 2026-09-22 on Python 3.14.5 with expat 2.6.3 (service-host runs
-3.14.4 with expat 2.7.4), each case fed as the only content of a parse:
+What the stdlib already does, measured 2026-09-22 on Python 3.14.5 with expat 2.6.3, each case fed
+as the only content of a parse:
 
 * a billion-laughs document is refused by expat itself, ``limit on input amplification factor``,
   after 11 to 27 ms and up to 11.5 MiB, depending on how far it expands before the limit stops it;

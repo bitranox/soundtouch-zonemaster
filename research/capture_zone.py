@@ -18,8 +18,7 @@ host, and it fails at capture time, with the speakers on - so check it before yo
 session. Without the settings a run refuses no speaker, and says so on stderr before it starts.
 
 The boundary record below stays a frozen dataclass rather than a pydantic model: it validates
-what it needs to and there is no reason to churn code that is signed off. Needs Python 3.11 for
-``StrEnum``.
+what it needs to and there is no reason to churn code that is signed off.
 
 For each step it appends timestamped records to <out>/events.jsonl (HTTP answers, WebSocket
 frames, netstat snapshots) and keeps a tcpdump running on BOTH speakers, streamed over ssh into
