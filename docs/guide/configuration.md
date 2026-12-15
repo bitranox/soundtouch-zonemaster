@@ -23,7 +23,8 @@ config.d/50-dialling.toml    [dialling]    how a channel number is typed on the 
 config.d/55-volume.toml      [volume]      how long a joining box's volume takes to climb back up
 config.d/60-switch.toml      [switch]      how quickly the switch row in the house database
                                            is noticed
-config.d/65-web.toml         [web]         the web page: who may open it, its port, its names
+config.d/65-web.toml         [web]         the web page: who may open it, its address and port,
+                                           its names
 config.d/70-observer.toml    [observer]    each speaker's notification channel
 config.d/80-prototype.toml   [prototype]   the prototype master, and the boxes it must never touch
 config.d/90-mpd.toml         [mpd]         the Music Player Daemon beside the service
@@ -208,9 +209,11 @@ too, over the file value it replaces.
 
 ## The web page
 
-The page is off until `[web] allowed_subnets` names a subnet; `[web] port` (8400) and
-`[web] host_names` decide where it answers and by what names. What it shows, and what each of the
-three settings does, is in [Web interface](web-interface.md#turning-it-on).
+The page is off until `[web] allowed_subnets` names a subnet; `[web] bind_ip` (empty: the zone's
+own `zone.bind_ip`), `[web] port` (8400) and `[web] host_names` decide where it answers and by what
+names. Set `[web] bind_ip = "0.0.0.0"` to reach the page on every address of the machine, a tailnet's
+included, and name that address in `host_names`; `zone.bind_ip` stays the zone's. What it shows,
+and what each of the four settings does, is in [Web interface](web-interface.md#turning-it-on).
 
 ## Lifestyle consoles
 

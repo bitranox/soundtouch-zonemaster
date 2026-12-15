@@ -43,7 +43,8 @@ allowed_subnets = ["192.0.2.0/24"]
 | Setting               | Default | What it decides                                                                                                                 |
 |-----------------------|---------|---------------------------------------------------------------------------------------------------------------------------------|
 | `web.allowed_subnets` | `[]`    | the subnets whose computers and phones may open the page, each written `address/prefix`, at most 32; empty means no page at all |
-| `web.port`            | `8400`  | the port the page answers on; it listens on the service's `zone.bind_ip` and nowhere else                                       |
+| `web.port`            | `8400`  | the port the page answers on                                                                                                    |
+| `web.bind_ip`         | `""`    | the address the page listens on; empty means the service's `zone.bind_ip` and nowhere else, `0.0.0.0` every IPv4 address        |
 | `web.host_names`      | `[]`    | names a browser may open the page by, besides its address, in lower case, at most 16; for example `["radio.example.org"]`       |
 
 The page is then at `http://<zone.bind_ip>:8400/`, and the service says so once the port listens:
@@ -64,6 +65,35 @@ name in `web.host_names`. The page answers only to its own address, with or with
 to those names; any other name gets 421. That is what keeps a web site on the internet, opened in
 a browser in the house, from reaching the page through a name it pointed at the page's address
 (DNS rebinding).
+
+### Reaching it over Tailscale or another network
+
+As shipped the page listens on `zone.bind_ip` only, the address the speakers reach the zone on.
+To open it from another network of the same machine, a tailnet for example, let it listen on every
+address, allow that network, and name the address the browser there uses:
+
+```toml
+[web]
+bind_ip = "0.0.0.0"
+allowed_subnets = ["192.0.2.0/24", "100.64.0.0/10"]
+host_names = ["100.64.0.1"]
+```
+
+`100.64.0.1` stands for the machine's own tailnet address (`tailscale ip -4` prints it); add its
+MagicDNS name too if you open the page by that. `zone.bind_ip` stays as it is: the speakers connect
+back to it, and the page still answers a browser that names it. Listening on every address opens
+nobody's door by itself: who may open the page is still decided by `allowed_subnets` and the names
+above, and a request naming `0.0.0.0` gets 421. The log then names the usable address and says the
+page listens on all of them:
+
+```
+page: http://192.0.2.10:8400/ (listening on all addresses: 0.0.0.0) for 192.0.2.0/24, 100.64.0.0/10
+```
+
+`web.bind_ip` takes one IPv4 or IPv6 address, or `::` for every IPv6 address (and IPv4 where the
+machine's IPv6 sockets also take IPv4, the Linux default). Any other single address makes the page
+listen there and be called by it instead of `zone.bind_ip`. A name, a subnet, a port or an IPv6
+zone (`fe80::1%eth0`) is refused at startup by name, exit 1.
 
 ## Who may open it
 

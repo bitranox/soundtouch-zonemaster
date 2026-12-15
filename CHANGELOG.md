@@ -188,6 +188,16 @@ All notable changes to this project are documented here. The format follows
   40030) or MPD's control port is refused at startup by name. A port something else holds does not
   stop the house: one line says `page: not served, the house runs on without it: cannot listen on
   192.0.2.10:8400: taken`, and the zone is held as before.
+- `web.bind_ip` (`SOUNDTOUCH_ZONEMASTER___WEB__BIND_IP`), the page's own listen address, so the
+  page can be reached on another address of the machine, a tailnet's for example, while
+  `zone.bind_ip` stays the one LAN address the speakers connect back to. Empty, as shipped, the
+  page listens on `zone.bind_ip` exactly as before. `0.0.0.0` or `::` binds every address; the page
+  is still named by `zone.bind_ip`, in its log line (`page: http://192.0.2.10:8400/ (listening on
+  all addresses: 0.0.0.0) for 192.0.2.0/24`) and among the `Host` values it answers, and a request
+  naming the wildcard gets 421. Any other address is where the page listens and the name it
+  answers to. A name, a subnet, a port, a number or an IPv6 address with a zone is refused at
+  startup by name, exit 1. Who may open the page is still `allowed_subnets` and `host_names`, which
+  takes an IPv4 address such as `100.64.0.1` as a name.
 - Who may open the page is decided by the TCP peer's address alone; `X-Forwarded-For` is never
   believed. A peer outside `allowed_subnets` gets 403 on every path, and the log names its address
   once (`page: refused 198.51.100.7, outside web.allowed_subnets`). A `Host` that is neither the
