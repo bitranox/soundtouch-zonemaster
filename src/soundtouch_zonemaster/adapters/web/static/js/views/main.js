@@ -32,6 +32,7 @@ export async function refreshStatus() {
 
 function paintAll(status) {
   document.body.classList.toggle("house-on", status.house_on);
+  document.body.classList.toggle("zone-plays", zonePlays(status));
   if (shown?.view.alive()) paintMain(status);
   paintAside(status);
 }
@@ -48,6 +49,17 @@ function houseLine(status) {
   return plural("main.inGroupN", status.speakers.filter((one) => one.state === "in_multiroom").length);
 }
 
+/** Whether the zone is audible: the house is on and at least one box is in multiroom. A box on its
+ * own plays its own channel, never the zone's, so it does not count. */
+export function zonePlays(status) {
+  return status.house_on && status.speakers.some((one) => one.state === "in_multiroom");
+}
+
+function nowLabel(status) {
+  if (!status.house_on) return t("main.stopped");
+  return t(zonePlays(status) ? "main.nowPlaying" : "main.selected");
+}
+
 export function nowCard(status, line) {
   const now = status.now;
   const name = now.name ?? t("main.nothing");
@@ -58,7 +70,7 @@ export function nowCard(status, line) {
     el(
       "div",
       { class: "now-text" },
-      el("span", { class: "now-label" }, t(status.house_on ? "main.nowPlaying" : "main.stopped")),
+      el("span", { class: "now-label" }, nowLabel(status)),
       el("div", { class: "now-name-row" }, el("span", { class: "now-name" }, name), now.station && now.shelf ? heart(now.station, now.shelf, name, line) : null),
       el("span", { class: "now-meta" }, now.shelf ? shelfName(now.shelf) : ""),
     ),

@@ -22,6 +22,7 @@ const { langChip } = await page("chrome.js");
 const { route, show } = await page("router.js");
 const { renderSearch } = await page("views/search.js");
 const { renderBrowse } = await page("views/browse.js");
+const { nowCard, zonePlays } = await page("views/main.js");
 
 async function open(hash) {
   location.hash = hash;
@@ -56,6 +57,22 @@ const scenarios = {
     langChip().click();
     for (let turn = 0; turn < 5; turn += 1) await settle();
     return { unanswered, recovered, picked: { shown: language(), kept: localStorage.getItem("zonemaster.language") } };
+  },
+  // The now card's label and whether the zone counts as playing, for the house off, on with no
+  // box in multiroom, and on with one box in multiroom.
+  async nowLabel() {
+    const now = { number: "6", name: "Radio", station: null, shelf: null };
+    const speakers = (states) => states.map((state, index) => ({ name: `Box ${index}`, state }));
+    const cases = {
+      off: { house_on: false, now, speakers: speakers(["in_multiroom"]) },
+      nobody: { house_on: true, now, speakers: speakers(["not_in_multiroom", "on_its_own"]) },
+      one: { house_on: true, now, speakers: speakers(["not_in_multiroom", "in_multiroom"]) },
+    };
+    const shown = {};
+    for (const [key, status] of Object.entries(cases)) {
+      shown[key] = { label: nowCard(status, null).byClass("now-label")[0].textContent, plays: zonePlays(status) };
+    }
+    return shown;
   },
 };
 

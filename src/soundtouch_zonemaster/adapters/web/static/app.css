@@ -534,8 +534,8 @@ button {
   height: 38px;
 }
 
-.house-on .play-stop .icon-play,
-body:not(.house-on) .play-stop .icon-stop {
+.zone-plays .play-stop .icon-play,
+body:not(.zone-plays) .play-stop .icon-stop {
   display: none;
 }
 

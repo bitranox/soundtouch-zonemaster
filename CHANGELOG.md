@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The web page no longer says "Now playing" (and shows a stop button) while no box is in
+  multiroom: the card then says "Selected" for the dialled number, and the button shows play.
+
 ## [0.7.0] - 2026-12-15
 
 ### Added

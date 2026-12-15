@@ -90,3 +90,11 @@ def test_only_a_language_the_person_picked_is_kept_for_the_next_visit(tmp_path: 
     assert shown["unanswered"] == {"shown": "en", "kept": "de"}, "the fallback overwrote the choice"
     assert shown["recovered"] == {"shown": "de", "kept": "de"}
     assert shown["picked"] == {"shown": "ru", "kept": "ru"}, "the chip's choice is kept"
+
+
+def test_the_now_card_says_playing_only_while_a_box_is_in_multiroom(tmp_path: Path) -> None:
+    """A switched-on house with no box in multiroom plays nothing: the card says the number is selected."""
+    shown = _run(tmp_path, "nowLabel")
+    assert shown["off"] == {"label": "Stopped", "plays": False}
+    assert shown["nobody"] == {"label": "Selected", "plays": False}, "a box on its own does not play the zone"
+    assert shown["one"] == {"label": "Now playing", "plays": True}
