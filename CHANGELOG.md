@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-15
+
 ### Added
 - Dialling a library number. A number of four or more digits starting with 2 (a style shelf) or 3
   (a country shelf) is resolved through the station library in the house database; the house list
