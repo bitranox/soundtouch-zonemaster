@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.7.2] - 2026-12-16
+
 ### Added
 
 - `web.host_names` takes an IPv6 address too, written without brackets, so a browser can open the
