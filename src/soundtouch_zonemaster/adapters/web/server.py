@@ -245,7 +245,8 @@ class UvicornPageServer:
     def _where(self) -> str:
         """The page's URL, and the wildcard it binds when that is not the address the URL names."""
         if self._address.listens_everywhere:
-            return f"{self._address.url} (listening on all addresses: {self._host})"
+            reached = "addresses" if ":" in self._host else "IPv4 addresses"
+            return f"{self._address.url} (listening on all {reached}: {self._host})"
         return self._address.url
 
     def _bind(self) -> socket.socket:
@@ -253,12 +254,15 @@ class UvicornPageServer:
         sock = socket.socket(family, socket.SOCK_STREAM)
         try:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            if family == socket.AF_INET6 and self._address.listens_everywhere:
+                # Windows, and a Linux with bindv6only set, would leave every IPv4 browser out.
+                sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
             sock.bind((self._host, self._port))
             sock.listen(_BACKLOG)
         except OSError as exc:
             sock.close()
             reason = "taken" if exc.errno == errno.EADDRINUSE else (exc.strerror or type(exc).__name__)
-            message = f"cannot listen on {self._host}:{self._port}: {reason}"
+            message = f"cannot listen on {self._address.bind_text}: {reason}"
             raise PageServerError(message) from None
         sock.settimeout(0.0)
         return sock

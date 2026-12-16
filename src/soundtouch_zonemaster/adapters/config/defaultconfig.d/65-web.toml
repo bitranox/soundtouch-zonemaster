@@ -8,7 +8,8 @@
 
 [web]
 
-# The address the page listens on: one IPv4 or IPv6 address, or 0.0.0.0 / :: for every address.
+# The address the page listens on: one IPv4 or IPv6 address, 0.0.0.0 for every IPv4 address, or
+# :: for every address, IPv6 and IPv4.
 #
 # Default: empty, so the page listens on zone.bind_ip, the address the speakers reach the zone on.
 # When to change it: the page should also be reachable on another address of the machine, such as
@@ -45,7 +46,8 @@ port = 8400
 #   than read character by character.
 allowed_subnets = []
 
-# Names a browser may call the page by, besides the address it listens on (lower case, at most 16).
+# Names and addresses a browser may call the page by, besides the address it listens on (names in
+# lower case, at most 16; an IPv6 address without brackets).
 #
 # Default: none, so the page answers only to its own address, with or without the port.
 # When to change it: the house opens the page by a name, for example

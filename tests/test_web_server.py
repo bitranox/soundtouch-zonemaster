@@ -505,7 +505,7 @@ async def test_a_wildcard_page_names_the_zone_address_and_says_it_listens_everyw
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
     assert [line for line in logs if line.startswith("page: http")] == [
-        f"page: http://127.0.0.1:{port}/ (listening on all addresses: 0.0.0.0) for 127.0.0.0/8"
+        f"page: http://127.0.0.1:{port}/ (listening on all IPv4 addresses: 0.0.0.0) for 127.0.0.0/8"
     ]
 
 
@@ -590,4 +590,83 @@ async def test_a_wildcard_page_on_the_zone_s_port_is_a_page_server_error_naming_
             address=_everywhere(port), access=LOOPBACK, house=FakeHouse(), log=lambda _k, _t: None
         )
         with pytest.raises(PageServerError, match=f"^cannot listen on 0.0.0.0:{port}: taken$"):
+            await asyncio.wait_for(server.serve(), timeout=10)
+
+
+def _has_ipv6_loopback() -> bool:
+    try:
+        with socket.socket(socket.AF_INET6) as probe:
+            probe.bind(("::1", 0))
+    except OSError:
+        return False
+    return True
+
+
+NEEDS_IPV6 = pytest.mark.skipif(not _has_ipv6_loopback(), reason="this machine has no IPv6 loopback")
+
+
+@NEEDS_IPV6
+async def test_a_page_on_every_ipv6_address_answers_ipv4_too(monkeypatch: pytest.MonkeyPatch) -> None:
+    """``::`` is every address of both kinds, also where IPv6 sockets refuse IPv4 unless told otherwise."""
+    real = socket.socket
+
+    class V6OnlyByDefault(real):
+        """A socket as Windows, or Linux with ``bindv6only=1``, hands it out."""
+
+        def __init__(self, family: int = -1, *args: int, **kwargs: int | None) -> None:
+            super().__init__(family, *args, **kwargs)
+            if self.family == socket.AF_INET6 and kwargs.get("fileno") is None:
+                self.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+
+    port = _free_port()
+    logs: list[str] = []
+    address = PageAddress.serving(zone_ip="127.0.0.1", listen="::", port=port, names=("::1",))
+    access = AllowedSubnets.parse(["127.0.0.0/8", "::1/128"])
+    server = open_page_server(
+        address=address, access=access, house=FakeHouse(), log=lambda _kind, text: logs.append(text)
+    )
+    monkeypatch.setattr(socket, "socket", V6OnlyByDefault)
+    task = asyncio.create_task(server.serve())
+    try:
+        await _until_listening(port)
+        over_ipv6 = await _exchange(port, _get(f"[::1]:{port}"), at="::1")
+        over_ipv4 = await _exchange(port, _get(f"127.0.0.1:{port}"))
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert over_ipv6.startswith(b"HTTP/1.1 200"), over_ipv6[:80]
+    assert over_ipv4.startswith(b"HTTP/1.1 200"), over_ipv4[:80]
+    assert f"page: http://127.0.0.1:{port}/ (listening on all addresses: ::) for 127.0.0.0/8, ::1/128" in logs
+
+
+@NEEDS_IPV6
+async def test_a_refused_ipv4_peer_of_an_ipv6_page_is_named_as_ipv4() -> None:
+    port = _free_port()
+    logs: list[str] = []
+    address = PageAddress.serving(zone_ip="127.0.0.1", listen="::", port=port, names=())
+    server = open_page_server(
+        address=address, access=ELSEWHERE, house=FakeHouse(), log=lambda _kind, text: logs.append(text)
+    )
+    task = asyncio.create_task(server.serve())
+    try:
+        await _until_listening(port)
+        answer = await _exchange(port, _get(f"127.0.0.1:{port}"))
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert answer.startswith(b"HTTP/1.1 403"), answer[:80]
+    assert "page: refused 127.0.0.1, outside web.allowed_subnets" in logs
+
+
+@NEEDS_IPV6
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows SO_REUSEADDR lets a second bind share a taken port")
+async def test_a_taken_ipv6_port_is_named_with_the_address_in_brackets() -> None:
+    with socket.socket(socket.AF_INET6) as other:
+        other.bind(("::1", 0))
+        other.listen()
+        port = int(other.getsockname()[1])
+        server = open_page_server(
+            address=PageAddress(host="::1", port=port), access=LOOPBACK, house=FakeHouse(), log=lambda _k, _t: None
+        )
+        with pytest.raises(PageServerError, match=rf"^cannot listen on \[::1\]:{port}: taken$"):
             await asyncio.wait_for(server.serve(), timeout=10)

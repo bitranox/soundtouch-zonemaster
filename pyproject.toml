@@ -31,7 +31,7 @@ dependencies = [
     "httpx>=0.29.0",
     "lib_cli_exit_tools>=2.5.0",
     "lib_layered_config>=9.2.0",
-    "protobuf>=7.36.2",
+    "protobuf>=7.37.0",
     "pydantic>=2.14.4",
     "pydantic-xml>=2.22.0",
     "rich-click>=1.9.9",
@@ -43,7 +43,7 @@ dependencies = [
 
 [project.optional-dependencies]
 postgres = [
-    "psycopg[binary]>=3.3.9",
+    "psycopg[binary]>=3.3.10",
 ]
 dev = [
     "pytest>=9.2.0",
@@ -52,7 +52,7 @@ dev = [
     "pytest-cov>=7.1.0",
     "pytest-xdist>=3.8.0",
     "coverage[toml]>=7.18.0",
-    "psycopg[binary]>=3.3.9",
+    "psycopg[binary]>=3.3.10",
     # The gate's own tools, declared so `uv run <tool>` in this venv matches what
     # bmk runs. bmk resolves them from its own pinned toolchain either way, so a
     # floor here documents the version this project was proven against.

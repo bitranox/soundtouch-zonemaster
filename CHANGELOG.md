@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `web.host_names` takes an IPv6 address too, written without brackets, so a browser can open the
+  web page by one.
+
+### Changed
+
+- `web.bind_ip = "::"` listens on every IPv6 and IPv4 address on every machine; before, whether IPv4
+  was included depended on the machine's own IPv6 setting.
+- The log names the web page without `:80` when it is on port 80, writes an IPv6 address in brackets
+  where the page cannot listen, says "all IPv4 addresses" for `0.0.0.0`, and names a refused IPv4 computer by its plain address when the page
+  listens on `::`.
+
 ## [0.7.1] - 2026-12-15
 
 ### Fixed

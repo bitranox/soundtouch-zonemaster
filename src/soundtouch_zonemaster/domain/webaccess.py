@@ -35,6 +35,7 @@ __all__ = [
     "SubnetError",
     "parse_host_names",
     "parse_listen_address",
+    "plain_peer",
 ]
 
 MAX_SUBNETS: Final = 32
@@ -51,6 +52,9 @@ _MAX_HOST_NAME_CHARS: Final = 253
 
 _MAX_LISTEN_CHARS: Final = 45
 """Longer than any address literal without a zone (an IPv6 one with an embedded IPv4 is at most 45)."""
+
+_HTTP_PORT: Final = 80
+"""The port a browser asks when a URL names none, so a URL on it leaves the port out."""
 
 _LABEL: Final = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 """One dot-separated part of a host name: ASCII lower case, digits and inner hyphens, 1 to 63 long."""
@@ -147,8 +151,24 @@ def _network_or_refuse(text: object) -> _Network:
     raise SubnetError(message)
 
 
+def plain_peer(peer: str | None) -> str | None:
+    """``peer`` as the house knows it: an IPv4 host on an IPv6 socket (``::ffff:a.b.c.d``) as IPv4."""
+    if peer is None:
+        return None
+    try:
+        address = ipaddress.ip_address(peer)
+    except ValueError:
+        return peer
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return str(address.ipv4_mapped)
+    return peer
+
+
 def parse_host_names(given: Iterable[str]) -> tuple[str, ...]:
-    """The names ``given``, each a lower-case DNS name, kept once each in the order given.
+    """The names ``given``, each a lower-case DNS name or an address, kept once each in the order given.
+
+    An IPv6 address is written bare (``2001:db8::1``) and held the way a browser spells it, short
+    and in lower case; a machine may have one that no DNS name leads to.
 
     A bare string is refused as a whole, for the reason ``AllowedSubnets.parse`` gives. Upper case
     is refused rather than folded: the setting is written once, and a name that reads differently
@@ -167,13 +187,19 @@ def parse_host_names(given: Iterable[str]) -> tuple[str, ...]:
 
 
 def _host_name_or_refuse(text: object) -> str:
-    """``text`` itself when it is a lower-case DNS name, or a ``HostNameError`` quoting it."""
+    """``text`` when it is a lower-case DNS name or an address, or a ``HostNameError`` quoting it."""
+    if isinstance(text, str) and ":" in text:
+        # Only an IPv6 address has a colon, and the listen address's rule is the rule for one.
+        try:
+            return parse_listen_address(text)
+        except ListenAddressError:
+            pass
     if (
         not isinstance(text, str)
         or not 0 < len(text) <= _MAX_HOST_NAME_CHARS
         or not all(_LABEL.fullmatch(label) for label in text.split("."))
     ):
-        message = f"{text!r} is not a host name written in lower case (letters, digits, hyphens, dots)"
+        message = f"{text!r} is not a host name written in lower case (letters, digits, hyphens, dots) or an IP address"
         raise HostNameError(message)
     return text
 
@@ -224,7 +250,7 @@ class PageAddress:
     _accepted: frozenset[str] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        bare = (_literal(self.host).lower(), *self.names)
+        bare = (_literal(self.host).lower(), *(_literal(name) for name in self.names))
         object.__setattr__(self, "_accepted", frozenset((*bare, *(f"{name}:{self.port}" for name in bare))))
 
     @classmethod
@@ -256,8 +282,14 @@ class PageAddress:
 
     @property
     def url(self) -> str:
-        """The page's address as a browser on the subnet would open it."""
-        return f"http://{_literal(self.host)}:{self.port}/"
+        """The page's address as a browser on the subnet would open it, the port left out when it is 80."""
+        port = "" if self.port == _HTTP_PORT else f":{self.port}"
+        return f"http://{_literal(self.host)}{port}/"
+
+    @property
+    def bind_text(self) -> str:
+        """The address and port the page's socket binds, as one readable text."""
+        return f"{_literal(self.bind_host)}:{self.port}"
 
     def allows_host(self, header: str | None) -> bool:
         """Whether a request's ``Host`` names this page: its address or a configured name, port or no port."""

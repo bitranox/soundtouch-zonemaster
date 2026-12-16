@@ -23,6 +23,7 @@ import enum
 import json
 from typing import TYPE_CHECKING, Final
 
+from ...domain.webaccess import plain_peer
 from .lines import RefusedPeers
 
 if TYPE_CHECKING:
@@ -76,7 +77,7 @@ class PageGuard:
         if scope["type"] != "http":
             return
         client = scope.get("client")
-        peer = None if client is None else str(client[0])
+        peer = plain_peer(None if client is None else str(client[0]))
         if not self._access.allows(peer):
             line = self._refused.line_for(peer)
             if line is not None:

@@ -211,8 +211,8 @@ too, over the file value it replaces.
 
 The page is off until `[web] allowed_subnets` names a subnet; `[web] bind_ip` (empty: the zone's
 own `zone.bind_ip`), `[web] port` (8400) and `[web] host_names` decide where it answers and by what
-names. Set `[web] bind_ip = "0.0.0.0"` to reach the page on every address of the machine, a tailnet's
-included, and name that address in `host_names`; `zone.bind_ip` stays the zone's. What it shows,
+names. Set `[web] bind_ip = "0.0.0.0"` to reach the page on every IPv4 address of the machine, a
+tailnet's included (`"::"` for IPv6 as well), and name that address in `host_names`; `zone.bind_ip` stays the zone's. What it shows,
 and what each of the four settings does, is in [Web interface](web-interface.md#turning-it-on).
 
 ## Lifestyle consoles

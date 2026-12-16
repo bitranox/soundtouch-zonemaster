@@ -14,6 +14,7 @@ from soundtouch_zonemaster.domain.webaccess import (
     SubnetError,
     parse_host_names,
     parse_listen_address,
+    plain_peer,
 )
 
 if TYPE_CHECKING:
@@ -222,3 +223,49 @@ def test_a_listen_address_is_held_written_canonically(text: str, held: str) -> N
 def test_anything_but_an_address_literal_is_refused_as_a_listen_address(text: object) -> None:
     with pytest.raises(ListenAddressError, match="is not an IPv4 or IPv6 address"):
         parse_listen_address(text)
+
+
+@pytest.mark.parametrize(
+    ("host", "port", "url"),
+    [
+        ("192.0.2.1", 80, "http://192.0.2.1/"),
+        ("2001:db8::1", 80, "http://[2001:db8::1]/"),
+        ("192.0.2.1", 8080, "http://192.0.2.1:8080/"),
+    ],
+)
+def test_the_url_names_the_port_only_when_a_browser_needs_it(host: str, port: int, url: str) -> None:
+    page = PageAddress(host=host, port=port)
+    assert page.url == url
+    assert page.allows_host(url.removeprefix("http://").removesuffix("/")), "the page answers the name its URL gives"
+
+
+@pytest.mark.parametrize("written", ["fd7a:115c:a1e0::1", "FD7A:115C:A1E0:0::1"])
+def test_an_ipv6_address_among_the_host_names_is_answered_in_brackets(written: str) -> None:
+    """A tailnet may give no DNS name for its IPv6 address, so a browser can only name the address itself."""
+    names = parse_host_names([written])
+    assert names == ("fd7a:115c:a1e0::1",)
+    page = PageAddress.serving(zone_ip="192.0.2.1", listen="::", port=8400, names=names)
+    assert page.allows_host("[fd7a:115c:a1e0::1]:8400")
+    assert page.allows_host("[fd7a:115c:a1e0::1]")
+    assert not page.allows_host("fd7a:115c:a1e0::1")
+    assert not page.allows_host("[fd7a:115c:a1e0::2]:8400")
+
+
+@pytest.mark.parametrize("text", ["fe80::1%eth0", "[2001:db8::1]", "2001:db8::/32", "2001:db8::g", "radio:8400"])
+def test_text_with_a_colon_that_is_no_plain_ipv6_address_is_no_host_name(text: str) -> None:
+    with pytest.raises(HostNameError, match="not a host name"):
+        parse_host_names([text])
+
+
+@pytest.mark.parametrize(
+    ("peer", "shown"),
+    [
+        ("::ffff:192.0.2.7", "192.0.2.7"),
+        ("192.0.2.7", "192.0.2.7"),
+        ("2001:db8::7", "2001:db8::7"),
+        ("testclient", "testclient"),
+        (None, None),
+    ],
+)
+def test_a_peer_is_written_as_the_address_it_has_in_the_house(peer: str | None, shown: str | None) -> None:
+    assert plain_peer(peer) == shown
