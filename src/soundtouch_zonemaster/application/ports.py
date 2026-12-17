@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from ..domain.alarm import Alarm, AlarmBook, AlarmDay
     from ..domain.browse import PageStatus, PlayAnswer, SearchHit, ShelfFilter, ShelfPage, ShelfSummary
     from ..domain.channellist import Channel, ChannelList
-    from ..domain.enums import ChannelEnd, ChannelNotice
+    from ..domain.enums import BoxKey, ChannelEnd, ChannelNotice
     from ..domain.events import SpeakerEvent
     from ..domain.favourites import Favourite, FavouriteRow
     from ..domain.library import LibraryDeadlines, LibraryPick, LibraryReport, LibraryStatus, Shelf, ShelfOrder
@@ -73,6 +73,7 @@ __all__ = [
     "OpenPrototypeMaster",
     "OpenZoneMaster",
     "PageServer",
+    "PressKey",
     "ProbeStation",
     "ProbeVerdict",
     "PrototypeMaster",
@@ -428,6 +429,12 @@ class SetVolume(Protocol):
     """Put one box at one level."""
 
     def __call__(self, ip: str, level: int, /) -> Awaitable[None]: ...
+
+
+class PressKey(Protocol):
+    """Tap one key on one box, a press and a release, the way a person's finger does."""
+
+    def __call__(self, ip: str, key: BoxKey, /) -> Awaitable[None]: ...
 
 
 class SelectStation(Protocol):
@@ -852,6 +859,7 @@ class ZoneServicePorts:
     read_volume: ReadVolume
     set_volume: SetVolume
     select_station: SelectStation
+    press_key: PressKey
     ask_now_playing: AskNowPlaying
     read_preset: ReadPreset
     open_mpd: OpenMpdControl

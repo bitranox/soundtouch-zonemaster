@@ -26,8 +26,13 @@ import pytest
 from service_log import recording_into
 from speaker_double import FakeSpeaker
 
-from soundtouch_zonemaster.adapters.soundtouch.speaker_http import select_station, station_from_speaker_preset
+from soundtouch_zonemaster.adapters.soundtouch.speaker_http import (
+    press_key,
+    select_station,
+    station_from_speaker_preset,
+)
 from soundtouch_zonemaster.adapters.soundtouch.zone_master import Slave, ZoneMaster
+from soundtouch_zonemaster.domain.enums import BoxKey, SourceName
 from soundtouch_zonemaster.domain.station import StationRequest
 
 if TYPE_CHECKING:
@@ -331,3 +336,20 @@ async def test_a_box_that_refuses_the_zone_is_not_left_holding_a_place_in_it() -
         assert master.slaves == {}, "a box that refused the zone is not in it"
     finally:
         await box.stop()
+
+
+async def test_a_key_is_tapped_as_a_press_then_a_release(speaker: FakeSpeaker) -> None:
+    """The two documents a person's finger makes, in that order, and nothing else."""
+    await press_key(SPEAKER, BoxKey.POWER)
+    assert speaker.bodies_for("/key") == [
+        '<key state="press" sender="Gabbo">POWER</key>',
+        '<key state="release" sender="Gabbo">POWER</key>',
+    ]
+    assert f'source="{SourceName.LOCAL_INTERNET_RADIO}"' in speaker.now_playing, "the double came on from standby"
+
+
+async def test_a_key_a_box_refuses_is_raised_to_the_caller(speaker: FakeSpeaker) -> None:
+    """The page asked for it, so the page is told: nothing here swallows a failed tap."""
+    speaker.refuse = frozenset({"/key"})
+    with pytest.raises(httpx.HTTPError):
+        await press_key(SPEAKER, BoxKey.POWER)

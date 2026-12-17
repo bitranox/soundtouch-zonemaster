@@ -1074,6 +1074,11 @@ class FakeHouse:
 
     async def select_station(self, ip: str, *, url: str, name: str) -> None: ...
 
+    async def press_key(self, ip: str, key: str, /) -> None:
+        """No page asks the corpus runs anything, so a key pressed here is the test lying."""
+        message = f"the corpus presses no key, and {key} was pressed at {ip}"
+        raise AssertionError(message)
+
     async def ask_now_playing(self, ip: str, device_id: str) -> SpeakerEvent | None:
         return playing_its_own_radio(self.speaker)
 
@@ -1111,6 +1116,7 @@ def wired_service(
         read_volume=house.read_volume,
         set_volume=house.set_volume,
         select_station=house.select_station,
+        press_key=house.press_key,
         ask_now_playing=house.ask_now_playing,
         read_preset=house.read_preset,
         open_mpd=house.open_mpd,

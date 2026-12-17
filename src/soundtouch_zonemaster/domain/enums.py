@@ -12,6 +12,7 @@ from enum import StrEnum
 
 __all__ = [
     "ArtImageStatus",
+    "BoxKey",
     "ChannelEnd",
     "ChannelKind",
     "Codec",
@@ -124,6 +125,7 @@ class SpeakerPath(StrEnum):
     NOTIFICATION = "/notification"
     ERROR = "/error"
     SELECT = "/select"
+    KEY = "/key"
 
 
 class ChannelKind(StrEnum):
@@ -203,6 +205,18 @@ class KeyName(StrEnum):
     PREV_TRACK = "PREV_TRACK"
     THUMBS_UP = "THUMBS_UP"
     THUMBS_DOWN = "THUMBS_DOWN"
+
+
+class BoxKey(StrEnum):
+    """The keys the house itself taps on a box through its ``/key`` endpoint.
+
+    Kept apart from :class:`KeyName`, which is the closed set of keys a slave FORWARDS: a key the
+    house sends never arrives from a slave, and listing it there would make every reader of a
+    forwarded key expect one that cannot come.
+    """
+
+    POWER = "POWER"
+    """Switches one box on or off, the way its own power key does (the web page's power button)."""
 
 
 class KeyState(StrEnum):

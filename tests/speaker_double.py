@@ -321,6 +321,11 @@ class FakeSpeaker:
         never skips it."""
         self.echoes = 0
         """How many ``/select`` echoes the box has sent, so a test can wait for the last one."""
+        self.power_key_works = True
+        """Whether a ``/key`` POWER press switches the box on or off, as it does a real box.
+
+        False stands for a box that took the request and stayed as it was, which is what the house
+        must notice and say when it asked the box to come on."""
         self.notify_port = notify_port
         self.connections = 0
         """How many times something opened the notification channel; a reconnect counts again."""
@@ -329,6 +334,7 @@ class FakeSpeaker:
         self._watchers: set[ServerConnection] = set()
         self._callers: set[asyncio.StreamWriter] = set()
         """Whoever is connected to the HTTP face right now, so switching the box off can drop them."""
+        self._power_pressed = False
 
     @property
     def answering(self) -> bool:
@@ -472,8 +478,7 @@ class FakeSpeaker:
         if method == "POST" and path == "/removeZoneSlave":
             # A released box is asleep 48 ms after it answers and says so (Question 6).
             await self._tell_the_watchers(now_playing_frame(device_id=self.device_id, source=SourceName.STANDBY))
-        if plays is not None and self.echo_on_select:
-            await self._echo_the_select()
+        await self._say_what_the_request_changed(plays)
         if self.report_on_volume and method == "POST" and path == "/volume":
             # Every level a real box moves to is reported, whoever moved it (measured 2026-09-21 and
             # 2026-09-24). The house-volume rule reads these, and a double that stayed silent would
@@ -519,6 +524,8 @@ class FakeSpeaker:
             self.now_playing = now_playing_document(device_id=self.device_id, source=SourceName.STANDBY)
         elif path == "/select":
             return await self._select(body)
+        elif path == "/key" and self.power_key_works and 'state="press"' in body and ">POWER<" in body:
+            self._power_pressed = True
         return None
 
     async def _select(self, body: str) -> str | None:
@@ -538,6 +545,24 @@ class FakeSpeaker:
             slot = next((n for n, item in self.presets.items() if f'location="{played}"' in item), 0)
             await self._tell_the_watchers(selection_frame(device_id=self.device_id, preset_id=slot))
         return played
+
+    async def _say_what_the_request_changed(self, plays: str | None) -> None:
+        """The frames a played ``/select`` or a POWER press makes the box send by itself, after its answer."""
+        if plays is not None and self.echo_on_select:
+            await self._echo_the_select()
+        if self._power_pressed:
+            self._power_pressed = False
+            await self._switch_on_or_off()
+
+    async def _switch_on_or_off(self) -> None:
+        """A POWER press: a box in standby comes on with its own last station, one that is on goes to standby."""
+        if f'source="{SourceName.STANDBY}"' in self.now_playing:
+            source = SourceName.LOCAL_INTERNET_RADIO
+        else:
+            source = SourceName.STANDBY
+            self.zone_master = None
+        self.now_playing = now_playing_document(device_id=self.device_id, source=source)
+        await self._tell_the_watchers(now_playing_frame(device_id=self.device_id, source=source))
 
     async def _echo_the_select(self) -> None:
         """The rest of a played ``/select``'s echo: one touch, then the box naming its own station."""

@@ -105,6 +105,7 @@ def build_production() -> AppServices:
             read_volume=speaker_http.read_volume,
             set_volume=speaker_http.set_volume,
             select_station=speaker_http.select_station,
+            press_key=speaker_http.press_key,
             ask_now_playing=speaker_http.speaker_now_playing,
             read_preset=speaker_http.station_from_speaker_preset,
             open_mpd=MpdControl,

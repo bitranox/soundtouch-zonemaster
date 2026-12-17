@@ -15,7 +15,7 @@ import time
 from typing import TYPE_CHECKING
 
 from ...domain import zonexml
-from ...domain.enums import SpeakerPath
+from ...domain.enums import BoxKey, KeyState, SpeakerPath
 from ..http_client import client_without_deadline
 from . import xmlmodels
 from .observer import parse_now_playing
@@ -32,6 +32,7 @@ __all__ = [
     "SPEAKER_HTTP_TIMEOUT_S",
     "http_get",
     "http_post",
+    "press_key",
     "read_volume",
     "select_station",
     "set_volume",
@@ -117,6 +118,16 @@ async def set_volume(ip: str, level: int) -> None:
     real speakers since M0, so it is measured rather than read off an API page.
     """
     await http_post(ip, SpeakerPath.VOLUME, f"<volume>{level}</volume>")
+
+
+async def press_key(ip: str, key: BoxKey) -> None:
+    """Tap one key on a box: a press, then a release, as two ``/key`` documents.
+
+    The shape is the one ``research/capture_zone.py`` sends a real box. A tap is the two posted
+    back to back; only a preset HELD past two seconds means something else (it stores the station).
+    """
+    for state in (KeyState.PRESS, KeyState.RELEASE):
+        await http_post(ip, SpeakerPath.KEY, f'<key state="{state}" sender="Gabbo">{key}</key>')
 
 
 async def select_station(ip: str, *, url: str, name: str) -> None:
