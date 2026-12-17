@@ -175,21 +175,24 @@ class LibraryBook(ChannelBook):
             return
         self._dial_named_at[audience] = ticket
         if audience is None:
-            self._stop_page_askings(before=ticket)
+            self._end_page_waits(before=ticket)
         if heading_for is None:
             self._heading_for.pop(audience, None)
         else:
             self._heading_for[audience] = heading_for
 
-    def _stop_page_askings(self, *, before: int) -> None:
-        """End the asking of every play and step of the page a later wish has overtaken or ended.
+    def _end_page_waits(self, *, before: int) -> None:
+        """End every play and step of the page a later wish has overtaken or an Off has ended.
 
-        At once rather than when its stations have answered: it can only end in "overtaken", and
-        until then it fetches from the internet and holds one of the page's few places.
+        At once, whatever it waits for: a station's answer, the store, or the pass that holds the
+        zone while it takes a box in. It can only end in "overtaken" or "switched off", and until
+        then it holds one of the page's few places, which the next tap needs. One whose booking has
+        begun is no longer among them.
         """
-        for ticket, asking in self._page_askings.items():
-            if ticket < before:
-                asking.cancel()
+        for ticket in [ticket for ticket in self._page_waits if ticket < before]:
+            wait = self._page_waits.pop(ticket)
+            wait.ended = True
+            wait.task.cancel()
 
     async def _a_station_that_gives_audio(self, pick: LibraryPick, *, said: str, otherwise: str) -> Channel | None:
         """``pick``'s station when it gives audio, else the next of its shelf that does; None when none does.

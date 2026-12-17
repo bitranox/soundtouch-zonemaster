@@ -418,17 +418,21 @@ class Dialling(PreferenceBook):
         return Dial(device_id=device_id, number=number, ticket=self._dials_asked, audience=self._audience_of(device_id))
 
     async def _dialled_house_number(self, dial: Dial, channel: Channel) -> PlayAnswer:
-        """A number of the house's own list: nothing is asked of its station, so it is booked at once.
-
-        A key's number is always the latest here, because nothing waits between its ticket and
-        this. The page's is not: it reads the switch row in between, and a number completed at a
-        box meanwhile is the later wish.
-        """
-        if (ended := self._ended(dial)) is not None:
-            return PlayAnswer(outcome=ended, number=dial.number, name=channel.name)
+        """A number of the house's own list: nothing is asked of its station, so it is booked at once."""
+        self._note_for_the_page(dial, channel.name)
         self._a_number_named(dial.ticket, audience=dial.audience, heading_for=None)
         self.log("dial", f"{self._who(dial.device_id)} dialled {dial.number}: {channel.name}")
         return await self._book_and_start(dial, channel)
+
+    def _note_for_the_page(self, dial: Dial, name: str) -> None:
+        """Note what a play or step of the page turned out to ask for; a number from a speaker has no such note."""
+        if (wait := self._page_waits.get(dial.ticket)) is not None:
+            wait.number, wait.name = dial.number, name
+
+    def _channel_the_page_waits_for(self) -> Channel | None:
+        """The house channel the page's latest wish is about to book, or None when no such one waits."""
+        wait = self._page_waits.get(self._dial_named_at.get(None, 0))
+        return None if wait is None else self._channels.by_number(wait.number)
 
     def _overtaken(self, dial: Dial) -> bool:
         """Whether a later number for the same audience named a channel already; said once when it did."""
@@ -509,31 +513,14 @@ class Dialling(PreferenceBook):
     async def _heard(self, dial: Dial, pick: LibraryPick) -> Channel | PlayOutcome:
         """The station that gives audio for ``dial``, or what came of it without one.
 
-        A key's asking runs to its end. The page's is a task of its own, so that a later wish can
-        end it (``_stop_page_askings``) while nothing but the asking is ended; it is kept with the
-        channel starts as well, so that the service's stop waits for it.
+        A key's asking runs to its end. The page's is cancelled by a later wish or an Off
+        (``_end_page_waits``), and is asked here once more whether it still stands, because an HTTP
+        client can lose a cancel that lands while it connects.
         """
-        if (ended := self._ended_for_the_page(dial)) is not None:
-            return ended
-        asking = self._a_station_that_gives_audio(
+        heard = await self._a_station_that_gives_audio(
             pick, said=f"{self._who(dial.device_id)} dialled {dial.number}", otherwise="leaving the zone as it was"
         )
-        if dial.device_id is not None:
-            return await asking or PlayOutcome.NO_AUDIO
-        task = asyncio.create_task(asking)
-        self._page_askings[dial.ticket] = task
-        self._starting.add(task)
-        task.add_done_callback(self._starting.discard)
-        try:
-            # Gathered, so that its failure is read here even when the dial was ended meanwhile.
-            (heard,) = await asyncio.gather(task, return_exceptions=True)
-        finally:
-            del self._page_askings[dial.ticket]
-        if (ended := self._ended_for_the_page(dial)) is not None:
-            return ended
-        if isinstance(heard, BaseException):
-            raise heard
-        return heard or PlayOutcome.NO_AUDIO
+        return self._ended_for_the_page(dial) or heard or PlayOutcome.NO_AUDIO
 
     async def _book_and_start(self, dial: Dial, channel: Channel) -> PlayAnswer:
         """Book a completed number, and start its channel when the zone is not on it already."""
@@ -571,13 +558,15 @@ class Dialling(PreferenceBook):
         zone is empty, or the zone is already on that channel. Split out so that the lock covers
         the bookkeeping and nothing else: the start that follows waits on somebody else's server.
 
-        A play or step of the page also waits for the lock and for the save, and what ends it there
-        is returned instead. One ended by the page's Off during the save is put back, so the house
-        comes back on as it was switched off; nothing else writes the number under this lock.
+        A play or step of the page also waits for the lock and for the save. Ended before it has
+        the lock, it is cancelled there (``_end_page_waits``); from then on it is finished. One the
+        page's Off ends during the save is put back, so the house comes back on as it was switched
+        off; nothing else writes the number under this lock.
         """
         async with self._lock:
             if (ended := self._ended_for_the_page(dial)) is not None:
                 return ended
+            self._page_waits.pop(dial.ticket, None)  # from here on it is finished, not cut short
             was_on = (self._channel, self._library_channel)
             if dial.device_id is not None and dial.device_id in self._out_of_multiroom:
                 await self._dialled_on_its_own(dial.device_id, channel)
@@ -772,11 +761,13 @@ class Dialling(PreferenceBook):
         Nothing is booked here, so a caller may mark the number before anything else reads where
         the house is going. Two steps ask for no number: the one that moved inside an MPD channel,
         which has happened when this returns, and the one with nowhere to go. ``dial`` is the page's
-        step, whose place among the wishes was taken at the tap.
+        step, whose place among the wishes was taken at the tap; it moves on from the channel the
+        page's wish before it still waits to book, which it is about to overtake.
         """
         # From what is PLAYING rather than from what was dialled: nothing has been dialled on a
         # fresh start, and the zone is on the lowest channel there is rather than on nothing.
-        playing = self._the_channel_to_play()
+        waits = None if dial is None else self._channel_the_page_waits_for()
+        playing = waits or self._the_channel_to_play()
         shelf_from = self._library_number_to_step_from(playing, audience=self._audience_of(device_id))
         if shelf_from is not None:
             return await self._step_the_shelf(device_id, shelf_from, steps)
@@ -857,6 +848,7 @@ class Dialling(PreferenceBook):
                 ended = self._ended(dial) or (None if self._joined else PlayOutcome.NOBODY)
                 if ended is not None:
                     return PlayAnswer(outcome=ended, number=channel.number, name=channel.name)
+                self._page_waits.pop(dial.ticket, None)  # as in _book_the_dialled_number
                 self.log("dial", said)
             outcome = await self._step_inside_the_channel(
                 channel, steps, by_directory=by_directory, only_to_another=dial is not None

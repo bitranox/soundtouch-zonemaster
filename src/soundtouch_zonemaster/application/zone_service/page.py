@@ -23,6 +23,7 @@ from ...domain.housevolume import mean_level
 from ..errors import DialsBusyError, DialsStoppedError, PageServerError
 from ..ports import PAGE_STOP_BOUND_S
 from .keys import KeyReading
+from .state import PageWait
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Coroutine
@@ -99,23 +100,39 @@ class PageAnswers(KeyReading):
 
     async def play(self, number: str) -> PlayAnswer | None:
         return await self._asked_by_the_page(
-            lambda: self._unless_switched_off(self._a_dial(None, number), self._play), number=number
+            lambda: self._until_ended(self._a_dial(None, number), self._play), number=number
         )
 
     async def step(self, steps: int) -> PlayAnswer:
         """A step takes its place among the wishes at the tap, as a play does; its number it learns later."""
         return await self._asked_by_the_page(
-            lambda: self._unless_switched_off(
-                self._a_dial(None, ""), lambda dial: self._step_the_house(dial, steps=steps)
-            ),
+            lambda: self._until_ended(self._a_dial(None, ""), lambda dial: self._step_the_house(dial, steps=steps)),
             number=self._channel or "",
         )
 
-    async def _unless_switched_off[T: PlayAnswer | None](
+    async def _until_ended[T: PlayAnswer | None](
         self, dial: Dial, ask: Callable[[Dial], Coroutine[Any, Any, T]]
     ) -> T | PlayAnswer:
-        """What comes of a play or step, or "switched off" when the page's Off came before its answer."""
-        answer = await ask(dial)
+        """What comes of a play or step, or what ended it first: a later wish, or the page's Off.
+
+        Until its booking begins it is ended by a cancel (``_end_page_waits``), which reaches it
+        wherever it waits, so it answers and gives up its place at once. An Off that comes during
+        the booking cuts nothing short and is still what the answer says.
+        """
+        if (task := asyncio.current_task()) is None:
+            raise RuntimeError("a play or step of the page runs as a task of its own")
+        named = self._channels.by_number(dial.number)
+        wait = PageWait(task, number=dial.number, name=None if named is None else named.name)
+        self._page_waits[dial.ticket] = wait
+        try:
+            answer = await ask(dial)
+        except asyncio.CancelledError:
+            outcome = self._ended(dial) if wait.ended else None
+            if outcome is None:
+                raise  # the service is stopping
+            return PlayAnswer(outcome=outcome, number=wait.number or self._channel or "", name=wait.name)
+        finally:
+            self._page_waits.pop(dial.ticket, None)
         if answer is None or not self._switched_off_since(dial):
             return answer
         return PlayAnswer(outcome=PlayOutcome.SWITCHED_OFF, number=answer.number, name=answer.name)
@@ -131,7 +148,7 @@ class PageAnswers(KeyReading):
         if not on:
             self._dials_asked += 1
             self._page_off_at = self._dials_asked
-            self._stop_page_askings(before=self._page_off_at)
+            self._end_page_waits(before=self._page_off_at)
         changed = await bounded(self.store.set_switch(on=on))
         if changed:
             self.log("switch", f"the page switched the house {'on' if on else 'off'}")
@@ -220,30 +237,29 @@ class PageAnswers(KeyReading):
         """
         pick = await bounded(self.store.resolve_library(dial.number, order=self.options.shelf_order))
         if pick is not None:
+            self._note_for_the_page(dial, pick.station.name)
             self._a_number_named(dial.ticket, audience=dial.audience, heading_for=pick.permanent)
         return pick
 
     async def _step_the_house(self, dial: Dial, *, steps: int) -> PlayAnswer:
         """One step from the page, taken from where the step before it is heading.
 
-        A library station is heading-for only once its number was resolved, so the lock is held to
-        there and no further: the asking runs outside it, or five quick taps would each wait out
-        the station before. A house number is booked under it, which waits on no station. A step
-        overtaken while it waited for the lock or the row leads nowhere and is not worked out.
+        The lock is held until the step knows where it leads and no further: the asking of a
+        library station and the booking run outside it, or five quick taps would each wait out the
+        station, or the busy zone, before. A house number is named as the latest wish before
+        anything waits, so the next step, which enters the lock after that, starts from it.
         """
         async with self._page_steps:
-            house_is_on = await bounded(self.switch.is_on())
-            if (ended := self._ended(dial)) is not None or not house_is_on:
-                outcome = ended or PlayOutcome.SWITCHED_OFF
-                return PlayAnswer(outcome=outcome, number=self._channel or "", name=None)
+            if not await bounded(self.switch.is_on()):
+                return PlayAnswer(outcome=PlayOutcome.SWITCHED_OFF, number=self._channel or "", name=None)
             led_to = await self._where_a_step_leads(None, steps, dial=dial)
             if isinstance(led_to, PlayAnswer):
                 return led_to
             dial = replace(dial, number=led_to)
             channel = self._channels.by_number(led_to)
-            if channel is not None:
-                return await self._dialled_house_number(dial, channel)
-            pick = await self._picked_for_the_page(dial)
+            pick = None if channel is not None else await self._picked_for_the_page(dial)
+        if channel is not None:
+            return await self._dialled_house_number(dial, channel)
         if pick is None:
             return PlayAnswer(outcome=PlayOutcome.NOWHERE, number=self._channel or "", name=None)
         return await self._hear_and_book(dial, pick)

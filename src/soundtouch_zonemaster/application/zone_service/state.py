@@ -42,7 +42,24 @@ if TYPE_CHECKING:
     from ..options import ServiceOptions
     from ..ports import MpdControlPort, ZoneMasterPort, ZoneServicePorts
 
-__all__ = ["LastReported", "OwedEcho", "OwedEchoes", "ServiceState"]
+__all__ = ["LastReported", "OwedEcho", "OwedEchoes", "PageWait", "ServiceState"]
+
+
+class PageWait:
+    """One play or step of the web page that has not begun to be booked, so that its task may be ended.
+
+    ``number`` and ``name`` are what it asks for as far as it is known: a step learns where it
+    leads, and a library number its station, only on the way.
+    """
+
+    __slots__ = ("ended", "name", "number", "task")
+
+    def __init__(self, task: asyncio.Task[object], *, number: str, name: str | None) -> None:
+        self.task = task
+        self.number = number
+        self.name = name
+        self.ended = False
+        """Set by whoever cancels the task because of a later wish or an Off; a service's stop does not."""
 
 
 class OwedEcho:
@@ -323,10 +340,10 @@ class ServiceState:
 
         The keys need none: the one dialling loop reads them in turn. Two requests of the page run
         side by side, and both would step from the station the house is still on."""
-        self._page_askings: dict[int, asyncio.Task[Channel | None]] = {}
-        """The stations being asked for a play or step of the page, by its ticket.
+        self._page_waits: dict[int, PageWait] = {}
+        """The plays and steps of the page a later wish or an Off may still end, by ticket.
 
-        Kept apart from :attr:`_page_dials` because only the ASKING may be ended by a later wish: a
+        Kept apart from :attr:`_page_dials` because one is in here only until its booking begins: a
         number already being booked is finished, or the zone could be left half moved."""
         self._page_off_at: int = 0
         """The ticket of the page's latest Off, 0 before one: every play or step of the page under it is ended.

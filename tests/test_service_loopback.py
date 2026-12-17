@@ -32,7 +32,7 @@ import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from functools import partial
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import anyio
 import httpx
@@ -74,7 +74,7 @@ from soundtouch_zonemaster.application.zone_service.constants import (
     MUTE_HOLD_S,
     PORTS_BUSY_RETRY_S,
 )
-from soundtouch_zonemaster.application.zone_service.page import PAGE_READ_BOUND_S
+from soundtouch_zonemaster.application.zone_service.page import MAX_PAGE_DIALS, PAGE_READ_BOUND_S
 from soundtouch_zonemaster.application.zone_service.service import ZoneService
 from soundtouch_zonemaster.application.zone_service.zone import STAND_DOWN_SAVE_S
 from soundtouch_zonemaster.composition import build_production, hold_the_zone, open_house_store
@@ -95,9 +95,10 @@ from soundtouch_zonemaster.domain.zonexml import station_content_item
 
 if TYPE_CHECKING:
     import ipaddress
-    from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Mapping, Sequence
+    from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Coroutine, Mapping, Sequence
     from datetime import date, datetime
     from pathlib import Path
+    from typing import Any
 
     from fake_stations import Stations
 
@@ -7967,6 +7968,175 @@ async def test_a_fifth_play_at_once_is_refused_and_a_finished_one_makes_room(wor
                 gate.set()
             await asyncio.gather(*four)
             assert await service.play("2166") is None, "there is room again"
+
+
+_NINE: Final = ("1", "2", "3", "4", "5", "6", "11", "12", "13")
+
+
+def _nine_channels(world: World, options: ServiceOptions) -> None:
+    _save_channels(
+        options,
+        ChannelList(
+            channels=tuple(
+                Channel(number=n, name=f"C{n}", kind=ChannelKind.RADIO, url=f"{world.station_url}?c={n}") for n in _NINE
+            )
+        ),
+    )
+
+
+@asynccontextmanager
+async def _while_a_box_is_taken_in(world: World, service: ZoneService) -> AsyncGenerator[None]:
+    """The studio is in the zone, and the body runs while the hallway's slow join holds the zone's lock."""
+    await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+    await eventually(lambda: len(_slaves(service)) == 1, "the studio is in the zone")
+    world.hallway.slow["POST /setZone"] = 2.0
+    await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
+    await eventually(lambda: len(joins(world.hallway)) == 1, "the hallway is being taken in")
+    yield
+
+
+async def _tapped_in_a_row(ask: Callable[[int], Coroutine[Any, Any, PlayAnswer | None]]) -> list[asyncio.Task[Any]]:
+    """More taps than the page may have under way, 0.05 s apart, and none of them refused."""
+    tapped: list[asyncio.Task[Any]] = []
+    for n in range(MAX_PAGE_DIALS + 3):
+        tapped.append(asyncio.create_task(ask(n)))
+        await asyncio.sleep(0.05)
+    refused = [tap.exception() for tap in tapped if tap.done()]
+    assert not any(refused), refused
+    return tapped
+
+
+async def test_the_last_of_many_quick_plays_wins_while_the_zone_is_busy(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    _nine_channels(world, options)
+    async with _running(options, []) as service:
+        async with _while_a_box_is_taken_in(world, service):
+            tapped = await _tapped_in_a_row(lambda n: service.play(_NINE[n + 1]))
+            overtaken = [await asyncio.wait_for(play, 0.5) for play in tapped[:-1]]
+            assert not tapped[-1].done(), "the control: the zone is still busy"
+        assert overtaken == [
+            PlayAnswer(outcome=PlayOutcome.OVERTAKEN, number=number, name=f"C{number}") for number in _NINE[1:7]
+        ]
+        assert await tapped[-1] == PlayAnswer(outcome=PlayOutcome.PLAYING, number="12", name="C12")
+        await eventually(lambda: _station_url(service) == f"{world.station_url}?c=12", "the last one tapped plays")
+
+
+async def test_every_one_of_many_quick_steps_counts_while_the_zone_is_busy(world: World, tmp_path: Path) -> None:
+    """Each moves on from where the one before it leads, and only the last of them waits for the zone."""
+    options = _options(world, tmp_path)
+    _nine_channels(world, options)
+    async with _running(options, []) as service:
+        async with _while_a_box_is_taken_in(world, service):
+            tapped = await _tapped_in_a_row(lambda _: service.step(1))
+            overtaken = [await asyncio.wait_for(step, 0.5) for step in tapped[:-1]]
+            assert not tapped[-1].done(), "the control: the zone is still busy"
+        assert overtaken == [
+            PlayAnswer(outcome=PlayOutcome.OVERTAKEN, number=number, name=f"C{number}") for number in _NINE[1:7]
+        ]
+        assert await tapped[-1] == PlayAnswer(outcome=PlayOutcome.PLAYING, number="12", name="C12")
+        await eventually(lambda: _station_url(service) == f"{world.station_url}?c=12", "seven steps on from 1")
+
+
+async def test_a_step_moves_on_from_a_play_that_still_waits_for_the_zone(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    _nine_channels(world, options)
+    async with _running(options, []) as service:
+        async with _while_a_box_is_taken_in(world, service):
+            play = asyncio.create_task(service.play("5"))
+            await asyncio.sleep(0.05)
+            step = asyncio.create_task(service.step(1))
+            answer = await asyncio.wait_for(play, 0.5)
+            assert not step.done(), "the control: the zone is still busy"
+        assert answer == PlayAnswer(outcome=PlayOutcome.OVERTAKEN, number="5", name="C5")
+        assert await step == PlayAnswer(outcome=PlayOutcome.PLAYING, number="6", name="C6")
+
+
+async def test_an_off_ends_at_once_the_plays_that_wait_for_the_zone(world: World, tmp_path: Path) -> None:
+    """The one that waits is told at once, and what it was going to do is not where the next step starts."""
+    options = _options(world, tmp_path)
+    _nine_channels(world, options)
+    async with _running(options, []) as service:
+        async with _while_a_box_is_taken_in(world, service):
+            play = asyncio.create_task(service.play("5"))
+            await asyncio.sleep(0.05)
+            assert await service.switch_house(on=False)
+            answer = await asyncio.wait_for(play, 0.5)
+            assert await service.switch_house(on=True)
+            step = asyncio.create_task(service.step(1))
+            await asyncio.sleep(0.05)
+            assert not step.done(), "the control: the zone is still busy"
+        assert answer == PlayAnswer(outcome=PlayOutcome.SWITCHED_OFF, number="5", name="C5")
+        stepped = await step
+        assert stepped is not None
+        assert stepped.number == "2"
+    assert _state_of(options).channel == "2"
+
+
+async def test_a_play_that_is_being_booked_is_not_cut_short_by_a_later_one(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    _three_channels(world, options)
+    async with _running_on_a_slow_store(options, [], stall_s=0.0) as (service, store):
+        await _both_wake(world)
+        await eventually(lambda: len(_slaves(service)) == 2, "both are in the zone")
+        saves = len(store.named("save_state"))
+        gate = store.gates["save_state"] = threading.Event()
+        try:
+            # Together, so that both have read the switch row before the save holds up the store's one thread.
+            booked, later = asyncio.create_task(service.play("2")), asyncio.create_task(service.play("3"))
+            await eventually(lambda: len(store.named("save_state")) > saves, "2 is being saved")
+            await asyncio.sleep(0.2)
+            assert not booked.done() and not later.done(), "the control: 2 is being booked and 3 waits behind it"
+        finally:
+            gate.set()
+        assert await booked == PlayAnswer(outcome=PlayOutcome.PLAYING, number="2", name="C2")
+        assert await later == PlayAnswer(outcome=PlayOutcome.PLAYING, number="3", name="C3")
+        await eventually(lambda: _station_url(service) == f"{world.station_url}?c=3", "and 3 plays in the end")
+
+
+async def test_a_step_inside_a_music_channel_that_waits_for_the_zone_ends_with_a_later_play(
+    world: World, tmp_path: Path
+) -> None:
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _radio_and_mpd(world, tmp_path, fake)
+        async with _running_on_a_slow_store(options, [], stall_s=0.0) as (service, store):
+            await _on_the_mpd_channel(world, service)
+            # A play of the same number holds the zone's lock while it is saved, and changes nothing.
+            saves, asked = len(store.named("save_state")), len(fake.seen)
+            gate = store.gates["save_state"] = threading.Event()
+            try:
+                held, step, later = (
+                    asyncio.create_task(ask) for ask in (service.play("12"), service.step(1), service.play("1"))
+                )
+                await eventually(lambda: len(store.named("save_state")) > saves, "12 is being saved")
+                ended = await asyncio.wait_for(asyncio.shield(step), 0.5)
+                assert not held.done(), "the control: the lock is still held"
+            finally:
+                gate.set()
+            assert ended is not None
+            assert ended.outcome is PlayOutcome.OVERTAKEN
+            assert (await later) is not None
+            assert "play 3" not in fake.seen[asked:], "the music player was not moved"
+
+
+async def test_a_step_the_music_player_is_being_told_is_not_cut_short_by_a_later_play(
+    world: World, tmp_path: Path
+) -> None:
+    async with (
+        _mpd(status_lines=PLAYING_AT_61_5) as fake,
+        _running(_radio_and_mpd(world, tmp_path, fake), []) as service,
+    ):
+        await _on_the_mpd_channel(world, service)
+        answered = fake.held["play 3"] = asyncio.Event()
+        try:
+            step = asyncio.create_task(service.step(1))
+            await eventually(lambda: "play 3" in fake.seen, "the music player is told to move")
+            later = asyncio.create_task(service.play("1"))
+            await asyncio.sleep(0.2)
+            assert not step.done() and not later.done(), "the control: it has not answered yet"
+        finally:
+            answered.set()
+        assert (await step).outcome is PlayOutcome.STEPPED
+        assert await later == PlayAnswer(outcome=PlayOutcome.PLAYING, number="1", name="One")
 
 
 class _AnImpatientPage(ZoneService):

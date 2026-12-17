@@ -254,7 +254,7 @@ switched the house on. The outcomes:
 | `waiting`      | the house is on the number; it plays when a speaker is switched on                   |
 | `stepped`      | a step moved to another track of the same music channel                              |
 | `no_audio`     | neither the station nor its shelf's next ones gave any sound; nothing was changed    |
-| `overtaken`    | another station was chosen while this one was being asked                            |
+| `overtaken`    | another station was chosen before the house had moved to this one                    |
 | `switched_off` | the house was switched off meanwhile, or a step was asked of a house that is off     |
 | `still_asking` | the station has not answered within the request's bound; it still plays when it does |
 | `nowhere`      | a step found nothing to go to                                                        |

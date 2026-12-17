@@ -58,7 +58,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
   - `preferences.py`  -  PreferenceBook (the stored preferences laid over the options, and what the log says of them)
   - `dialling.py`  -  Dialling (what a completed press sequence does: numbers, steps, the calibration)
   - `keys.py`  -  KeyReading (the one event stream: a frame a box sent, or a key a member forwarded)
-  - `page.py`  -  PageAnswers (what the web page may read and ask, and the worker that serves it): a play and a step go the dial's own way with no speaker to take in, as tasks of the service that a browser going away does not cancel, at most `MAX_PAGE_DIALS` (4) at once, and none once the service's stop has begun; each takes its place among the house's wishes at the tap, and one that a later wish, a number dialled at a speaker or the page's Off has overtaken stops asking; the switch is written as the row the service's watch reads, and whether the house is on is read from that row
+  - `page.py`  -  PageAnswers (what the web page may read and ask, and the worker that serves it): a play and a step go the dial's own way with no speaker to take in, as tasks of the service that a browser going away does not cancel, at most `MAX_PAGE_DIALS` (4) at once, and none once the service's stop has begun; each takes its place among the house's wishes at the tap, and one that a later wish, a number dialled at a speaker or the page's Off has overtaken ends at once, wherever it waits before its booking begins; the switch is written as the row the service's watch reads, and whether the house is on is read from that row
   - `service.py`  -  ZoneService (the pass itself: poll, observe, reconcile, guard the switch)
 
 ### Adapters Layer
