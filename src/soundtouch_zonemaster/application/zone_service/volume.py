@@ -51,9 +51,11 @@ class VolumeGuard(SpeakerBook):
 
         The level is written down as the box's own once the box has taken it. Its report of it can
         come later than the next house step, which would then start from the level before this one
-        and write the same level again: two taps heard as one.
+        and write the same level again: two taps heard as one. It is announced before it is sent, so
+        that a report of it that comes after the next write is not read as the box going back.
         """
         owed = self._owed.owe_touch(speaker.device_id)
+        self._house_volume.writing(speaker.device_id, level, at=time.time())
         try:
             await self.ports.set_volume(speaker.ip, level)
         finally:

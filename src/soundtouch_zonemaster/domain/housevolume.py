@@ -20,6 +20,8 @@ The clock is passed in on every call, as in ``longpress`` and ``dialling``: this
 timer, does no I/O and logs nothing.
 """
 
+from collections import deque
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -29,6 +31,7 @@ __all__ = [
     "MAX_PAGE_STEP",
     "MAX_VOLUME",
     "OPEN_S",
+    "OWN_REPORT_S",
     "PAGE_STEP",
     "RENEW_S",
     "HouseVolume",
@@ -62,6 +65,25 @@ A held volume key reports about every 300 ms, and a person tapping pauses to hea
 three seconds covers the pause and closes soon after they stop."""
 
 
+OWN_REPORT_S = 1.0
+"""How long after our last write to a box its reports of the writes before that are awaited.
+
+A report came up to 0.25 s from its touch (2026-09-21), so this is four times the longest one seen.
+It is also the longest a level somebody sets by hand can be taken for one of ours.
+"""
+
+MAX_OWN_WRITES = 32
+"""How many of our own writes to one box are remembered: far more than fit into a second of reports."""
+
+
+@dataclass(slots=True)
+class _OwnWrites:
+    """The levels we sent one box and have not heard back yet, oldest first, and when the last one went."""
+
+    levels: deque[int] = field(default_factory=lambda: deque[int](maxlen=MAX_OWN_WRITES))
+    last_at: float = 0.0
+
+
 def stepped(level: int, step: int) -> int:
     """A level moved by a step, stopped at zero and at the top of the scale."""
     return max(0, min(MAX_VOLUME, level + step))
@@ -92,6 +114,7 @@ class HouseVolume:
     def __init__(self) -> None:
         self._levels: dict[str, int] = {}
         self._open_until: dict[str, float] = {}
+        self._own_writes: dict[str, _OwnWrites] = {}
 
     def open(self, device_id: str, *, at: float) -> None:
         """A thumb was tapped once at this box: its next reports step the house."""
@@ -110,6 +133,19 @@ class HouseVolume:
         """The level a box last reported or was set to, or nothing while neither has happened."""
         return self._levels.get(device_id)
 
+    def writing(self, device_id: str, level: int, *, at: float) -> None:
+        """We are about to set this box. Said BEFORE the write, whose report can overtake its answer.
+
+        The report of each write names the level of that write, and it comes later than the next
+        step may. Read as the box's level, it would take the box back to where it was, and the next
+        step would start from there: five quick steps were heard as three.
+        """
+        own = self._own_writes.get(device_id)
+        if own is None or at > own.last_at + OWN_REPORT_S:
+            own = self._own_writes[device_id] = _OwnWrites()
+        own.levels.append(level)
+        own.last_at = at
+
     def wrote(self, device_id: str, level: int) -> None:
         """We set this box, and it took it: its own report of that level is then no change."""
         self._levels[device_id] = level
@@ -119,8 +155,11 @@ class HouseVolume:
 
         A step is a CHANGE reported by the box whose window is open, measured from its previous
         report. A box never heard before has nothing to measure from, so its first report is only
-        written down, and the next one counts.
+        written down, and the next one counts. The report of a level we wrote is never a step, and
+        one of a write we have followed with another does not move the level either.
         """
+        if self._is_an_overtaken_write(device_id, level, at=at):
+            return None
         previous = self._levels.get(device_id)
         self._levels[device_id] = level
         until = self._open_until.get(device_id)
@@ -131,3 +170,28 @@ class HouseVolume:
         if previous is None or previous == level:
             return None
         return level - previous
+
+    def _is_an_overtaken_write(self, device_id: str, level: int, *, at: float) -> bool:
+        """Whether this report is of a level we wrote and have written over since.
+
+        Reports come in the order of the writes, so one of them settles every write before it. It
+        stays in the list itself, because the same level may be reported twice. The report of the
+        newest write ends the list: from then on every report is somebody's hand. Its level is
+        written down here, so a hand that moved the box between two writes of ours does not make a
+        step of the second one.
+        """
+        own = self._own_writes.get(device_id)
+        if own is None:
+            return False
+        if at > own.last_at + OWN_REPORT_S:
+            del self._own_writes[device_id]
+            return False
+        if level not in own.levels:
+            return False
+        for _ in range(own.levels.index(level)):
+            own.levels.popleft()
+        if len(own.levels) > 1:
+            return True
+        del self._own_writes[device_id]
+        self._levels[device_id] = level
+        return False

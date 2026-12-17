@@ -8050,6 +8050,44 @@ async def test_a_second_step_starts_from_the_first_before_the_box_reports_it(wor
             await eventually(lambda: not _a_house_volume_write_is_running(), "the write has returned")
 
 
+@pytest.mark.parametrize("gap_s", [0.05, 0.1, 0.15, 0.25, 0.4])
+async def test_five_quick_steps_from_the_page_arrive_as_five(world: World, tmp_path: Path, gap_s: float) -> None:
+    """Each report is a quarter of a second late, so that of an earlier write meets the later steps."""
+    options = _options(world, tmp_path)
+    world.studio.volume = 20
+    async with _running(options, []) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: _faded_back(world.studio, 20), "the studio joined and faded back up")
+        await eventually(lambda: not _state_of(options).muted and not world.studio.answering, "and is quiet")
+        world.studio.volume_report_late_s = 0.25
+        for _ in range(5):
+            assert service.turn(2)
+            await asyncio.sleep(gap_s)
+        await eventually(lambda: not _a_house_volume_write_is_running() and not world.studio.answering, "all reported")
+        assert world.studio.volume == 30
+        assert (await service.page_status()).volume == 30
+
+
+@pytest.mark.parametrize("gap_s", [0.0, 0.1, 0.3])
+async def test_five_quick_steps_after_a_thumb_arrive_as_five(world: World, tmp_path: Path, gap_s: float) -> None:
+    """The same with the studio's own volume keys, one tap of which takes 0.085 s besides the gap."""
+    options = _options(world, tmp_path)
+    world.hallway.volume = 20
+    async with _running(options, []):
+        await _both_wake(world)
+        await eventually(
+            lambda: _faded_back(world.studio, 30) and _faded_back(world.hallway, 20), "both joins faded back up"
+        )
+        await eventually(lambda: not _state_of(options).muted and not world.hallway.answering, "and it is quiet")
+        world.hallway.volume_report_late_s = 0.25
+        await _tap_key(STUDIO_IP, KeyName.THUMBS_UP)
+        for level in (32, 34, 36, 38, 40):
+            await world.studio.turn_the_knob(level)
+            await asyncio.sleep(gap_s)
+        await eventually(lambda: not _a_house_volume_write_is_running() and not world.hallway.answering, "all reported")
+        assert world.hallway.volume == 30
+
+
 async def test_the_status_s_volume_is_the_mean_of_the_boxes_in_multiroom(world: World, tmp_path: Path) -> None:
     options = replace(_options(world, tmp_path), web_volume_step=3)
     world.hallway.volume = 19

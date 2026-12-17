@@ -282,6 +282,12 @@ class FakeSpeaker:
         False stands for a report still on its way: a real box's came up to 0.25 s from its touch
         (2026-09-21), and nothing the service sends next waits for it.
         """
+        self.volume_report_late_s = 0.0
+        """How long after its answer a volume write is reported, each write on its own clock.
+
+        A real box's report came up to 0.25 s from its touch (2026-09-21), so with writes made quicker
+        than that the report of one arrives after the next was taken. It names the level of ITS write.
+        """
         self.touch_on_volume = True
         """Whether a volume write comes back as a touch, the way it does on a real box.
 
@@ -455,7 +461,9 @@ class FakeSpeaker:
             # Every level a real box moves to is reported, whoever moved it (measured 2026-09-21 and
             # 2026-09-24). The house-volume rule reads these, and a double that stayed silent would
             # let our own writes look like a box nobody had touched.
-            await self._tell_the_watchers(volume_frame(device_id=self.device_id, level=self.volume))
+            level = self.volume
+            await asyncio.sleep(self.volume_report_late_s)
+            await self._tell_the_watchers(volume_frame(device_id=self.device_id, level=level))
         if self.touch_on_volume and method == "POST" and path == "/volume":
             # AFTER the answer, which is the harder case: the recorded touch lands up to 0.25 s
             # either side of its volume frame, so the service has to recognise one that arrives

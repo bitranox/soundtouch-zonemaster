@@ -11,6 +11,7 @@ call, so each edge of the window is asserted exactly.
 from soundtouch_zonemaster.domain.housevolume import (
     MAX_VOLUME,
     OPEN_S,
+    OWN_REPORT_S,
     RENEW_S,
     HouseVolume,
     mean_level,
@@ -73,6 +74,82 @@ def test_a_level_we_wrote_is_the_one_the_next_report_is_measured_from() -> None:
 
     assert house.reported(ROOM1, 28, at=1.1) is None, "the report of our own write"
     assert house.reported(ROOM1, 29, at=1.5) == +1
+
+
+def _written(house: HouseVolume, *levels: int) -> None:
+    """Each level written to Room1 and taken by it, from zero on and a tenth of a second apart."""
+    for n, level in enumerate(levels):
+        house.writing(ROOM1, level, at=n / 10)
+        house.wrote(ROOM1, level)
+
+
+def test_a_late_report_of_an_earlier_write_changes_nothing_and_is_no_step() -> None:
+    house = HouseVolume()
+    _written(house, 22, 24)
+    house.open(ROOM1, at=0.1)
+
+    assert house.reported(ROOM1, 22, at=0.3) is None
+    assert house.level_of(ROOM1) == 24, "the box is on its way to the newest level we wrote"
+
+
+def test_an_earlier_level_set_by_hand_counts_once_the_newest_write_is_reported() -> None:
+    house = HouseVolume()
+    _written(house, 22, 24)
+    house.reported(ROOM1, 22, at=0.3)
+    house.reported(ROOM1, 24, at=0.4)
+    house.open(ROOM1, at=0.4)
+
+    assert house.reported(ROOM1, 22, at=0.5) == -2
+    assert house.level_of(ROOM1) == 22
+
+
+def test_an_earlier_level_set_by_hand_counts_once_our_last_write_is_old() -> None:
+    """The newest write was never reported: what we wrote before it may not be remembered for ever."""
+    house = HouseVolume()
+    _written(house, 22, 24)
+
+    house.reported(ROOM1, 22, at=0.1 + OWN_REPORT_S)
+    assert house.level_of(ROOM1) == 24, "still taken for our own"
+    house.reported(ROOM1, 22, at=0.1 + OWN_REPORT_S + 0.01)
+    assert house.level_of(ROOM1) == 22
+
+
+def test_up_and_back_again_is_followed_write_by_write() -> None:
+    """22, 24, 22: the first report of 22 is not that of the newest write, so 24 is still ours."""
+    house = HouseVolume()
+    _written(house, 22, 24, 22)
+
+    for level in (22, 24, 22):
+        assert house.reported(ROOM1, level, at=0.5) is None
+        assert house.level_of(ROOM1) == 22
+
+
+def test_a_hand_between_two_writes_is_a_step_and_the_write_after_it_is_not() -> None:
+    house = HouseVolume()
+    _written(house, 22, 24)
+    house.open(ROOM1, at=0.2)
+
+    assert house.reported(ROOM1, 30, at=0.3) == +6
+    assert house.reported(ROOM1, 24, at=0.4) is None, "our own write, which the box took after the hand"
+    assert house.level_of(ROOM1) == 24
+
+
+def test_a_report_that_comes_before_the_write_has_returned_is_our_own() -> None:
+    house = HouseVolume()
+    house.reported(ROOM1, 20, at=0.0)
+    house.open(ROOM1, at=0.0)
+    house.writing(ROOM1, 22, at=0.1)
+
+    assert house.reported(ROOM1, 22, at=0.2) is None
+    assert house.level_of(ROOM1) == 22
+
+
+def test_the_writes_to_one_box_say_nothing_about_the_reports_of_another() -> None:
+    house = HouseVolume()
+    _written(house, 22, 24)
+    house.reported(ROOM4, 22, at=0.3)
+
+    assert house.level_of(ROOM4) == 22
 
 
 def test_the_window_closes_when_nothing_arrives_in_time() -> None:
