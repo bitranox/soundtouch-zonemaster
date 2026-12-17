@@ -189,7 +189,9 @@ class PageStatus:
     """The page's heartbeat: the library's state, the house switch, what plays, the boxes and the volume.
 
     ``volume`` is the mean of the speakers in multiroom, None while none of them has reported a
-    level. ``volume_step`` is how far the page's volume buttons move the house.
+    level. ``volume_step`` is how far the page's volume buttons move the house. ``play_bound_s`` is
+    the longest a play or a step may go unanswered: it follows the settings of the library, so the
+    page is told it and does not guess when to stop waiting.
     """
 
     library: LibraryStatus | None
@@ -198,6 +200,7 @@ class PageStatus:
     speakers: tuple[SpeakerLine, ...]
     volume: int | None
     volume_step: int
+    play_bound_s: float
 
 
 class PlayOutcome(StrEnum):

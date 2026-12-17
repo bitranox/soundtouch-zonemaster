@@ -6,6 +6,7 @@ page. The fake document (``tests/web_js/fake_dom.mjs``) holds only what these sc
 """
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -14,7 +15,11 @@ from typing import Any
 import pytest
 
 from soundtouch_zonemaster.adapters.web.static import STATIC_ROOT
+from soundtouch_zonemaster.application.zone_service.page import PAGE_READ_BOUND_S
 from soundtouch_zonemaster.domain.browse import PlayOutcome
+
+SWITCHED_OFF = "The house is switched off, its speakers stand by. To hear it again, press Play and switch a speaker on."
+SWITCHED_ON = "The house is switched on. It is heard on the speakers that are switched on."
 
 NODE = shutil.which("node")
 RUNNER = Path(__file__).parent / "web_js" / "run_page.mjs"
@@ -118,6 +123,7 @@ def test_a_tap_on_play_asks_for_the_number_shown_and_says_what_came_of_it(tmp_pa
     assert shown["asking"] == {"label": "Play Wahl", "busy": "true", "toast": "Asking Wahl ..."}
     stop = "Wahl is playing. Stop the house"
     assert shown["after"] == {"label": stop, "busy": "false", "toast": "Playing Wahl", "row": True}
+    assert shown["icons"] == ["icon-stop"], "the button of the playing row stops the house, and is drawn so"
     assert shown["later"] == [5000, 3000], "the notice goes after 5 s, and the status is read once more after 3 s"
 
 
@@ -157,9 +163,9 @@ def test_the_power_buttons_show_the_house_switch_and_turn_it(tmp_path: Path) -> 
         "on": ["true", "true"],
         "off": ["false", "false"],
         "asked": [["/api/v1/switch", {"on": False}], ["/api/v1/switch", {"on": True}]],
-        "said": ["The house is switched off.", "The house is switched on."],
-        "looks": [5000, 1500, 4000],
-    }
+        "said": [SWITCHED_OFF, SWITCHED_ON],
+        "looks": [5000, 5000, 1500, 4000],
+    }, "the answered switch stands in for the status for 5 s at most, and the notice stays as long"
 
 
 def test_every_button_of_what_plays_stops_the_house(tmp_path: Path) -> None:
@@ -167,7 +173,89 @@ def test_every_button_of_what_plays_stops_the_house(tmp_path: Path) -> None:
     assert shown["label"] == "Wahl is playing. Stop the house"
     off, on = ["/api/v1/switch", {"on": False}], ["/api/v1/switch", {"on": True}]
     assert shown["asked"] == [off, off, off, on], "with no number chosen yet, Play only switches the house on"
-    assert shown["toast"] == "The house is switched on."
+    assert shown["toast"] == SWITCHED_ON
+
+
+def test_a_button_the_finger_or_the_keyboard_is_on_stays_across_a_status_read(tmp_path: Path) -> None:
+    """A button built anew on every status loses a press that began on the old one, and the keyboard's focus."""
+    shown = _run(tmp_path, "held")
+    assert shown["main"] == [True] * 6, "power, previous, next, the main button, the two volume buttons"
+    assert shown["column"] == [True] * 5, "the same in the right-hand column, which has no power button"
+    assert shown["rows"] == [True] * 2, "a playing row's button and the stop button under it"
+    assert shown["picture"] is True, "a picture exchanged under the finger loses the press too"
+    assert shown["painted"] == [["4", "Stopped"], ["4", "Stopped"]], "what they show still follows the status"
+    assert shown["head"] == ["The house is off", "false"]
+
+
+def test_the_right_hand_column_follows_the_language_chosen_on_the_page(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "columnLanguage")
+    assert shown["english"] == ["House volume", "Speakers"]
+    assert shown["german"] == ["Hauslautstärke", "Lautsprecher"]
+
+
+def test_after_off_every_button_acts_on_the_house_being_off_before_a_status_says_so(tmp_path: Path) -> None:
+    off, on = ["/api/v1/switch", {"on": False}], ["/api/v1/switch", {"on": True}]
+    play = ["/api/v1/play", {"number": "21117"}]
+    shown = _run(tmp_path, "afterOff")
+    assert shown["shown"] == [False, "Stopped"], "the page shows what its buttons act on"
+    assert shown["tapped"][:2] == [[off], [play]], "Off and then Play plays, though the last status still said on"
+    assert shown["tapped"][2:5] == [[on], [off], [play]]
+    assert shown["tapped"][5] == [off], "after 5 s the house's own word counts again: it is on, so the button stops it"
+
+
+def test_a_play_that_switched_the_house_on_ends_the_off_before_it(tmp_path: Path) -> None:
+    asked = [["/api/v1/switch", {"on": False}], ["/api/v1/play", {"number": "12"}], ["/api/v1/switch", {"on": False}]]
+    assert _run(tmp_path, "offThenPlay") == asked
+
+
+def test_a_status_that_agrees_with_the_switch_is_believed_from_then_on(tmp_path: Path) -> None:
+    assert _run(tmp_path, "agreed") == {"states": ["false", "false", "true"], "waiting": 1}, "only the notice waits on"
+
+
+def test_a_play_still_being_asked_is_forgotten_by_off_and_not_by_on(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "switchWhileAsking")
+    plays = "Twelve plays as soon as a speaker is switched on."
+    assert shown["on"] == {"between": SWITCHED_ON, "busy": "true", "after": plays}
+    assert shown["off"] == {"between": SWITCHED_OFF, "busy": "false", "after": SWITCHED_OFF}
+
+
+def test_no_request_waits_for_ever(tmp_path: Path) -> None:
+    """A play waits as long as the house says one can take (20 s here) and 2 s for the way; the rest 7 s."""
+    shown = _run(tmp_path, "unanswered")
+    silent = "The house is not answering right now."
+    assert {name: told["said"] for name, told in shown.items()} == dict.fromkeys(shown, silent)
+    assert {name: told["waits"] for name, told in shown.items()} == {
+        "play": [22000],
+        "step": [22000],
+        "power": [7000],
+        "volume": [7000],
+        "status": [7000],
+    }
+    assert shown["play"]["busy"] == "false", "the button can be tapped again"
+
+
+def test_an_answer_that_stops_half_way_is_given_up_on(tmp_path: Path) -> None:
+    assert _run(tmp_path, "halfAnAnswer") == {"said": "The house is not answering right now."}
+
+
+def test_a_search_typed_on_ends_the_one_before_it_as_nothing(tmp_path: Path) -> None:
+    assert _run(tmp_path, "searchTypedOn") == {"older": None, "newer": True}
+
+
+def test_the_last_word_on_the_switch_holds_whatever_order_the_answers_come_in(tmp_path: Path) -> None:
+    assert _run(tmp_path, "lastSwitchHolds") == {"twoTaps": "true", "off": "false", "overtaken": "true"}
+
+
+def test_a_play_before_any_status_asks_how_long_one_may_take(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "playUnknown")
+    assert shown == {"asked": [["/api/v1/play", {"number": "12"}]], "waits": [22000]}
+
+
+def test_the_page_waits_longer_than_the_service_s_own_bound() -> None:
+    script = (STATIC_ROOT / "js" / "api.js").read_text(encoding="utf-8")
+    waits = re.search(r"^const READ_WAIT_MS = ([0-9]+);", script, re.MULTILINE)
+    assert waits is not None
+    assert PAGE_READ_BOUND_S * 1000 < int(waits[1]) <= PAGE_READ_BOUND_S * 1000 + 3000
 
 
 def test_previous_and_next_ask_for_a_step_and_say_where_it_led(tmp_path: Path) -> None:

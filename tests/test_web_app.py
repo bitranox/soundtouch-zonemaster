@@ -78,7 +78,13 @@ class FakeHouse:
     async def page_status(self) -> PageStatus:
         self._ask("status")
         return PageStatus(
-            library=None, house_on=True, now=NowOn(None, None, None, None), speakers=(), volume=None, volume_step=2
+            library=None,
+            house_on=True,
+            now=NowOn(None, None, None, None),
+            speakers=(),
+            volume=None,
+            volume_step=2,
+            play_bound_s=20.0,
         )
 
     async def shelves(self) -> tuple[ShelfSummary, ...]:
@@ -630,6 +636,7 @@ def test_the_status_carries_the_switch_the_age_and_the_shelf_as_an_object() -> N
         speakers=(SpeakerLine(name="Room1", state=SpeakerState.ON_ITS_OWN),),
         volume=24,
         volume_step=2,
+        play_bound_s=25.5,
     )
     body = status_json(status, languages=("de", "en"), now=loaded + timedelta(seconds=90, microseconds=900))
     assert body == {
@@ -639,6 +646,7 @@ def test_the_status_carries_the_switch_the_age_and_the_shelf_as_an_object() -> N
         "speakers": [{"name": "Room1", "state": "on_its_own"}],
         "volume": 24,
         "volume_step": 2,
+        "play_bound_s": 25.5,
         "languages": ["de", "en"],
     }
 
@@ -653,6 +661,7 @@ def test_a_library_age_is_clamped_to_what_the_page_can_show(seconds: int, age: i
         speakers=(),
         volume=None,
         volume_step=2,
+        play_bound_s=20.0,
     )
     body = status_json(status, languages=(), now=loaded + timedelta(seconds=seconds))
     assert body["library"] == {"sha": "a" * 12, "loaded_at": loaded.isoformat(), "age_s": age, "stations": 3}

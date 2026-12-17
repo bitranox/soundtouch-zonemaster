@@ -32,11 +32,12 @@ async function switchLanguage() {
   document.dispatchEvent(new Event("languagechange"));
 }
 
+// ``sub`` is a text, or an element whose text its maker keeps up to date.
 export function header(title, sub = null, ...after) {
   return el(
     "header",
     { class: "page-head" },
-    el("div", { class: "page-head-text" }, el("h1", { class: "page-title" }, title), sub && el("p", { class: "page-sub" }, sub)),
+    el("div", { class: "page-head-text" }, el("h1", { class: "page-title" }, title), sub && (sub instanceof Node ? sub : el("p", { class: "page-sub" }, sub))),
     langChip(),
     ...after,
   );

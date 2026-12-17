@@ -74,6 +74,7 @@ from soundtouch_zonemaster.application.zone_service.constants import (
     MUTE_HOLD_S,
     PORTS_BUSY_RETRY_S,
 )
+from soundtouch_zonemaster.application.zone_service.page import PAGE_READ_BOUND_S
 from soundtouch_zonemaster.application.zone_service.service import ZoneService
 from soundtouch_zonemaster.application.zone_service.zone import STAND_DOWN_SAVE_S
 from soundtouch_zonemaster.composition import build_production, hold_the_zone, open_house_store
@@ -8361,6 +8362,14 @@ async def test_the_status_s_volume_is_the_mean_of_the_boxes_in_multiroom(world: 
         assert (await service.page_status()).volume == 25, "it counts with the level it is fading up to"
         await eventually(lambda: _faded_back(world.hallway, 19), "and it got there")
         assert (await service.page_status()).volume == 25
+
+
+async def test_the_status_says_how_long_a_play_may_take_with_these_settings(world: World, tmp_path: Path) -> None:
+    """The page gives up waiting a little after that, so it must follow the settings the asking follows."""
+    options = replace(_options(world, tmp_path), library_no_audio_s=7.0, library_fallback_tries=2)
+    async with _running(options, []) as service:
+        await eventually(lambda: service.master is not None, "the zone stands, empty")
+        assert (await service.page_status()).play_bound_s == 7.0 * 3 + PAGE_READ_BOUND_S
 
 
 async def test_a_play_posted_to_the_page_is_heard_on_the_speakers(world: World, tmp_path: Path) -> None:

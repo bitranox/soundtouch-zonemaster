@@ -1,8 +1,8 @@
-import { loadStatus, wireRefresh } from "./house.js";
+import { loadStatus, repaint, wireRefresh } from "./house.js";
 import { startI18n } from "./i18n.js";
 import { route, startRouter, show } from "./router.js";
 import { wireToast } from "./toast.js";
-import { renderMain, refreshStatus } from "./views/main.js";
+import { followHouse, renderMain, refreshStatus } from "./views/main.js";
 import { renderBrowse } from "./views/browse.js";
 import { renderShelf } from "./views/shelf.js";
 import { renderSearch } from "./views/search.js";
@@ -22,11 +22,12 @@ async function start() {
   await startI18n(languages);
   wireToast();
   wireRefresh(refreshStatus);
+  followHouse();
   const screens = [["main", renderMain], ["browse", renderBrowse], ["shelf", renderShelf], ["search", renderSearch], ["favourites", renderFavourites], ["own", renderOwn], ["speakers", renderSpeakers]];
   for (const [name, render] of screens) route(name, render);
   document.addEventListener("languagechange", () => {
     show();
-    refreshStatus(); // the tablet column is painted from the status, in the language just chosen
+    repaint(); // the tablet's column, in the language just chosen
   });
   startRouter();
   refreshStatus();

@@ -127,7 +127,8 @@
   "step.nowhere": "Es gibt keinen anderen Sender zum Wechseln.",
   "step.stepped": "Ein anderer Titel aus {name}.",
   "step.stillAsking": "Der nächste Sender antwortet noch nicht. Er spielt, sobald er antwortet.",
-  "switch.off": "Das Haus ist ausgeschaltet.",
+  "switch.off": "Das Haus ist ausgeschaltet, seine Lautsprecher sind im Standby. Um es wieder zu hören, Abspielen drücken und einen Lautsprecher einschalten.",
+  "switch.on": "Das Haus ist eingeschaltet. Zu hören ist es auf den Lautsprechern, die eingeschaltet sind.",
   "toast.notIntegrated": "Noch nicht eingebaut",
   "toast.sub": "Dieser Knopf funktioniert, sobald die Funktion gebaut ist."
 }

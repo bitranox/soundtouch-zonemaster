@@ -222,5 +222,6 @@ def status_json(status: PageStatus, *, languages: tuple[str, ...], now: datetime
         "speakers": [{"name": line.name, "state": line.state.value} for line in status.speakers],
         "volume": status.volume,
         "volume_step": status.volume_step,
+        "play_bound_s": status.play_bound_s,
         "languages": list(languages),
     }

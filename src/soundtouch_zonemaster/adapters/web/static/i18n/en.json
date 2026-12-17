@@ -127,7 +127,8 @@
   "step.nowhere": "There is no other station to change to.",
   "step.stepped": "Another track of {name}.",
   "step.stillAsking": "The next station has not answered yet. It plays as soon as it does.",
-  "switch.off": "The house is switched off.",
+  "switch.off": "The house is switched off, its speakers stand by. To hear it again, press Play and switch a speaker on.",
+  "switch.on": "The house is switched on. It is heard on the speakers that are switched on.",
   "toast.notIntegrated": "Not integrated yet",
   "toast.sub": "This button works once the feature is built."
 }

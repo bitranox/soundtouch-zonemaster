@@ -3,6 +3,8 @@
 // #rail, #aside, #toast), and the browser globals the scripts touch. It is no browser: it holds only
 // what the scripts the tests import actually call, so a script that starts using more fails loudly here.
 
+let focused = null; // the element that has the keyboard, null for the body
+
 export class FakeNode {
   constructor(tag) {
     this.tagName = tag.toUpperCase();
@@ -36,6 +38,11 @@ export class FakeNode {
     };
   }
 
+  contains(other) {
+    for (let node = other; node; node = node.parentNode) if (node === this) return true;
+    return false;
+  }
+
   append(...children) {
     for (const child of children) {
       const node = child instanceof FakeNode ? child : new FakeText(String(child));
@@ -46,13 +53,17 @@ export class FakeNode {
   }
 
   replaceChildren(...children) {
-    for (const old of this.childNodes) old.parentNode = null;
+    for (const old of this.childNodes) {
+      old.loseFocus();
+      old.parentNode = null;
+    }
     this.childNodes = [];
     this.append(...children);
   }
 
   remove() {
     if (!this.parentNode) return;
+    this.loseFocus();
     const siblings = this.parentNode.childNodes;
     siblings.splice(siblings.indexOf(this), 1);
     this.parentNode = null;
@@ -89,7 +100,20 @@ export class FakeNode {
     this.typed = String(text);
   }
 
-  focus() {}
+  focus() {
+    if (this.isConnected) focused = this;
+  }
+
+  // What a browser does to an element taken out of the page, put back or not: the focus goes to the body.
+  loseFocus() {
+    if (focused && this.contains(focused)) focused = null;
+  }
+
+  cloneNode() {
+    const copy = new FakeNode(this.tagName);
+    copy.className = this.className;
+    return copy;
+  }
 
   setSelectionRange() {}
 
@@ -143,6 +167,17 @@ export class Refusal {
   }
 }
 
+// ``answer``, or the refusal a browser's fetch gives once ``signal`` aborts before it arrived.
+function unlessAborted(answer, signal) {
+  if (!signal) return answer;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(new DOMException("aborted", "AbortError"));
+    if (signal.aborted) abort();
+    signal.addEventListener("abort", abort);
+    Promise.resolve(answer).then(resolve, reject);
+  });
+}
+
 // Installs the document and the browser globals; ``fetch`` answers from ``answer(path, options)``.
 export function installDom(answer) {
   const root = new FakeNode("html");
@@ -152,15 +187,23 @@ export function installDom(answer) {
   body.append(...Object.values(regions));
   const events = new FakeNode("#document-events");
   globalThis.Node = FakeNode;
+  // The icons' template, holding every name: what is drawn is a question to index.html, not to a script.
+  const icons = { content: { querySelector: () => new FakeNode("svg") } };
   globalThis.document = {
+    get activeElement() {
+      return focused ?? body;
+    },
     documentElement: root,
     body,
     visibilityState: "visible",
     createElement: (tag) => new FakeNode(tag),
     createTextNode: (text) => new FakeText(text),
-    getElementById: (id) => regions[id],
+    getElementById: (id) => (id === "icons" ? icons : regions[id]),
     addEventListener: (type, listener) => events.addEventListener(type, listener),
-    dispatchEvent: () => true,
+    dispatchEvent: (event) => {
+      for (const listener of events.listeners.get(event.type) ?? []) listener(event);
+      return true;
+    },
   };
   globalThis.window = globalThis;
   globalThis.scrollTo = () => {};
@@ -174,7 +217,7 @@ export function installDom(answer) {
     value: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, String(value)) },
   });
   globalThis.fetch = async (path, options = {}) => {
-    const body = await answer(path, options);
+    const body = await unlessAborted(answer(path, options), options.signal);
     if (body === undefined) return { ok: false, status: 404, json: async () => ({ error: "not_found" }) };
     if (body instanceof Refusal) return { ok: false, status: body.status, json: async () => ({ error: body.code }) };
     return { ok: true, status: 200, json: async () => body };

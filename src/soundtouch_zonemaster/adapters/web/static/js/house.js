@@ -4,25 +4,50 @@
 import { api } from "./api.js";
 import { countryName } from "./i18n.js";
 
-let status = null;
+// How long the answer to the house's switch stands in for a status that does not agree with it yet:
+// the service looks at its switch every second or so (switch.poll_s) and its speakers follow.
+const SWITCH_STANDS_MS = 5000;
+
+let status = null; // as the house last said it
+let switched = null; // {on, timer} from an answered switch until a status agrees with it
 let shelves = null;
 const favourites = new Set();
 const followers = new Set(); // each {node, paint}, until its node has left the page
-let refresh = async () => {}; // reads the status and paints the page; given once, by main.js
+let refresh = async () => {}; // reads the status and says when that fails; given once, by main.js
 let looks = []; // the timers of the status reads still to come
 
 export function favouriteKey(station, shelf) {
   return `${station}/${shelf.kind}/${shelf.key}`;
 }
 
+// What the page shows and its buttons act on: the last status, with the switch as it was answered
+// since. Without that, Play tapped right after Off would still be the button that stops the house.
 export function lastStatus() {
-  return status;
+  return status && switched ? { ...status, house_on: switched.on } : status;
 }
 
 export async function loadStatus() {
   status = await api.status();
+  if (switched && switched.on === status.house_on) stopStandingIn();
   repaint();
-  return status;
+  return lastStatus();
+}
+
+/** The house has answered that it is now switched ``on`` or off; every button acts on that from here. */
+export function houseSwitched(on) {
+  stopStandingIn();
+  const timer = setTimeout(async () => {
+    switched = null;
+    await refresh();
+    repaint(); // also when the house did not answer: what it said last is all the page has
+  }, SWITCH_STANDS_MS);
+  switched = { on, timer };
+  repaint();
+}
+
+function stopStandingIn() {
+  clearTimeout(switched?.timer);
+  switched = null;
 }
 
 /** Whether the zone is audible: the house is on and at least one box is in multiroom. A box on its
@@ -35,13 +60,14 @@ export function zonePlays(status) {
 // Paint ``node`` from the last status now, and again after every status read while it is on the
 // page: what a row or a button shows and does depends on what plays, and that changes under it.
 export function follow(node, paint) {
-  paint(status);
+  paint(lastStatus());
   followers.add({ node, paint });
 }
 
 export function repaint() {
+  const seen = lastStatus();
   for (const follower of followers) {
-    if (follower.node.isConnected) follower.paint(status);
+    if (follower.node.isConnected) follower.paint(seen);
     else followers.delete(follower);
   }
 }

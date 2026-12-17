@@ -145,10 +145,13 @@ export function stationRow({ station, name, shelf, number, rank = null, meta = "
   );
   const actions = el("div", { class: "row-actions" });
   const card = el("div", { class: dimmed ? "row-station is-dimmed" : "row-station" }, row, stop ? actions : null);
+  const stopping = el("button", { type: "button", class: "stop-button", onclick: () => switchHouse(false) }, t("stations.stop"));
+  let playing = false;
   follow(card, (status) => {
-    const playing = zonePlays(status) && plays(status.now);
+    const before = playing;
+    playing = zonePlays(status) && plays(status.now);
     card.classList.toggle("is-playing", playing);
-    replace(actions, playing ? el("button", { type: "button", class: "stop-button", onclick: () => switchHouse(false) }, t("stations.stop")) : null);
+    if (playing !== before) replace(actions, playing ? stopping : null); // left alone, it keeps its press
   });
   return card;
 }

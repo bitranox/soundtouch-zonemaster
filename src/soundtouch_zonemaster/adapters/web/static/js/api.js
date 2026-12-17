@@ -1,4 +1,7 @@
-// The page's only way to the house: same origin, JSON, a closed set of error codes.
+// The page's only way to the house: same origin, JSON, a closed set of error codes. No request
+// waits for ever: one the house does not answer in time fails as "unavailable".
+import { fetchWithin } from "./fetch.js";
+
 export class ApiError extends Error {
   constructor(code, status) {
     super(code);
@@ -7,26 +10,35 @@ export class ApiError extends Error {
   }
 }
 
-async function call(method, path, { signal, body: sent } = {}) {
+// The service gives up on its own reads and writes after 5 s (PAGE_READ_BOUND_S) and says so; the
+// page waits a little longer, so that it hears it.
+const READ_WAIT_MS = 7000;
+const ON_THE_WAY_MS = 2000; // what a request and its answer may take beyond the house's own bound
+
+async function call(method, path, { signal, body: sent, waitMs = READ_WAIT_MS } = {}) {
   const headers = { Accept: "application/json" };
   if (sent !== undefined) headers["Content-Type"] = "application/json";
+  const body = sent === undefined ? undefined : JSON.stringify(sent);
   let answer;
   try {
-    answer = await fetch(path, { method, headers, cache: "no-store", signal, body: sent === undefined ? undefined : JSON.stringify(sent) });
+    answer = await fetchWithin(waitMs, path, { method, headers, cache: "no-store", signal, body }, read);
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new ApiError("unavailable", 0);
   }
-  if (answer.status === 204) return null;
-  let body = null;
-  try {
-    body = await answer.json();
-  } catch {
-    body = null;
-  }
-  if (!answer.ok) throw new ApiError(body && typeof body.error === "string" ? body.error : "unavailable", answer.status);
-  return body;
+  const { ok, status, said } = answer;
+  if (!ok) throw new ApiError(said && typeof said.error === "string" ? said.error : "unavailable", status);
+  return said;
 }
+
+async function read(answer) {
+  const said = answer.status === 204 ? null : await answer.json().catch(() => null);
+  return { ok: answer.ok, status: answer.status, said };
+}
+
+// A play or a step may take as long as the house asks stations, which its settings decide: ``boundS``
+// is the status's ``play_bound_s``.
+const dial = (path, body, boundS) => call("POST", path, { body, waitMs: boundS * 1000 + ON_THE_WAY_MS });
 
 const enc = encodeURIComponent;
 const SEARCH_RETRY_MS = 300;
@@ -66,8 +78,8 @@ export const api = {
   search,
   channels: () => call("GET", "/api/v1/channels"),
   favourites: () => call("GET", "/api/v1/favourites"),
-  play: (number) => call("POST", "/api/v1/play", { body: { number } }),
-  step: (steps) => call("POST", "/api/v1/step", { body: { steps } }),
+  play: (number, boundS) => dial("/api/v1/play", { number }, boundS),
+  step: (steps, boundS) => dial("/api/v1/step", { steps }, boundS),
   switchHouse: (on) => call("POST", "/api/v1/switch", { body: { on } }),
   volume: (step) => call("POST", "/api/v1/volume", { body: { step } }),
   star: (station, kind, key) => call("PUT", `/api/v1/favourites/${enc(station)}/${enc(kind)}/${enc(key)}`),

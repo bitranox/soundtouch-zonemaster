@@ -4,7 +4,7 @@
 // it has the real result, and never guesses one.
 import { api } from "../api.js";
 import { el, replace } from "../dom.js";
-import { follow, lookAgain, repaint, zonePlays } from "../house.js";
+import { follow, houseSwitched, lastStatus, loadStatus, lookAgain, repaint, zonePlays } from "../house.js";
 import { t } from "../i18n.js";
 import { icon } from "../icons.js";
 import { say, sayFailure } from "../toast.js";
@@ -15,28 +15,36 @@ const SWITCHED_BY_MS = [1500, 4000]; // the service has seen the switch, then it
 // The newest play or step under way, with the number it asks for (null for a step). An older one is
 // overtaken in the house already, so only this one's number is shown busy and only its answer is said.
 let newest = null;
+let switches = 0; // counts every tap and every answer that moved the house's switch: the last one holds
 
 export function beingAsked(number) {
   return newest !== null && number !== null && newest.number === number;
 }
 
 export function play(number, name) {
-  if (!beingAsked(number)) wish({ number, name, asking: t("play.asking", { name }), ask: () => api.play(number) });
+  if (!beingAsked(number)) wish({ number, name, asking: t("play.asking", { name }), ask: (boundS) => api.play(number, boundS) });
 }
 
 // Next (1) or previous (-1). A second tap is a second step, so nothing here is busy.
 export function step(steps) {
-  wish({ number: null, name: null, asking: t("step.asking"), ask: () => api.step(steps) });
+  wish({ number: null, name: null, asking: t("step.asking"), ask: (boundS) => api.step(steps, boundS) });
 }
 
 async function wish({ number, name, asking, ask }) {
   const mine = { number };
+  const switchedSoFar = switches;
   newest = mine;
   repaint();
   say(asking, { stay: true });
   let tell;
   try {
-    const answer = await ask();
+    // Only the house knows how long it may ask stations; a page that has not heard from it yet asks.
+    const { play_bound_s: boundS } = lastStatus() ?? (await loadStatus());
+    const answer = await ask(boundS);
+    if (answer.switched_on && switchedSoFar === switches) {
+      switches += 1; // also for a play a later one has overtaken: it did switch the house on
+      houseSwitched(true);
+    }
     tell = () => say(outcomeText(answer, name));
   } catch (error) {
     tell = () => sayFailure(error);
@@ -49,12 +57,16 @@ async function wish({ number, name, asking, ask }) {
 }
 
 // The house on or off. Off is the page's stop as well: every speaker in multiroom goes quiet.
+// It also ends a play still being asked, whose answer would be old news; On ends nothing, and that
+// play's answer is still to be said.
 export async function switchHouse(on) {
-  newest = null; // a play still being asked is settled by the switch; its answer would be old news
+  if (!on) newest = null;
+  const mine = ++switches;
   repaint();
   try {
     await api.switchHouse(on);
-    say(t(on ? "play.switchedOn" : "switch.off"));
+    if (mine === switches) houseSwitched(on); // of two taps the later one is how the house ends up
+    say(t(on ? "switch.on" : "switch.off"));
   } catch (error) {
     sayFailure(error);
   }
@@ -85,17 +97,22 @@ function outcomeText(answer, tapped) {
 // plays, the button stops the house.
 export function playButton({ number, name, plays }) {
   let playing = false;
-  const button = el("button", {
-    type: "button",
-    class: "play",
-    disabled: number === null,
-    onclick: () => (playing ? switchHouse(false) : play(number, name)),
-  });
+  const button = el(
+    "button",
+    {
+      type: "button",
+      class: "play",
+      disabled: number === null,
+      onclick: () => (playing ? switchHouse(false) : play(number, name)),
+    },
+    icon("play"),
+  );
   follow(button, (status) => {
+    const before = playing;
     playing = zonePlays(status) && plays(status.now);
+    if (playing !== before) replace(button, icon(playing ? "stop" : "play")); // never under a finger for nothing
     button.setAttribute("aria-label", t(playing ? "play.stop" : "play.label", { name }));
     button.setAttribute("aria-busy", beingAsked(number) ? "true" : "false");
-    replace(button, icon(playing ? "bars" : "play"));
   });
   return button;
 }

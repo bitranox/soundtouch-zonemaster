@@ -1,14 +1,18 @@
 // One catalog per language; English underneath every other, so a missing key shows English.
+import { fetchWithin } from "./fetch.js";
+
 const STORE_KEY = "zonemaster.language";
+const CATALOG_WAIT_MS = 7000;
 let english = {};
 let chosen = {};
 let languages = ["en"];
 let current = "en";
 
 async function load(code) {
-  const answer = await fetch(`/static/i18n/${encodeURIComponent(code)}.json`, { cache: "no-cache" });
-  if (!answer.ok) throw new Error(`no catalog ${code}`);
-  return answer.json();
+  return fetchWithin(CATALOG_WAIT_MS, `/static/i18n/${encodeURIComponent(code)}.json`, { cache: "no-cache" }, (answer) => {
+    if (!answer.ok) throw new Error(`no catalog ${code}`);
+    return answer.json();
+  });
 }
 
 export function pickLanguage(offered, wanted) {

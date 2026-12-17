@@ -2,21 +2,27 @@
 // the speakers. The same now-card and speaker list fill the tablet's right-hand column.
 import { add, el, replace } from "../dom.js";
 import { icon } from "../icons.js";
-import { ago, plural, t } from "../i18n.js";
+import { ago, language, plural, t } from "../i18n.js";
 import { header, heart, mount, sayError, statusLine } from "../chrome.js";
-import { lastStatus, loadFavourites, loadShelves, loadStatus, shelfName, zonePlays } from "../house.js";
+import { follow, lastStatus, loadFavourites, loadShelves, loadStatus, shelfName, zonePlays } from "../house.js";
 import { houseVolume, powerButton, stepButton } from "./controls.js";
 import { soon } from "./overlay.js";
 import { playStopButton } from "./play.js";
 
+// Both are built once and then only painted: their buttons keep the press and the keyboard's focus
+// they had when the next status arrives. A press is down and up, and a button exchanged in between
+// gets neither.
 let shown = null; // the Main screen's regions while it is on screen
+let column = null; // the tablet's right-hand column, with the language it was built in
 
 export async function renderMain() {
   const view = mount("main");
-  const regions = { head: el("div"), now: el("div"), speakers: el("div", { class: "speaker-grid" }), library: el("p", { class: "muted small" }) };
+  const house = el("p", { class: "page-sub" });
+  const regions = { now: el("div"), speakers: el("div", { class: "speaker-grid" }), library: el("p", { class: "muted small" }) };
   const line = statusLine();
-  shown = { view, line, ...regions };
-  add(view.root, regions.head, regions.now, transport(), houseVolume(), speakersSection(regions.speakers), regions.library, line);
+  shown = { view, line, house, ...regions };
+  const head = header(t("main.title"), house, powerButton("power"));
+  add(view.root, head, regions.now, transport(), houseVolume(), speakersSection(regions.speakers), regions.library, line);
   if (lastStatus()) paintMain(lastStatus());
   await Promise.allSettled([loadFavourites(), loadShelves()]);
   await refreshStatus();
@@ -24,23 +30,30 @@ export async function renderMain() {
 
 export async function refreshStatus() {
   try {
-    const status = await loadStatus();
+    await loadStatus();
     if (shown?.view.alive()) shown.line.textContent = "";
-    paintAll(status);
+    if (column) column.line.textContent = "";
   } catch (error) {
     if (shown?.view.alive()) sayError(shown.line, error);
   }
+}
+
+// From here on every status read, and every answer that says more than the last one, is painted.
+export function followHouse() {
+  follow(document.body, (status) => {
+    if (status) paintAll(status);
+  });
 }
 
 function paintAll(status) {
   document.body.classList.toggle("house-on", status.house_on);
   document.body.classList.toggle("zone-plays", zonePlays(status));
   if (shown?.view.alive()) paintMain(status);
-  paintAside(status);
+  paintColumn(status);
 }
 
 function paintMain(status) {
-  replace(shown.head, header(t("main.title"), houseLine(status), powerButton("power")));
+  shown.house.textContent = houseLine(status);
   replace(shown.now, nowCard(status, shown.line));
   replace(shown.speakers, status.speakers.map(speakerTile));
   shown.library.textContent = status.library && status.library.age_s !== null ? t("main.library", { when: ago(status.library.age_s) }) : t("main.noLibrary");
@@ -103,18 +116,24 @@ function speakerTile(speaker) {
 
 // The tablet's right-hand column: hidden by the stylesheet on a phone, and on the Main screen,
 // whose own body already shows all of it.
-function paintAside(status) {
-  const aside = document.getElementById("aside");
-  const line = statusLine();
+function paintColumn(status) {
+  if (column?.language !== language()) column = buildColumn();
+  replace(column.now, nowCard(status, column.line));
+  replace(column.speakers, status.speakers.map(speakerRow));
+}
+
+function buildColumn() {
+  const regions = { now: el("div"), speakers: el("div", { class: "speaker-list" }), line: statusLine() };
   replace(
-    aside,
-    nowCard(status, line),
+    document.getElementById("aside"),
+    regions.now,
     transport(),
     houseVolume(),
     el("div", { class: "section-head" }, el("h2", { class: "section-title" }, t("main.speakers")), el("a", { class: "section-link", href: "#/speakers" }, t("main.manage"))),
-    el("div", { class: "speaker-list" }, status.speakers.map(speakerRow)),
-    line,
+    regions.speakers,
+    regions.line,
   );
+  return { language: language(), ...regions };
 }
 
 function speakerRow(speaker) {

@@ -72,6 +72,7 @@ class PageAnswers(KeyReading):
             speakers=speaker_lines(names, joined=self._joined.keys(), out_of_multiroom=self._out_of_multiroom),
             volume=self._volume_in_multiroom(),
             volume_step=self.options.web_volume_step,
+            play_bound_s=self._page_dial_bound_s(),
         )
 
     async def shelves(self) -> tuple[ShelfSummary, ...]:
