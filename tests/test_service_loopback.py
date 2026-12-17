@@ -8541,9 +8541,12 @@ async def test_a_play_or_step_that_arrives_once_the_stop_has_begun_is_refused(wo
         with pytest.raises(DialsStoppedError):
             await service.step(1)
     finally:
-        task.cancel()
+        # Once only: a second cancel cuts the stand-down short, and the next test finds the ports taken.
+        if not task.cancelling():
+            task.cancel()
         await asyncio.gather(task, return_exceptions=True)
     assert _state_of(options).channel != "12"
+    await nothing_answers_on(MASTER, 8090, timeout=2.0)
 
 
 async def test_the_page_switches_the_house_off_and_on_and_says_whether_it_changed(world: World, tmp_path: Path) -> None:
