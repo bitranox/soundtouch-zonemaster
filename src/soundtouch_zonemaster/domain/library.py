@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 __all__ = [
     "FIRST_PERMANENT_RANK",
     "MAX_BAD_FRACTION",
+    "MAX_NUMBER_DIGITS",
     "MAX_RANK_INDEX",
     "MAX_VOTES",
     "SHELF_KEYS",
@@ -91,6 +92,9 @@ comes near it."""
 
 _MAX_RANK_DIGITS: Final = len(nth_number(MAX_RANK_INDEX))
 """How many rank digits :data:`MAX_RANK_INDEX` takes on the ladder: a longer rank is past it unread."""
+
+MAX_NUMBER_DIGITS: Final = 1 + _KEY_DIGITS + _MAX_RANK_DIGITS
+"""The longest number anything can have: kind, key and the longest rank. A house number is shorter."""
 
 MAX_BAD_FRACTION: Final = 0.01
 """The share of an archive's lines that may fail to read as a station before the update is refused.

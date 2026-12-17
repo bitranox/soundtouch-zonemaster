@@ -4,24 +4,41 @@ Every value from a request is a short, closed shape (a shelf kind, a shelf key, 
 station id), so each is checked as a raw string against an explicit pattern before it becomes a
 domain record; nothing a request says reaches the store as free text except the search query,
 which is length-capped and folded first.
+
+A request that carries a body is one JSON object with exactly one key, read by a strict model: text
+is no number, ``true`` is no 1, and a key the page never sends is refused rather than ignored.
 """
 
 import re
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Annotated, Final
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
 from ...domain.browse import MAX_AFTER, ShelfFilter
 from ...domain.favourites import Favourite
-from ...domain.library import SHELF_KEYS, Shelf, ShelfKind
+from ...domain.housevolume import MAX_PAGE_STEP
+from ...domain.library import MAX_NUMBER_DIGITS, SHELF_KEYS, Shelf, ShelfKind
 
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from ...domain.browse import Facet, PageStatus, SearchHit, ShelfPage, ShelfRow, ShelfSummary
+    from ...domain.browse import Facet, PageStatus, PlayAnswer, SearchHit, ShelfPage, ShelfRow, ShelfSummary
     from ...domain.channellist import Channel
     from ...domain.favourites import FavouriteRow
     from ...domain.library import LibraryStation
 
-__all__ = ["RefusedError", "after_or_refuse", "favourite_or_refuse", "only_or_refuse", "shelf_or_refuse"]
+__all__ = [
+    "PlayBody",
+    "RefusedError",
+    "StepBody",
+    "SwitchBody",
+    "VolumeBody",
+    "after_or_refuse",
+    "body_or_refuse",
+    "favourite_or_refuse",
+    "only_or_refuse",
+    "shelf_or_refuse",
+]
 
 _KINDS: Final = {"style": ShelfKind.STYLE, "country": ShelfKind.COUNTRY}
 _KIND_NAMES: Final = {kind: name for name, kind in _KINDS.items()}
@@ -34,6 +51,52 @@ _COUNTRY: Final = re.compile(r"[A-Z]{2}")
 
 class RefusedError(ValueError):
     """A request value the page never sends; answered 400 ``refused``."""
+
+
+def _not_zero(steps: int) -> int:
+    if steps == 0:
+        message = "a step of 0 moves nothing"
+        raise ValueError(message)
+    return steps
+
+
+class _Body(BaseModel):
+    """One JSON object, its values of exactly the declared types and nothing beside them."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+
+class PlayBody(_Body):
+    """``{"number": "2111"}``: any number a station or channel can have, as the digits it is dialled by."""
+
+    number: str = Field(pattern=rf"^[0-9]{{1,{MAX_NUMBER_DIGITS}}}$")
+
+
+class StepBody(_Body):
+    """``{"steps": 1}`` for next, ``{"steps": -1}`` for previous."""
+
+    # An int with bounds rather than Literal[1, -1]: that takes ``true`` and ``1.0`` even when strict.
+    steps: Annotated[int, Field(ge=-1, le=1), AfterValidator(_not_zero)]
+
+
+class SwitchBody(_Body):
+    """``{"on": true}`` or ``{"on": false}``."""
+
+    on: bool
+
+
+class VolumeBody(_Body):
+    """``{"step": 2}``: how far every speaker in multiroom moves, up or down."""
+
+    step: Annotated[int, Field(ge=-MAX_PAGE_STEP, le=MAX_PAGE_STEP), AfterValidator(_not_zero)]
+
+
+def body_or_refuse[Body: _Body](model: type[Body], raw: bytes) -> Body:
+    """``raw`` as one of the bodies above; ``RefusedError``, naming nothing it said, for anything else."""
+    try:
+        return model.model_validate_json(raw)
+    except ValidationError:
+        raise RefusedError(model.__name__) from None
 
 
 def shelf_or_refuse(kind: str, key: str) -> Shelf:
@@ -114,6 +177,16 @@ def favourite_json(row: FavouriteRow) -> dict[str, object]:
 
 def channel_json(channel: Channel) -> dict[str, object]:
     return {"number": channel.number, "name": channel.name, "kind": channel.kind.value}
+
+
+def play_json(answer: PlayAnswer) -> dict[str, object]:
+    return {
+        "outcome": answer.outcome.value,
+        "number": answer.number,
+        "name": answer.name,
+        "instead": answer.instead,
+        "switched_on": answer.switched_on,
+    }
 
 
 def age_s(loaded_at: datetime | None, *, now: datetime) -> int | None:

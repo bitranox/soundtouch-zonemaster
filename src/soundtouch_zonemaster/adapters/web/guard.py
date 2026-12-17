@@ -6,7 +6,10 @@ request whose ``Host`` is not the page's own address or one of ``web.host_names`
 from an allowed peer: that is what keeps a site on the internet, opened in a browser in the house,
 from reaching the page through a name it pointed at this address (DNS rebinding). Both refusals
 close the connection, so a refused host costs one request, not a kept-alive stream of them, and
-each refused address is named in the log once. It reads a request's body whole before any
+each refused address is named in the log once. A request that changes something is refused 403 when
+another site's page sent it: the browser of somebody in the house is an allowed peer naming the right
+host, so neither check above sees that, and only what the browser says of the sending page does. It
+reads a request's body whole before any
 route runs, holding at most ``MAX_BODY_BYTES + 1`` bytes, answers 413 itself past the cap, and
 hands the route the buffered body. Counting the body only as a route reads it let a route that
 never reads its body (the favourite PUT) answer 204 to an oversized request, and an error raised
@@ -35,7 +38,10 @@ if TYPE_CHECKING:
 __all__ = ["MAX_BODY_BYTES", "REQUEST_TIMEOUT_S", "SECURITY_HEADERS", "PageGuard"]
 
 MAX_BODY_BYTES: Final = 4096
-"""Larger than any request the page sends; M3a's requests carry no body at all."""
+"""Larger than any request the page sends: its longest body is one key and one number."""
+
+_READING: Final = frozenset({"GET", "HEAD"})
+"""The methods that change nothing, which any page may ask: a browser shows it none of the answer."""
 
 REQUEST_TIMEOUT_S: Final = 5
 """How long a connection may take for each part of a request: its head, then its whole body.
@@ -63,8 +69,9 @@ class _NoBody(enum.Enum):
 
 
 class PageGuard:
-    """Refuse a peer outside the subnets (403), a ``Host`` that is not the page's (421), a body
-    past the cap (413) or one that does not arrive in time (408); add the security headers."""
+    """Refuse a peer outside the subnets (403), a ``Host`` that is not the page's (421), a change
+    another site's page asks for (403), a body past the cap (413) or one that does not arrive in
+    time (408); add the security headers."""
 
     def __init__(self, app: ASGIApp, *, access: AllowedSubnets, address: PageAddress, log: LogFn) -> None:
         self._app = app
@@ -84,8 +91,11 @@ class PageGuard:
                 self._log("page", line)
             await _refuse(send, 403, "forbidden", close=True)
             return
-        if not self._address.allows_host(_host(scope)):
+        if not self._address.allows_host(_the_one(b"host", scope)):
             await _refuse(send, 421, "misdirected", close=True)
+            return
+        if scope["method"] not in _READING and not self._from_the_page_itself(scope):
+            await _refuse(send, 403, "forbidden", close=True)
             return
         body = await _whole_body(scope, receive)
         if body is _NoBody.TOO_LARGE:
@@ -95,11 +105,28 @@ class PageGuard:
         elif body is not _NoBody.GONE:  # gone: nobody is left to answer
             await self._app(scope, _replaying(body, receive), _with_headers(send))
 
+    def _from_the_page_itself(self, scope: Scope) -> bool:
+        """Whether a request that changes something can only have come from the page, or from no browser.
 
-def _host(scope: Scope) -> str | None:
-    """The request's one ``Host`` header; None when it has none or several (both refused)."""
-    hosts = [value for name, value in scope["headers"] if name == b"host"]
-    return hosts[0].decode("latin-1") if len(hosts) == 1 else None
+        A browser names the sending site in ``Origin``, ``null`` when it will not say; a program in
+        the house names none, and may ask. ``POST`` must carry JSON as well, because it is the one
+        such method a plain form may send to another site without asking first, and a form cannot
+        send that type. The favourites' ``PUT`` and ``DELETE`` are always asked about first.
+        """
+        if any(name == b"origin" for name, _ in scope["headers"]):
+            scheme, _, host = (_the_one(b"origin", scope) or "").partition("://")
+            if scheme not in {"http", "https"} or not self._address.allows_host(host):
+                return False
+        if scope["method"] != "POST":
+            return True
+        kind = (_the_one(b"content-type", scope) or "").partition(";")[0]
+        return kind.strip().lower() == "application/json"
+
+
+def _the_one(header: bytes, scope: Scope) -> str | None:
+    """The value of a header the request carries exactly once; None when it has none or several."""
+    values = [value for name, value in scope["headers"] if name == header]
+    return values[0].decode("latin-1") if len(values) == 1 else None
 
 
 async def _whole_body(scope: Scope, receive: Receive) -> bytes | _NoBody:

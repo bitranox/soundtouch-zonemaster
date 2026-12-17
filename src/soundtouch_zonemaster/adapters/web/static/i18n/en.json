@@ -32,6 +32,8 @@
   "error.forbidden": "This page is not open to your network.",
   "error.full": "The favorites list is full.",
   "error.misdirected": "This address does not lead to the house's page.",
+  "error.no_such_number": "No station has this number any more.",
+  "error.nobody": "No speaker is in multiroom.",
   "error.not_found": "Not found.",
   "error.not_on_the_shelf": "This station is no longer on that shelf.",
   "error.refused": "The house did not accept this request.",

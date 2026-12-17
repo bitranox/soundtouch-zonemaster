@@ -32,6 +32,8 @@
   "error.forbidden": "Diese Seite ist für dein Netz nicht freigegeben.",
   "error.full": "Die Favoritenliste ist voll.",
   "error.misdirected": "Diese Adresse führt nicht zur Seite des Hauses.",
+  "error.no_such_number": "Diese Nummer hat kein Sender mehr.",
+  "error.nobody": "Kein Lautsprecher ist im Multiroom.",
   "error.not_found": "Nicht gefunden.",
   "error.not_on_the_shelf": "Dieser Sender ist nicht mehr in diesem Regal.",
   "error.refused": "Das Haus hat diese Anfrage abgelehnt.",

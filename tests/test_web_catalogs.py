@@ -29,6 +29,8 @@ _REFUSAL_CODES = frozenset(
         "unavailable",
         "full",
         "not_on_the_shelf",
+        "no_such_number",
+        "nobody",
     }
 )
 

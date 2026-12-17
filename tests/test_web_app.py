@@ -15,6 +15,7 @@ from soundtouch_zonemaster.adapters.web.lines import MAX_REFUSED_PEERS, OncePer
 from soundtouch_zonemaster.adapters.web.models import status_json
 from soundtouch_zonemaster.adapters.web.static import STATIC_ROOT, StaticBundle
 from soundtouch_zonemaster.adapters.web.stops import is_a_stop
+from soundtouch_zonemaster.application.errors import DialsBusyError
 from soundtouch_zonemaster.domain.browse import (
     Facet,
     NowOn,
@@ -32,7 +33,14 @@ from soundtouch_zonemaster.domain.browse import (
 from soundtouch_zonemaster.domain.channellist import Channel
 from soundtouch_zonemaster.domain.enums import ChannelKind
 from soundtouch_zonemaster.domain.favourites import Favourite, FavouriteRefusal, FavouriteRefusedError, FavouriteRow
-from soundtouch_zonemaster.domain.library import LibraryStation, LibraryStatus, Shelf, ShelfKind, StationStatus
+from soundtouch_zonemaster.domain.library import (
+    MAX_NUMBER_DIGITS,
+    LibraryStation,
+    LibraryStatus,
+    Shelf,
+    ShelfKind,
+    StationStatus,
+)
 from soundtouch_zonemaster.domain.webaccess import AllowedSubnets, PageAddress
 
 if TYPE_CHECKING:
@@ -386,6 +394,164 @@ async def test_a_house_that_cannot_answer_is_unavailable_and_says_no_more(failur
     assert answer.status_code == code
     assert answer.json()["error"] in {"busy", "unavailable"}
     assert "192.0.2.9" not in answer.text
+
+
+async def test_a_play_is_answered_with_what_came_of_it() -> None:
+    played = PlayAnswer(
+        outcome=PlayOutcome.PLAYING, number="21112", name="Second <b>FM</b>", instead=True, switched_on=True
+    )
+    house = FakeHouse(played=played)
+    async with _client(house) as client:
+        answer = await client.post("/api/v1/play", json={"number": "2111"})
+    assert answer.status_code == 200
+    assert answer.headers["cache-control"] == "no-store"
+    assert answer.json() == {
+        "outcome": "playing",
+        "number": "21112",
+        "name": "Second <b>FM</b>",
+        "instead": True,
+        "switched_on": True,
+    }
+    assert house.asked == ["play 2111"]
+
+
+async def test_a_number_nothing_has_is_no_such_number() -> None:
+    async with _client(FakeHouse()) as client:
+        answer = await client.post("/api/v1/play", json={"number": "9" * MAX_NUMBER_DIGITS})
+    assert answer.status_code == 404
+    assert answer.json() == {"ok": False, "error": "no_such_number"}
+
+
+async def test_a_step_a_switch_and_a_volume_step_reach_the_house() -> None:
+    house = FakeHouse()
+    async with _client(house) as client:
+        stepped = [await client.post("/api/v1/step", json={"steps": steps}) for steps in (1, -1)]
+        switched = [await client.post("/api/v1/switch", json={"on": on}) for on in (True, False)]
+        turned = [await client.post("/api/v1/volume", json={"step": step}) for step in (-10, 10)]
+    assert [answer.json()["outcome"] for answer in stepped] == ["nowhere", "nowhere"]
+    assert [answer.json() for answer in switched] == [{"changed": True}, {"changed": True}]
+    assert [answer.status_code for answer in turned] == [204, 204]
+    assert house.asked == ["step +1", "step -1", "switch True", "switch False", "turn -10", "turn +10"]
+
+
+async def test_a_volume_step_nobody_would_hear_is_refused_by_code() -> None:
+    async with _client(FakeHouse(heard=False)) as client:
+        answer = await client.post("/api/v1/volume", json={"step": 2})
+    assert answer.status_code == 409
+    assert answer.json() == {"ok": False, "error": "nobody"}
+
+
+async def test_a_play_past_the_cap_is_busy_and_no_failure_worth_a_line() -> None:
+    logs: list[str] = []
+    async with _client(FakeHouse(fail_with=DialsBusyError("four already")), logs=logs) as client:
+        answer = await client.post("/api/v1/play", json={"number": "2111"})
+    assert (answer.status_code, answer.json()["error"], logs) == (429, "busy", [])
+
+
+_REFUSED_BODIES = {
+    "play": [
+        '{"number": ""}',
+        '{"number": "x"}',
+        '{"number": " 2111"}',
+        '{"number": "2111\\n"}',
+        '{"number": "\\u00b21"}',
+        '{"number": 2111}',
+        '{"number": "2111", "on": true}',
+        f'{{"number": "{"1" * (MAX_NUMBER_DIGITS + 1)}"}}',
+        "{}",
+        "[]",
+        "2111",
+        "",
+        "[" * MAX_BODY_BYTES,
+    ],
+    "step": ['{"steps": 0}', '{"steps": 2}', '{"steps": -2}', '{"steps": true}', '{"steps": 1.0}', '{"steps": "1"}'],
+    "switch": ['{"on": 1}', '{"on": "on"}', '{"on": null}', "{}", '{"off": true}'],
+    "volume": ['{"step": 0}', '{"step": 11}', '{"step": -11}', '{"step": true}', '{"step": 1.5}', '{"step": "2"}'],
+}
+
+
+@pytest.mark.parametrize(
+    ("route", "body"), [(route, body) for route, bodies in _REFUSED_BODIES.items() for body in bodies]
+)
+async def test_a_body_the_page_never_sends_is_refused(route: str, body: str) -> None:
+    house = FakeHouse()
+    async with _client(house) as client:
+        answer = await client.post(f"/api/v1/{route}", content=body, headers={"Content-Type": "application/json"})
+    assert answer.status_code == 400
+    assert answer.json() == {"ok": False, "error": "refused"}
+    assert house.asked == []
+
+
+_CHANGES = [
+    ("POST", "/api/v1/play"),
+    ("POST", "/api/v1/switch"),
+    ("PUT", f"/api/v1/favourites/{STATION_ID}/style/11"),
+    ("DELETE", f"/api/v1/favourites/{STATION_ID}/style/11"),
+]
+
+
+@pytest.mark.parametrize(("method", "path"), _CHANGES)
+@pytest.mark.parametrize(
+    "origins",
+    [
+        ["http://evil.example"],
+        ["null"],
+        [""],
+        ["http://192.0.2.1:8401"],
+        ["http://192.0.2.1:8400/"],
+        ["ftp://192.0.2.1:8400"],
+        ["192.0.2.1:8400"],
+        ["http://192.0.2.1:8400", "http://192.0.2.1:8400"],
+    ],
+)
+async def test_a_change_another_site_s_page_asks_for_is_refused(method: str, path: str, origins: list[str]) -> None:
+    house = FakeHouse()
+    headers = [("Content-Type", "application/json"), *(("Origin", origin) for origin in origins)]
+    async with _client(house) as client:
+        answer = await client.request(method, path, content=b"{}", headers=headers)
+    assert answer.status_code == 403
+    assert answer.json() == {"ok": False, "error": "forbidden"}
+    assert answer.headers["connection"] == "close"
+    assert house.asked == []
+
+
+@pytest.mark.parametrize(
+    "origin",
+    ["http://192.0.2.1:8400", "http://radio.example.org", "https://RADIO.example.org", "http://radio.example.org:8400"],
+)
+async def test_a_change_from_the_page_s_own_address_or_a_configured_name_is_taken(origin: str) -> None:
+    async with _client(FakeHouse()) as client:
+        posted = await client.post("/api/v1/switch", json={"on": True}, headers={"Origin": origin})
+        starred = await client.put(f"/api/v1/favourites/{STATION_ID}/style/11", headers={"Origin": origin})
+    assert (posted.status_code, starred.status_code) == (200, 204)
+
+
+async def test_reading_is_open_to_any_origin() -> None:
+    """No answer carries a CORS header, so the browser shows another site none of what it read."""
+    async with _client(FakeHouse()) as client:
+        answer = await client.get("/api/v1/status", headers={"Origin": "http://evil.example"})
+    assert answer.status_code == 200
+    assert "access-control-allow-origin" not in answer.headers
+
+
+@pytest.mark.parametrize(
+    "kinds",
+    [[], ["text/plain"], ["application/x-www-form-urlencoded"], ["application/jsonp"], ["application/json"] * 2],
+)
+async def test_a_post_that_is_not_declared_json_is_refused(kinds: list[str]) -> None:
+    """What a form on another site can send without asking; a browser old enough names no origin with it."""
+    house = FakeHouse()
+    headers = [("Content-Type", kind) for kind in kinds]
+    async with _client(house) as client:
+        answer = await client.post("/api/v1/switch", content=b'{"on": true}', headers=headers)
+    assert (answer.status_code, house.asked) == (403, [])
+
+
+async def test_json_with_its_charset_is_still_json() -> None:
+    async with _client(FakeHouse()) as client:
+        kind = {"Content-Type": "Application/JSON; charset=utf-8"}
+        answer = await client.post("/api/v1/switch", content=b'{"on": true}', headers=kind)
+    assert answer.status_code == 200
 
 
 async def test_a_body_over_the_cap_is_refused_whether_or_not_it_declares_its_length() -> None:

@@ -35,6 +35,7 @@ from functools import partial
 from typing import TYPE_CHECKING
 
 import anyio
+import httpx
 import pytest
 from fake_stations import LOOPBACK, loopback_resolver, serve_stations
 from lib_cli_exit_tools import SigIntInterrupt
@@ -8065,3 +8066,23 @@ async def test_the_status_s_volume_is_the_mean_of_the_boxes_in_multiroom(world: 
         assert (await service.page_status()).volume == 25, "it counts with the level it is fading up to"
         await eventually(lambda: _faded_back(world.hallway, 19), "and it got there")
         assert (await service.page_status()).volume == 25
+
+
+async def test_a_play_posted_to_the_page_is_heard_on_the_speakers(world: World, tmp_path: Path) -> None:
+    """The whole way once, over a real socket: the guard, the route, the house and the zone."""
+    with socket.socket() as probe:
+        probe.bind((MASTER, 0))
+        port = int(probe.getsockname()[1])
+    options = replace(_options(world, tmp_path), web_allowed_subnets=("127.0.0.0/8",), web_port=port)
+    _one_and_twelve(world, options)
+    logs: list[str] = []
+    ports = replace(build_production().zone_ports, open_page_server=open_page_server)
+    async with _running(options, logs, ports=ports) as service:
+        await _both_wake(world)
+        await eventually(lambda: any("page: http" in line for line in logs), "the page's address said")
+        async with httpx.AsyncClient(base_url=f"http://{MASTER}:{port}") as client:
+            answer = await client.post("/api/v1/play", json={"number": "12"})
+            refused = await client.post("/api/v1/play", json={"number": "1"}, headers={"Origin": "http://evil.example"})
+        assert (answer.status_code, answer.json()["outcome"]) == (200, "playing")
+        assert refused.status_code == 403
+        await eventually(lambda: _station_url(service) == f"{world.station_url}?c=12", "the zone moved to 12")

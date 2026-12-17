@@ -15,20 +15,27 @@ from starlette.applications import Starlette
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
+from ...application.errors import DialsBusyError
 from ...domain.browse import query_or_refuse
 from ...domain.favourites import FavouriteRefusal, FavouriteRefusedError
 from ...domain.library import ShelfKind
 from .guard import PageGuard
 from .lines import OncePer
 from .models import (
+    PlayBody,
     RefusedError,
+    StepBody,
+    SwitchBody,
+    VolumeBody,
     after_or_refuse,
+    body_or_refuse,
     channel_json,
     favourite_json,
     favourite_or_refuse,
     hit_json,
     only_or_refuse,
     page_json,
+    play_json,
     shelf_or_refuse,
     status_json,
     summary_json,
@@ -76,6 +83,10 @@ def build_app(
             _answering(pages.favourite, failures=failures),
             methods=["PUT", "DELETE"],
         ),
+        Route("/api/v1/play", _answering(pages.play, failures=failures), methods=["POST"]),
+        Route("/api/v1/step", _answering(pages.step, failures=failures), methods=["POST"]),
+        Route("/api/v1/switch", _answering(pages.switch, failures=failures), methods=["POST"]),
+        Route("/api/v1/volume", _answering(pages.volume, failures=failures), methods=["POST"]),
     ]
     return PageGuard(Starlette(routes=routes), access=access, address=address, log=log)
 
@@ -151,6 +162,25 @@ class _Routes:
             await self._house.remove_favourite(chosen)
         return Response(status_code=204, headers=_NO_STORE)
 
+    async def play(self, request: Request) -> Response:
+        asked = body_or_refuse(PlayBody, await request.body())
+        answer = await self._house.play(asked.number)
+        return _error(404, "no_such_number") if answer is None else _json(play_json(answer))
+
+    async def step(self, request: Request) -> Response:
+        asked = body_or_refuse(StepBody, await request.body())
+        return _json(play_json(await self._house.step(asked.steps)))
+
+    async def switch(self, request: Request) -> Response:
+        asked = body_or_refuse(SwitchBody, await request.body())
+        return _json({"changed": await self._house.switch_house(on=asked.on)})
+
+    async def volume(self, request: Request) -> Response:
+        asked = body_or_refuse(VolumeBody, await request.body())
+        if not self._house.turn(asked.step):
+            return _error(409, "nobody")
+        return Response(status_code=204, headers=_NO_STORE)
+
 
 def _answering(handler: Handler, *, failures: _Failures) -> Handler:
     """``handler``, with what it raises turned into the page's error answers; nothing reaches the house."""
@@ -162,6 +192,8 @@ def _answering(handler: Handler, *, failures: _Failures) -> Handler:
             return _error(400, "refused")
         except FavouriteRefusedError as exc:
             return _error(_REFUSAL_STATUS[exc.refusal], exc.refusal.value)
+        except DialsBusyError:
+            return _error(429, "busy")  # nothing failed, so nothing is logged
         except TimeoutError:
             failures.say("busy", f"{request.url.path} busy: the store did not answer in time")
             return _error(503, "busy")
