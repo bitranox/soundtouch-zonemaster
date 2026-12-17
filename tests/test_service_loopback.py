@@ -7935,6 +7935,62 @@ async def test_a_play_whose_write_fails_never_switches_the_house_on_without_its_
         assert (_state_of(options).channel == "12") is booked
 
 
+async def _nothing_of_twelve_is_left(service: ZoneService, options: ServiceOptions, station_url: str) -> None:
+    """The page, the database and the zone all say channel 1, the one that plays."""
+    assert ((await service.page_status()).now.number, _station_url(service)) == ("1", f"{station_url}?c=1")
+    await eventually(lambda: _state_of(options).channel == "1", "the database says 1 as well")
+
+
+async def test_a_play_whose_save_is_refused_leaves_the_house_on_what_it_plays(world: World, tmp_path: Path) -> None:
+    """And the same number asked for again plays: nothing is left that says the house is on it already."""
+    options = _options(world, tmp_path)
+    _one_and_twelve(world, options)
+    logs: list[str] = []
+    async with _running_on_a_slow_store(options, logs, stall_s=0.0) as (service, store):
+        await _both_wake(world)
+        await service.play("1")
+        await eventually(lambda: _station_url(service) == f"{world.station_url}?c=1", "the house plays 1")
+        store.fails.add("save_state")
+        with pytest.raises(StoreError, match="save_state"):
+            await service.play("12")
+        store.fails.clear()
+        await _nothing_of_twelve_is_left(service, options, world.station_url)
+        assert len([line for line in logs if "dialled 12" in line and "not booked" in line]) == 1
+        assert await service.play("12") == PlayAnswer(outcome=PlayOutcome.PLAYING, number="12", name="Twelve")
+        await eventually(lambda: _station_url(service) == f"{world.station_url}?c=12", "the second asking plays 12")
+
+
+async def test_a_number_not_booked_is_not_what_a_save_behind_it_leaves_in_the_database(
+    world: World, tmp_path: Path
+) -> None:
+    """A volume step owed to the hallway is saved while the refused save is still out, with the new number in it."""
+    options = _options(world, tmp_path)
+    _one_and_twelve(world, options)
+    async with _running_on_a_slow_store(options, [], stall_s=0.0) as (service, store):
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: _faded_back(world.studio, 30), "the studio joined and faded back up")
+        await eventually(lambda: not _state_of(options).muted, "the fade is over")
+        await service.play("1")
+        saves = len(store.named("save_state"))
+        refused = store.gates["save_state"] = threading.Event()
+        behind = threading.Event()
+        store.fails.add("save_state")
+        try:
+            play = asyncio.create_task(service.play("12"))
+            await eventually(lambda: len(store.named("save_state")) > saves, "the number is being saved")
+            assert service.turn(-2)
+            store.gates["save_state"] = behind
+            refused.set()
+            with pytest.raises(StoreError, match="save_state"):
+                await play
+            store.fails.clear()
+        finally:
+            refused.set()
+            behind.set()
+        await eventually(lambda: any(saved.channel == "12" for saved in store.saved), "the control: 12 was saved")
+        await _nothing_of_twelve_is_left(service, options, world.station_url)
+
+
 async def test_a_number_nothing_has_answers_none_and_writes_no_line(world: World, tmp_path: Path) -> None:
     options = _options(world, tmp_path)
     logs: list[str] = []

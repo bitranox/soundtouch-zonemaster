@@ -31,6 +31,9 @@ All notable changes to this project are documented here. The format follows
   steps follow each other quickly. Both could happen with a tapped thumb and the volume keys too.
 - A double tap on the heart of a station in the web page stars it or removes the star once. The second
   press no longer undoes the first.
+- A number the house database refuses to save is no longer the number the house says it is on. The house
+  stays on what it plays, one line in the log names the number, and the same number plays when it is
+  dialled again.
 - The web page gives up on a request the house does not answer and says so, instead of waiting for as
   long as the connection stands.
 

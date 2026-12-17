@@ -561,7 +561,7 @@ class Dialling(PreferenceBook):
         A play or step of the page also waits for the lock and for the save. Ended before it has
         the lock, it is cancelled there (``_end_page_waits``); from then on it is finished. One the
         page's Off ends during the save is put back, so the house comes back on as it was switched
-        off; nothing else writes the number under this lock.
+        off, and so is one whose save fails; nothing else writes the number under this lock.
         """
         async with self._lock:
             if (ended := self._ended_for_the_page(dial)) is not None:
@@ -584,12 +584,35 @@ class Dialling(PreferenceBook):
             # declines to start a station while a number is open - so without this the box that
             # dialled would wait for some unrelated event to bring a pass around.
             self._wanted.set()
-            await saved
+            await self._saved_or_put_back(saved, dial, was_on)
             if self._switched_off_since(dial):
                 self._now_on(was_on[0], heard=was_on[1])
                 await self._write_the_state()
                 return PlayOutcome.SWITCHED_OFF
             return self._master_to_start(dial, channel)
+
+    async def _saved_or_put_back(
+        self, saved: asyncio.Future[None], dial: Dial, was_on: tuple[str | None, Channel | None]
+    ) -> None:
+        """Wait for the save of a booked number; when it fails, put the number before it back and raise on.
+
+        The number is in the state before its save is out, so that every save queued meanwhile
+        carries it. One of those may have been taken where this one failed, and the failed one may
+        have arrived all the same, so the number put back is saved behind them; a failure of THAT
+        is said and nothing waits for it. The box that dialled stays taken in: it is awake, and it
+        follows what the house plays.
+        """
+        try:
+            await saved
+        except Exception as exc:
+            self._now_on(was_on[0], heard=was_on[1])
+            self._queue_the_state()
+            self.log(
+                ERROR_KIND,
+                f"{self._who(dial.device_id)} dialled {dial.number}: not booked, its save failed"
+                f" ({type(exc).__name__}: {exc})",
+            )
+            raise
 
     def _master_to_start(self, dial: Dial, channel: Channel) -> ZoneMasterPort | None:
         """The master a booked channel still has to be started on, or None when there is nothing to start."""
