@@ -29,6 +29,26 @@ phone layout with the tab bar at the bottom.
 
 ![Tablet layout](../images/web-interface/tablet.png)
 
+## Alarms and timers (design)
+
+The alarm and timer pages are designed and not built yet. The house will wake you on chosen
+weekdays or once on a date, with any channel, library station, favourite or audiobook, on the
+speakers you pick, each with its own start and end volume and a slow rise between them. If the
+station gives no sound within ten seconds, for example while the internet is down, a chime, a
+playlist or an audiobook from the machine itself plays instead. Snooze works from any key on the
+remote or from the page. An alarm can be set to stop only with a code typed on preset keys 1 to 6,
+on the remote or the page; it still stops by itself after its ring limit. Timers chime on the
+speakers you name, and a speaker that is playing lowers its music for the chime and then goes on.
+A sleep timer fades the music out and puts the speakers to standby.
+
+| Your alarms                                   | Setting an alarm                                            | What it plays, and how loud                                         |
+|-----------------------------------------------|-------------------------------------------------------------|---------------------------------------------------------------------|
+| ![Alarms](../images/web-interface/alarms.png) | ![Setting an alarm](../images/web-interface/alarm-edit.png) | ![Sound and speakers](../images/web-interface/alarm-edit-sound.png) |
+
+| Snooze, ring limit and the stop code                                   | While it rings                                        | Timers and the sleep timer                    |
+|------------------------------------------------------------------------|-------------------------------------------------------|-----------------------------------------------|
+| ![Snooze and stop code](../images/web-interface/alarm-edit-snooze.png) | ![Ringing](../images/web-interface/alarm-ringing.png) | ![Timers](../images/web-interface/timers.png) |
+
 ## Turning it on
 
 The page has its own scope, `[web]`, in `config.d/65-web.toml` (see
