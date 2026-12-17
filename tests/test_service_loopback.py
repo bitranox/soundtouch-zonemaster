@@ -8656,6 +8656,113 @@ async def test_a_volume_step_from_the_page_is_owed_to_a_box_that_is_off(world: W
         await eventually(lambda: owed_volume(options) == {HALLWAY_ID: -2}, "the hallway is owed it")
 
 
+def _box_is_quiet(options: ServiceOptions, box: FakeSpeaker) -> bool:
+    """No fade, no house step and no report of one is still to come from this box."""
+    return not _state_of(options).muted and not _a_house_volume_write_is_running() and not box.answering
+
+
+@pytest.mark.parametrize(("near_the_end", "step", "end"), [(2, -2, 0), (98, 2, 100)])
+async def test_a_step_that_moves_nobody_in_multiroom_is_owed_to_nobody(
+    world: World, tmp_path: Path, near_the_end: int, step: int, end: int
+) -> None:
+    """The step back is the barrier: it would leave the hallway owing had the one nobody heard counted."""
+    options = _options(world, tmp_path)
+    world.studio.volume = near_the_end
+    async with _running(options, []) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(
+            lambda: _faded_back(world.studio, near_the_end) and _box_is_quiet(options, world.studio),
+            "it joined and is quiet",
+        )
+        assert service.turn(step)
+        await eventually(lambda: world.studio.volume == end and _box_is_quiet(options, world.studio), "at the end")
+        await eventually(lambda: owed_volume(options) == {HALLWAY_ID: step}, "a step somebody heard is owed")
+        assert service.turn(step), "the page is answered as before"
+        await eventually(lambda: _box_is_quiet(options, world.studio), "nothing to hear")
+        assert service.turn(-step)
+        await eventually(lambda: world.studio.volume == near_the_end, "the studio is back")
+        await eventually(lambda: owed_volume(options) == {}, "and so is the hallway")
+
+
+async def test_a_step_is_judged_by_where_the_queued_ones_take_a_box(world: World, tmp_path: Path) -> None:
+    """From 4: the first is being written, the second waits behind it, and the third has nowhere to go."""
+    options = _options(world, tmp_path)
+    world.studio.volume = 4
+    async with _running(options, []) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(
+            lambda: _faded_back(world.studio, 4) and _box_is_quiet(options, world.studio), "joined and quiet"
+        )
+        world.studio.slow["POST /volume"] = 0.3
+        assert service.turn(-2)
+        await eventually(lambda: world.studio.volume == 2, "the first write is out, and unanswered")
+        assert service.turn(-2)
+        assert service.turn(-2)
+        await eventually(lambda: world.studio.volume == 0 and _box_is_quiet(options, world.studio), "all written")
+        assert service.turn(2)
+        await eventually(lambda: owed_volume(options) == {HALLWAY_ID: -2}, "two down and one up")
+
+
+async def test_a_step_is_judged_by_the_level_a_fading_box_is_going_to(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    world.studio.volume = 2
+    world.studio.slow["POST /volume"] = 0.1
+    async with _running(options, []) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: _state_of(options).muted == {STUDIO_ID: 2}, "its level is noted")
+        assert service.turn(-2)
+        assert service.turn(-2)
+        assert service.turn(2)
+        await eventually(lambda: _state_of(options).muted == {STUDIO_ID: 2}, "down to nothing and up again")
+        await eventually(lambda: owed_volume(options) == {}, "and the hallway the same")
+
+
+async def test_a_step_one_box_can_still_take_is_owed_in_full(world: World, tmp_path: Path) -> None:
+    """The studio is at nothing already; the hallway still comes down, so the console owes it too."""
+    options = replace(_options(world, tmp_path), consoles_allowed=(CONSOLE_ID,))
+    world.studio.volume = 2
+    async with _running(options, []) as service:
+        await _both_wake(world)
+        await eventually(
+            lambda: (
+                _faded_back(world.studio, 2)
+                and _faded_back(world.hallway, 30)
+                and _box_is_quiet(options, world.hallway)
+            ),
+            "both joined",
+        )
+        for level in (28, 26):
+            assert service.turn(-2)
+            await eventually(lambda level=level: world.hallway.volume == level, f"the hallway at {level}")
+        await eventually(lambda: owed_volume(options) == {CONSOLE_ID: -4}, "both are owed")
+        assert world.studio.volume == 0
+
+
+async def test_a_step_counts_for_a_box_whose_level_nobody_knows(world: World, tmp_path: Path) -> None:
+    """It joined at zero, so it was never written and never reported: it may well be able to move."""
+    options = _options(world, tmp_path)
+    world.studio.volume = 0
+    async with _running(options, []) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: STUDIO_IP in _slaves(service), "the studio joined")
+        assert service.turn(-2)
+        await eventually(lambda: owed_volume(options) == {HALLWAY_ID: -2}, "owed")
+
+
+async def test_a_thumb_s_step_to_the_top_is_owed_although_nobody_else_hears_it(world: World, tmp_path: Path) -> None:
+    """Its box has made the step already, so where that box can still go says nothing about it."""
+    options = _options(world, tmp_path)
+    world.studio.volume = 98
+    async with _running(options, []):
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(
+            lambda: _faded_back(world.studio, 98) and _box_is_quiet(options, world.studio), "joined and quiet"
+        )
+        await _tap_key(STUDIO_IP, KeyName.THUMBS_UP)
+        await world.studio.turn_the_knob(100)
+        await eventually(lambda: owed_volume(options) == {HALLWAY_ID: 2}, "the hallway is owed it")
+
+
 async def test_a_step_that_lands_during_a_fade_s_last_write_is_not_lost(world: World, tmp_path: Path) -> None:
     """The box is at 30 and its answer is still out, so the step can only move the note the fade drops next."""
     options = _options(world, tmp_path)

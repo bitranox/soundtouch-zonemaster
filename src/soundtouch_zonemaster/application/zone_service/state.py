@@ -458,6 +458,8 @@ class ServiceState:
 
         Steps rather than levels, so that a report of one of our own writes arriving between two
         steps cannot put a level from before the first step under the second."""
+        self._house_targets: dict[str, int] = {}
+        """The level the write task of a box is putting it at, while that task runs."""
         self._house_writers: dict[str, asyncio.Task[None]] = {}
         """The one write task per box, so the steps of a held volume key queue up behind it rather
         than racing it - a held key reports about every 300 ms."""

@@ -302,7 +302,12 @@ class VolumeGuard(SpeakerBook):
         A box out of multiroom takes nothing: it left the house on purpose. The box the person
         turned is never written - its own hand already moved it. Nothing here talks to a speaker,
         because it runs on the reader, which must never wait.
+
+        A step from the page that can move no box in multiroom is owed to nobody: pressed on at
+        zero, the house changes nothing anybody hears, and a box that is off would pay for each of
+        those presses when it joins. A step from a box was made there already, so it always counts.
         """
+        heard = source_id is not None or any(self._can_move(box, step) for box in self._in_multiroom())
         if source_id is None:
             for device_id in self._speakers:
                 self._house_volume.close(device_id)
@@ -319,7 +324,7 @@ class VolumeGuard(SpeakerBook):
                 self._house_steps[device_id] = self._house_steps.get(device_id, 0) + step
                 self._write_the_house_steps(device_id)
                 written.append(device_id)
-            else:
+            elif heard:
                 owed.append(device_id)
         self._owed_volume = owe(self._owed_volume, owed, step)
         if noted or owed:
@@ -330,6 +335,27 @@ class VolumeGuard(SpeakerBook):
             + (f", {self._names(noted)} as it comes in" if noted else "")
             + (f", {self._names(owed)} when it joins" if owed else ""),
         )
+
+    def _in_multiroom(self) -> tuple[str, ...]:
+        """The speakers a house step moves now: in the zone, or on the way in with their level noted."""
+        return tuple(
+            device_id
+            for device_id in self._speakers
+            if device_id not in self._out_of_multiroom and (device_id in self._joined or device_id in self._muted)
+        )
+
+    def _can_move(self, device_id: str, step: int) -> bool:
+        """Whether ``step`` changes the level this box is on its way to; one whose level is not known can.
+
+        On its way to: its note while it fades in, else what is being written now, or the level it
+        is at, with the steps queued behind that taken as one, the way the writer takes them.
+        """
+        if device_id in self._muted:
+            going, queued = self._muted[device_id], 0
+        else:
+            going = self._house_targets.get(device_id, self._house_volume.level_of(device_id))
+            queued = self._house_steps.get(device_id, 0)
+        return going is None or stepped(going, queued + step) != stepped(going, queued)
 
     def _write_the_house_steps(self, device_id: str) -> None:
         """Start the one writer for this box, unless it is already running and will take the step."""
@@ -360,12 +386,13 @@ class VolumeGuard(SpeakerBook):
                 if base < 0:
                     self.log("volume", f"{speaker.name}: volume not read, left where it is")
                     return
-                written = stepped(base, step)
+                written = self._house_targets[device_id] = stepped(base, step)
                 await self._write_volume(speaker, written)
         except Exception as exc:  # noqa: BLE001 - the next turn of the knob is the retry
             self._house_steps.pop(device_id, None)
             self.log("volume", f"{self._name(device_id)}: house volume not set ({type(exc).__name__})")
         finally:
+            self._house_targets.pop(device_id, None)
             self._house_writers.pop(device_id, None)
 
     async def _stop_house_writes(self) -> None:

@@ -155,19 +155,11 @@ class PageAnswers(KeyReading):
         return changed
 
     def turn(self, step: int) -> bool:
-        """A speaker that is off is owed the step, but only when somebody hears it: a thumb asks the same."""
+        """Refused when nobody is in multiroom. A speaker that is off is owed only a step somebody can hear."""
         if not self._in_multiroom():
             return False
         self._house_stepped(None, step)
         return True
-
-    def _in_multiroom(self) -> tuple[str, ...]:
-        """The speakers a house step moves now: in the zone, or on the way in with their level noted."""
-        return tuple(
-            device_id
-            for device_id in self._speakers
-            if device_id not in self._out_of_multiroom and (device_id in self._joined or device_id in self._muted)
-        )
 
     def _volume_in_multiroom(self) -> int | None:
         """The mean of the speakers in multiroom, one that is fading in counted at the level it is going to."""
