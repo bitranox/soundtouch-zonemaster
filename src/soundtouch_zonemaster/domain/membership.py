@@ -84,6 +84,8 @@ class _Heard:
     """
     remembered: bool = False
     """Set only by :meth:`Membership.restore`, and cleared by the first source the box names."""
+    let_go: bool = False
+    """The house dissolved its zone under this box, which has not said since what became of it."""
 
 
 class Membership:
@@ -134,6 +136,10 @@ class Membership:
         heard.source = event.source
         heard.stream_owner = event.stream_owner
         heard.remembered = False
+        if not self._plays_our_stream(heard):
+            # Our own stream is the one answer that settles nothing: the zone is gone, so a frame
+            # still naming it was written before the box was let go.
+            heard.let_go = False
 
     def woke(self, device_id: str, *, at: float) -> None:
         """A person pressed something at a box that still reads STANDBY.
@@ -202,6 +208,32 @@ class Membership:
         """
         for device_id in device_ids:
             self._heard.setdefault(device_id, _Heard(last_seen=at, remembered=True))
+
+    def zone_dissolved(self, device_ids: Iterable[str]) -> None:
+        """Note the boxes a dissolved zone held: each falls asleep, and says so only a moment later.
+
+        It does not change who belongs. It answers :meth:`is_let_go`, and stands until the box
+        names a source other than our stream or the zone takes it in again (:meth:`taken_in`).
+        """
+        for device_id in device_ids:
+            heard = self._heard.get(device_id)
+            if heard is not None:
+                heard.let_go = True
+
+    def taken_in(self, device_id: str) -> None:
+        """A zone holds this box again, so what an earlier one did to it is over."""
+        heard = self._heard.get(device_id)
+        if heard is not None:
+            heard.let_go = False
+
+    def is_let_go(self, device_id: str) -> bool:
+        """Whether the last word of this box is from before its zone was dissolved.
+
+        Such a box still reads as playing our stream, or as waking, while it is falling asleep. So
+        it may belong, and it is no evidence that anybody hears the house.
+        """
+        heard = self._heard.get(device_id)
+        return heard is not None and heard.let_go
 
     def target_members(self, speakers: Sequence[Speaker]) -> frozenset[str]:
         """Which of the speakers the registry lists should be in the zone right now."""

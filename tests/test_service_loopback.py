@@ -7739,6 +7739,131 @@ async def test_a_play_reads_the_switch_row_and_not_what_the_service_last_acted_o
         assert _is_on(options), "or the service would stand the house down at its next poll"
 
 
+async def _off_and_the_zone_dissolved(world: World, service: ZoneService) -> None:
+    """The page's Off, acted on: both boxes were sent the empty zone, and neither has said yet that it sleeps."""
+    assert await service.switch_house(on=False)
+    await eventually(lambda: len(dissolves(world.studio)) == 1, "the studio was let go")
+    await eventually(lambda: len(dissolves(world.hallway)) == 1, "the hallway was let go")
+
+
+async def _both_fall_asleep(world: World) -> None:
+    await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=SourceName.STANDBY))
+    await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=SourceName.STANDBY))
+
+
+@pytest.mark.parametrize(
+    "poll_s",
+    [
+        pytest.param(0.05, id="the-house-is-on-again-before-they-report"),
+        pytest.param(1.0, id="they-report-before-the-house-is-on-again"),
+    ],
+)
+async def test_a_play_before_the_released_boxes_report_standby_answers_waiting(
+    world: World, tmp_path: Path, poll_s: float
+) -> None:
+    """Off sent both to sleep. Until they say so their last word is still our stream, and nobody hears it."""
+    options = replace(_options(world, tmp_path), switch_poll_s=poll_s)
+    _one_and_twelve(world, options)
+    async with _running(options, []) as service:
+        await _both_wake(world)
+        await _off_and_the_zone_dissolved(world, service)
+
+        answer = await service.play("12")
+
+        assert answer == PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve", switched_on=True)
+        await asyncio.sleep(0.3)
+        await _both_fall_asleep(world)
+        await eventually(lambda: service.master is not None and not _slaves(service), "the house is on, and silent")
+        assert _is_on(options)
+    assert _state_of(options).channel == "12"
+
+
+async def test_a_stray_word_of_our_stream_after_the_off_does_not_make_a_play_heard(
+    world: World, tmp_path: Path
+) -> None:
+    """A frame already on its way when the zone was dissolved still names our stream: it is not a box that hears."""
+    options = replace(_options(world, tmp_path), switch_poll_s=1.0)
+    _one_and_twelve(world, options)
+    frames = _Frames()
+    async with _running(options, [], ports=_relaying(frames)) as service:
+        await _both_wake(world)
+        await _off_and_the_zone_dissolved(world, service)
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO, owner=MASTER_ID))
+        await eventually(
+            lambda: any(event.stream_owner == MASTER_ID for event in frames.put) and service.events.empty(),
+            "the stray frame was read to the end",
+        )
+
+        answer = await service.play("12")
+
+        assert answer == PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve", switched_on=True)
+
+
+async def test_a_play_with_one_box_asleep_and_one_that_never_left_answers_playing(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    _one_and_twelve(world, options)
+    async with _running(options, []) as service:
+        await _both_wake(world)
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=SourceName.STANDBY))
+        await eventually(lambda: len(_slaves(service)) == 1, "the hallway is out, and the studio never left")
+
+        assert await service.play("12") == PlayAnswer(outcome=PlayOutcome.PLAYING, number="12", name="Twelve")
+
+
+async def test_a_play_once_a_released_box_is_in_the_zone_again_answers_playing(world: World, tmp_path: Path) -> None:
+    """The house came back with a box that never went to sleep: what our Off did to it is over."""
+    options = _options(world, tmp_path)
+    _one_and_twelve(world, options)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _both_wake(world)
+        await _off_and_the_zone_dissolved(world, service)
+        assert await service.switch_house(on=True)
+        await eventually(lambda: len(_slaves(service)) == 2, "both are in the zone again")
+        await eventually(lambda: sum(" joined; " in line for line in logs) == 4, "for the second time each")
+
+        assert await service.play("12") == PlayAnswer(outcome=PlayOutcome.PLAYING, number="12", name="Twelve")
+
+
+async def test_a_play_with_a_released_box_just_switched_on_answers_playing(world: World, tmp_path: Path) -> None:
+    """Let go by our Off, asleep, and then switched on by a person: it is on its way in, and it will hear this."""
+    options = replace(_options(world, tmp_path), switch_poll_s=0.5)
+    _one_and_twelve(world, options)
+    async with _running(options, []) as service:
+        await _both_wake(world)
+        await _off_and_the_zone_dissolved(world, service)
+        await _both_fall_asleep(world)
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "the studio was heard to fall asleep")
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: not service.policy.is_asleep(STUDIO_ID), "the studio is waking")
+
+        answer = await service.play("12")
+
+        assert answer == PlayAnswer(outcome=PlayOutcome.PLAYING, number="12", name="Twelve", switched_on=True)
+        await eventually(lambda: len(joins(world.studio)) == 2, "and it was taken in")
+
+
+async def test_a_play_between_an_off_seen_and_the_zone_dissolved_answers_waiting(world: World, tmp_path: Path) -> None:
+    """A join still holds the zone when the service sees the Off: the zone stands, and it is about to go."""
+    options = _options(world, tmp_path)
+    _one_and_twelve(world, options)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: len(_slaves(service)) == 1, "the studio is in the zone")
+        world.hallway.slow["POST /setZone"] = 1.0
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
+        await eventually(lambda: len(joins(world.hallway)) == 1, "the hallway is being taken in")
+        assert await service.switch_house(on=False)
+        await eventually(lambda: any("switch" in line and line.endswith(": off") for line in logs), "the Off was seen")
+        assert dissolves(world.studio) == [], "the control: the join still holds the zone"
+
+        answer = await service.play("12")
+
+        assert answer == PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve", switched_on=True)
+        await eventually(lambda: len(dissolves(world.studio)) == 1, "the Off was acted on after it")
+
+
 async def test_a_play_whose_house_is_switched_off_while_it_asks_changes_nothing(world: World, tmp_path: Path) -> None:
     """The off came after the tap and wins, and the row says so before the service has acted on it."""
     options = replace(_options(world, tmp_path), switch_poll_s=POLL_NEVER_S)

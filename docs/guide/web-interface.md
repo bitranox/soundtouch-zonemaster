@@ -199,7 +199,10 @@ page; the page cannot tell them apart.
 A phone that closes the page, or loses its network, while a station is being asked does not cancel
 it: the station still plays. The page shows the new state a moment later, because the service looks
 at the switch every `switch.poll_s` and the speakers follow it. Until then, for at most 5 seconds,
-the page's buttons act on the Off or On it was just answered, so Play right after Stop plays.
+the page's buttons act on the Off or On it was just answered, so Play right after Stop is a play and
+not a second stop. If the speakers were not let go yet, they play on with the station you chose. If
+they were, they are going to sleep: the house is on the station, and it plays once you switch a
+speaker on.
 
 The page does not wait for ever for an answer. It gives up on a play or a step a little after the
 longest time these settings let one take (`library.no_audio_s` for each station asked, plus 5

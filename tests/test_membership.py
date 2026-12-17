@@ -437,3 +437,41 @@ def test_a_report_from_a_box_nobody_has_heard_of_does_not_invent_a_member() -> N
     policy.seen(SPEAKER_ID, at=clock.t)
 
     assert policy.target_members([speaker()]) == frozenset()
+
+
+def test_a_box_whose_zone_was_dissolved_is_let_go_until_it_says_something_else() -> None:
+    """It reads as playing our stream while it falls asleep, and who belongs does not change by it."""
+    clock = FakeClock()
+    policy = _policy(clock)
+    policy.observe(playing(SourceName.LOCAL_INTERNET_RADIO, MASTER, at=clock.t))
+    assert not policy.is_let_go(SPEAKER_ID)
+
+    policy.zone_dissolved([SPEAKER_ID])
+
+    assert policy.is_let_go(SPEAKER_ID)
+    assert policy.target_members([speaker()]) == frozenset({SPEAKER_ID})
+    policy.observe(playing(SourceName.LOCAL_INTERNET_RADIO, MASTER, at=clock.t))
+    assert policy.is_let_go(SPEAKER_ID), "a frame that still names our stream is older than the dissolve"
+    policy.observe(playing(SourceName.STANDBY, SPEAKER_ID, at=clock.t))
+    assert not policy.is_let_go(SPEAKER_ID)
+
+
+def test_a_box_taken_into_a_zone_again_is_no_longer_let_go() -> None:
+    clock = FakeClock()
+    policy = _policy(clock)
+    policy.observe(playing(SourceName.LOCAL_INTERNET_RADIO, MASTER, at=clock.t))
+    policy.zone_dissolved([SPEAKER_ID])
+
+    policy.taken_in(SPEAKER_ID)
+
+    assert not policy.is_let_go(SPEAKER_ID)
+
+
+def test_a_box_nobody_has_heard_of_is_not_let_go() -> None:
+    policy = _policy(FakeClock())
+
+    policy.zone_dissolved([SPEAKER_ID])
+    policy.taken_in(SPEAKER_ID)
+
+    assert not policy.is_let_go(SPEAKER_ID)
+    assert policy.target_members([speaker()]) == frozenset()

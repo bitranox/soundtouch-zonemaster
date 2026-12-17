@@ -547,8 +547,7 @@ class Dialling(PreferenceBook):
             # blind to every other deadline while it fetches. Both were measured in the flat on
             # 2026-09-20 as a key acting 4.67 s after its window (OPEN-WORK rank 172).
             self._start_the_channel_soon(master, channel)
-        somebody_hears_it = bool(self.master is not None and self.master.slaves) or bool(self._who_belongs())
-        outcome = PlayOutcome.PLAYING if somebody_hears_it else PlayOutcome.WAITING
+        outcome = PlayOutcome.PLAYING if self._somebody_hears_the_house() else PlayOutcome.WAITING
         # Last, once the number is saved: a house that comes on must not come on without it.
         switched_on = dial.switch_on and await self._switched_on_by_the_page()
         return PlayAnswer(outcome=outcome, number=channel.number, name=channel.name, switched_on=switched_on)

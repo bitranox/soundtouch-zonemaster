@@ -253,6 +253,18 @@ class ZoneReconcile(VolumeGuard):
         """
         return self.policy.target_members(list(self._speakers.values())) - self._out_of_multiroom
 
+    def _somebody_hears_the_house(self) -> bool:
+        """Whether a box is in the zone to stay, or on its way in: what makes a booked number heard.
+
+        Not the same question as who belongs. A box the house has just let go belongs until it
+        reports standby, and so does every box of a zone whose Off the service has seen and the
+        next pass acts on. Neither hears a number booked now.
+        """
+        hearing = {device_id for device_id in self._who_belongs() if not self.policy.is_let_go(device_id)}
+        if not self._on:
+            hearing -= self._joined.keys()
+        return bool(hearing)
+
     async def _follow_a_move(self, master: ZoneMasterPort) -> None:
         """Let go of a box that is on a new address, so it can be taken back at the new one.
 
@@ -536,6 +548,7 @@ class ZoneReconcile(VolumeGuard):
             return
         self._refused.pop(device_id, None)
         self._joined[device_id] = speaker.ip
+        self.policy.taken_in(device_id)
         self.log("zone", f"{speaker.name} joined; {len(self._joined)} in the zone")
         await self._turn_it_back_up(speaker, level, fade=True)
 
@@ -894,6 +907,7 @@ class ZoneReconcile(VolumeGuard):
         await self._stop_fading()
         await self._stop_house_writes()
         master, self.master = self.master, None
+        self.policy.zone_dissolved(self._joined)
         self._joined.clear()
         if master is not None:
             self._standing_down = master
