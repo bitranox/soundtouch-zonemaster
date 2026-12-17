@@ -6,11 +6,34 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The web page plays. Play on a shelf, in the search, in the favourites, on an own channel and on the
+  main screen puts the house on that number the way dialling it does, and says what came of it: the
+  station that plays, the one that plays instead of a silent one, or that nothing was changed. On a
+  house that is switched off it switches the house on once the station has answered. No speaker is
+  woken by it.
+- The web page's power buttons switch the house on and off, Stop (the button of whatever is playing)
+  switches it off, previous and next step as the keys on a remote do, and the volume buttons move
+  every speaker in multiroom by the new setting `web.volume_step` (default 2, 1 to 10). The page
+  shows the mean volume of those speakers.
+- `POST /api/v1/play`, `/step`, `/switch` and `/volume` in the page's JSON API, and `volume` and
+  `volume_step` in its status.
+
 ### Fixed
 
 - The links in the README now work on the PyPI project page: they name the guide pages, the
   changelog, the licence and the screenshot by their full GitHub address, which PyPI needs
   because it does not resolve a relative link.
+- A house volume step is no longer lost when it is made just as a speaker finishes climbing back to
+  its volume after joining, or before a speaker has reported the step before it. Both could happen
+  with a tapped thumb and the volume keys too.
+
+### Security
+
+- A request to the web page that changes something is refused with 403 when the browser names another
+  site as its origin, the favourites included, and a `POST` is taken only as `application/json`. A
+  web site opened in a browser in the house can press none of the page's buttons.
 
 ## [0.7.2] - 2026-12-16
 

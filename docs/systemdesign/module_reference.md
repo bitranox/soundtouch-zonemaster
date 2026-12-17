@@ -22,13 +22,13 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
 - `src/soundtouch_zonemaster/domain/timeline.py`  -  Where the zone is in a stream: a straight line in frames from t0
 - `src/soundtouch_zonemaster/domain/presses.py`  -  Which selections a person made, and which are our own station change echoed
 - `src/soundtouch_zonemaster/domain/longpress.py`  -  How long each key was held: a thumb held is the rotation, tapped twice is multiroom
-- `src/soundtouch_zonemaster/domain/housevolume.py`  -  A thumb tapped once then volume: which report steps the house, and what a box is owed
+- `src/soundtouch_zonemaster/domain/housevolume.py`  -  A thumb tapped once then volume: which report steps the house, and what a box is owed; the web page's volume step and its bound, and the one level shown for several boxes
 - `src/soundtouch_zonemaster/domain/alarm.py`  -  The alarms: when the house wakes whom, onto which channel, and how loud (stored by the house store; the service does not act on one yet)
 - `src/soundtouch_zonemaster/domain/membership.py`  -  Who belongs in the zone, decided from what the speakers said
 - `src/soundtouch_zonemaster/domain/channellist.py`  -  The house's channels: the dialable numbers, the ladder, the list rule, and which numbers belong to the station library
 - `src/soundtouch_zonemaster/domain/library.py`  -  The station library: library numbers, shelves and their order, the daily update schedule
 - `src/soundtouch_zonemaster/domain/favourites.py`  -  The web page's favourite stations: a station and the shelf it was starred from, shown under its permanent number there; never a channel; at most `MAX_FAVOURITES` (100)
-- `src/soundtouch_zonemaster/domain/browse.py`  -  What the web page shows of the library and the house, as plain records: the search fold and its query refusal, the shelf filter, a shelf page, search hits, the boxes' lines; every list capped where it is defined
+- `src/soundtouch_zonemaster/domain/browse.py`  -  What the web page shows of the library and the house, as plain records: the search fold and its query refusal, the shelf filter, a shelf page, search hits, the boxes' lines, and PlayAnswer (what came of a play or a step: a PlayOutcome, the number, the station); every list capped where it is defined
 - `src/soundtouch_zonemaster/domain/webaccess.py`  -  Who may open the web page, judged on the TCP peer alone: AllowedSubnets (`web.allowed_subnets`, at most `MAX_SUBNETS` (32), no host bits; empty means no page) and PageAddress (where the page listens, and every name a browser may give it in `Host`: its own address with or without the port, and `web.host_names`, at most `MAX_HOST_NAMES` (16)). `PageAddress.serving` keeps listening apart from naming: with no `web.bind_ip` the page binds and is named by `zone.bind_ip`; with a wildcard (`0.0.0.0`, `::`) it binds the wildcard and is still named by `zone.bind_ip`, so a `Host` naming the wildcard is refused; with any other address it binds and is named by that one. `parse_listen_address` reads `web.bind_ip`: one IP literal, no name, prefix, port or IPv6 zone
 - `src/soundtouch_zonemaster/domain/dialling.py`  -  One digit buffer per speaker, and the one wait time above all of them
 - `src/soundtouch_zonemaster/domain/calibration.py`  -  The gesture that starts a calibration, and the window it measures
@@ -43,9 +43,9 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
 
 ### Application Layer
 - `src/soundtouch_zonemaster/application/outcome.py`  -  ExitCode (OK/REFUSED/ERROR), OptionsError, device_id_or_refuse (checks and folds to upper case), tcp_port_or_refuse, preference_or_refuse
-- `src/soundtouch_zonemaster/application/errors.py`  -  PortsBusyError, RegistryError, MpdError (MpdRefusalError, NotInMpdError), StoreError (StoreBusyError, StoreMissingError), LibraryFetchError, PageServerError
+- `src/soundtouch_zonemaster/application/errors.py`  -  PortsBusyError, RegistryError, MpdError (MpdRefusalError, NotInMpdError), StoreError (StoreBusyError, StoreMissingError), LibraryFetchError, DialsBusyError, DialsStoppedError, PageServerError
 - `src/soundtouch_zonemaster/application/options.py`  -  Options, ServiceOptions, ChannelPolicy, ChannelsExport; every default lives on a field, and both records hold a device id in upper case however they were built
-- `src/soundtouch_zonemaster/application/ports.py`  -  The Protocols the service and the prototype reach the world through: HouseStore (the state, the channel list, the switch, the house preferences, the alarms and the station library in one database - a SQLite file, or PostgreSQL) and OpenHouseStore (its opener); ServiceStore, the same store as the SERVICE calls it (every call awaited, writes queued in call order when called) and StoreOffTheLoop, which turns one into the other; LocationResolver and OpenLocationResolver (the relative Orion location, completed for the master's fetch and for a speaker apart); LibraryFetch and OpenLibraryFetch (the data repo), ProbeStation and OpenProbe (whether a library station gives audio now, answered as a ProbeVerdict); HouseFace (what the web page may ask of the house), PageServer and OpenPageServer (the page, served until cancelled, which returns within PAGE_STOP_BOUND_S); IsAStop (whether an exception is the service being stopped); the speaker, MPD and master ports. Bundled as ZoneServicePorts (whose `off_the_loop` and `open_locations` fields carry the two newer openers), PrototypePorts and ServiceCommands
+- `src/soundtouch_zonemaster/application/ports.py`  -  The Protocols the service and the prototype reach the world through: HouseStore (the state, the channel list, the switch, the house preferences, the alarms and the station library in one database - a SQLite file, or PostgreSQL) and OpenHouseStore (its opener); ServiceStore, the same store as the SERVICE calls it (every call awaited, writes queued in call order when called) and StoreOffTheLoop, which turns one into the other; LocationResolver and OpenLocationResolver (the relative Orion location, completed for the master's fetch and for a speaker apart); LibraryFetch and OpenLibraryFetch (the data repo), ProbeStation and OpenProbe (whether a library station gives audio now, answered as a ProbeVerdict); HouseFace (what the web page may ask of the house: its reads, the favourites, a play, a step, the switch and the volume), PageServer and OpenPageServer (the page, served until cancelled, which returns within PAGE_STOP_BOUND_S); IsAStop (whether an exception is the service being stopped); the speaker, MPD and master ports. Bundled as ZoneServicePorts (whose `off_the_loop` and `open_locations` fields carry the two newer openers), PrototypePorts and ServiceCommands
 - `src/soundtouch_zonemaster/application/prototype.py`  -  The prototype's run: options in, the run loop it drives
 - `src/soundtouch_zonemaster/application/zone_service/`  -  The service loop as a chain of eleven classes, one file each, listed in chain order (each class extends the one above it):
   - `constants.py`  -  The constants more than one class in the chain reads
@@ -58,7 +58,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
   - `preferences.py`  -  PreferenceBook (the stored preferences laid over the options, and what the log says of them)
   - `dialling.py`  -  Dialling (what a completed press sequence does: numbers, steps, the calibration)
   - `keys.py`  -  KeyReading (the one event stream: a frame a box sent, or a key a member forwarded)
-  - `page.py`  -  PageAnswers (what the web page may read, and the worker that serves it)
+  - `page.py`  -  PageAnswers (what the web page may read and ask, and the worker that serves it): a play and a step go the dial's own way with no speaker to take in, as tasks of the service that a browser going away does not cancel, at most `MAX_PAGE_DIALS` (4) at once; the switch is written as the row the service's watch reads, and whether the house is on is read from that row
   - `service.py`  -  ZoneService (the pass itself: poll, observe, reconcile, guard the switch)
 
 ### Adapters Layer
@@ -83,9 +83,9 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
   - `store_worker.py`  -  StoreWorker, the ServiceStore the service calls: the house store off the event loop on one daemon thread of its own, every call run in the order asked; writes queued when called and kept when their awaiter is cancelled; a close that waits at most `STOP_BOUND_S` (10 s) and says what it left behind
 - `src/soundtouch_zonemaster/adapters/web/`  -  The web page: a Starlette app served by uvicorn on the service's own event loop; the only family that names `starlette` or `uvicorn`, and it reaches the house only through `HouseFace`. `__init__.py` exports the two names the composition root takes, `open_page_server` and `is_a_stop`:
   - `server.py`  -  UvicornPageServer, the PageServer: binds `web.bind_ip` (else `zone.bind_ip`):`web.port` itself (a bind failure is PageServerError, "taken" or the OS reason) and names its address in the log only once it listens, adding "listening on all addresses" when it binds a wildcard, installs no signal handler, believes no `X-Forwarded-For`, keeps uvicorn's loggers quiet (access silent, errors from WARNING up into the narration once a minute), closes a connection that sends no complete request head within `HEAD_TIMEOUT_S` (5 s, after it opens and after each answer: uvicorn's own keep-alive timer is reset by every byte), a cancelled serve stops within `PAGE_STOP_BOUND_S`, and a service stop raised into a request ends serve with that stop
-  - `guard.py`  -  PageGuard, pure ASGI middleware ahead of routing: 403 for a peer outside the subnets, 421 for a `Host` that is not the page's, 413 past `MAX_BODY_BYTES` (4096, read whole before any route runs), 408 and a closed connection for a body not whole within `REQUEST_TIMEOUT_S` (5 s, the server's head deadline and keep-alive too), nothing at all for a peer gone before its body was whole (no route runs); the security headers (CSP `default-src 'self'`, `nosniff`, `no-referrer`) on every answer
-  - `app.py`  -  build_app: the shell, its files and the JSON API under `/api/v1` (status, shelves, one shelf, search, channels, favourites and their PUT/DELETE); every error answered `{ok: false, error: <code>}`, the service's stop let out unanswered; one search at a time (429)
-  - `models.py`  -  Each request value checked as a raw string against an explicit pattern before it becomes a domain record (RefusedError, 400); the answers as JSON
+  - `guard.py`  -  PageGuard, pure ASGI middleware ahead of routing: 403 for a peer outside the subnets, 421 for a `Host` that is not the page's, 403 for a change whose `Origin` is not the page's own and for a `POST` that is not `application/json` (another site's page in a browser of the house), 413 past `MAX_BODY_BYTES` (4096, read whole before any route runs), 408 and a closed connection for a body not whole within `REQUEST_TIMEOUT_S` (5 s, the server's head deadline and keep-alive too), nothing at all for a peer gone before its body was whole (no route runs); the security headers (CSP `default-src 'self'`, `nosniff`, `no-referrer`) on every answer
+  - `app.py`  -  build_app: the shell, its files and the JSON API under `/api/v1` (status, shelves, one shelf, search, channels, favourites and their PUT/DELETE, and the POSTs play, step, switch and volume); every error answered `{ok: false, error: <code>}`, the service's stop let out unanswered; one search at a time (429), a play past the house's cap 429 too, unlogged
+  - `models.py`  -  Each request value checked as a raw string against an explicit pattern before it becomes a domain record, each body by a strict one-key pydantic model (RefusedError, 400); the answers as JSON
   - `stops.py`  -  is_a_stop: whether an exception is the service's stop (lib_cli_exit_tools raises SIGINT and SIGTERM into the running frame), which no `except` in the page may read as a failure
   - `lines.py`  -  How often the page may speak in the log: each refused address named once (at most `MAX_REFUSED_PEERS`, 64), a failure once per code per minute
   - `static.py`  -  StaticBundle: the page's files read once at start into a dict and served by exact key (capped at `MAX_BUNDLE_FILES` and `MAX_BUNDLE_BYTES`), never by joining request text to a path
@@ -157,7 +157,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
 - `adapters/config/defaultconfig.d/50-dialling.toml`  -  Dialling: the window digits are collected in and the hold threshold (`window_s`, `hold_threshold_s`, both house preferences)
 - `adapters/config/defaultconfig.d/55-volume.toml`  -  The fade-in a joining box climbs back up in (a house preference)
 - `adapters/config/defaultconfig.d/60-switch.toml`  -  Switch poll interval
-- `adapters/config/defaultconfig.d/65-web.toml`  -  The web page: `bind_ip` (empty, so the page listens on `zone.bind_ip`), `port` (8400), `allowed_subnets` (empty, so no page) and `host_names`
+- `adapters/config/defaultconfig.d/65-web.toml`  -  The web page: `bind_ip` (empty, so the page listens on `zone.bind_ip`), `port` (8400), `allowed_subnets` (empty, so no page), `host_names` and `volume_step` (2)
 - `adapters/config/defaultconfig.d/70-observer.toml`  -  Each speaker's notification channel: its `port` (8080) and the reconnect backoff
 - `adapters/config/defaultconfig.d/80-prototype.toml`  -  `[prototype] never_touch`, shipped empty (a house names its own boxes in its host layer)
 - `adapters/config/defaultconfig.d/90-mpd.toml`  -  Where MPD answers, and how far back an MPD channel starts (the rewind, a house preference)
@@ -182,6 +182,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
 - `tests/test_webaccess.py`, `tests/test_web_config.py`  -  Who may open the page, and the `[web]` scope through the options record
 - `tests/test_web_app.py`, `tests/test_web_server.py`  -  The guard and the routes through httpx's ASGI transport; the real uvicorn server on loopback (bind failure, bounded stop, no signal handlers)
 - `tests/test_web_catalogs.py`, `tests/test_web_static_rules.py`  -  Every catalog holds exactly the English keys and every refusal's text; the static files keep the CSP's rules (no inline style, nothing fetched from outside, no script writing HTML from text)
+- `tests/test_web_page_scripts.py`, `tests/web_js/`  -  The page's own scripts under `node` with a small fake document: what each button asks for, what a person reads for every answer, the catalogs' fallback
 - `tests/hang_watchdog.py`  -  pytest plugin that dumps tasks, servers and sockets INSIDE a hang and kills the run; armed by itself when `CI=true`, opt-in locally with `-p hang_watchdog`
 - `tests/registry_double.py`, `tests/speaker_double.py`  -  Real-ish fakes the loopback drives over real sockets
 
@@ -329,7 +330,7 @@ The options `--station-url`, `--seed-from`, `--channel-file`, `--switch-file` an
 are gone: a unit still passing one is refused as an unknown option, exit 2. The channel list is
 seeded from the presets of the first box somebody switches on.
 
-The `[web]` settings (`web.bind_ip`, `web.port`, `web.allowed_subnets`, `web.host_names`) have no option of
+The `[web]` settings (`web.bind_ip`, `web.port`, `web.allowed_subnets`, `web.host_names`, `web.volume_step`) have no option of
 their own: they come from the configuration layers, or from `--set` for one run.
 
 **Every setting may live in a configuration file**, read through `lib_layered_config` in the
@@ -432,4 +433,4 @@ Never run two suites at once: the tests bind fixed ports 40002/40003/40005/40030
 
 ---
 
-**Last Updated:** 2026-12-14 (the station library, the documentation overhaul, the web page)
+**Last Updated:** 2026-12-17 (the station library, the documentation overhaul, the web page and what it plays)

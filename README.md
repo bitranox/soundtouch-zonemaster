@@ -46,8 +46,8 @@ runs on a small Linux machine in your home and gives them back what the cloud to
   chapters, turns the whole house louder or quieter, and takes a room out of the group or brings it
   back. So the whole house is usable by people who do not use smartphone apps or are not at ease
   with technology: see [Operating with the remote](https://github.com/bitranox/soundtouch-zonemaster/blob/main/docs/guide/remote.md).
-- **A web interface for phone and tablet**: browse and search the stations and keep favourites
-  from the sofa; playing from it comes next. See [Web interface](#web-interface).
+- **A web interface for phone and tablet**: browse, search and play the stations, keep favourites
+  and turn the house on, off, louder or quieter from the sofa. See [Web interface](#web-interface).
 
 Nothing is installed on the speakers and no firmware is changed. How the master does it, the
 protocol and the measurements behind it, is in [How it works](https://github.com/bitranox/soundtouch-zonemaster/blob/main/docs/guide/how-it-works.md).
@@ -106,8 +106,8 @@ The SoundTouch remote (or the keys on a speaker) controls the whole house, no ap
 ## Web interface
 
 The service serves a web page for phone and tablet: browse the station library by country and by
-genre, search, keep favorites, and see which speakers are in multiroom. It is off until
-`[web] allowed_subnets` names your network; playing a station from it comes next.
+genre, search, play a station, keep favorites, switch the house and turn its volume, and see which
+speakers are in multiroom. It is off until `[web] allowed_subnets` names your network.
 
 ![Now playing, on a phone](https://raw.githubusercontent.com/bitranox/soundtouch-zonemaster/main/docs/images/web-interface/now-playing.png)
 

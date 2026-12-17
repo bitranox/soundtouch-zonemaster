@@ -4,13 +4,12 @@
 The service serves a web page of its own, made for a phone first and a tablet second. It shows
 what the house is playing and which speakers are in multiroom, and lets you browse the station
 library by country and by genre, search it, keep favourites and see the house's own channels. It
-has no login: only computers and phones on the networks you name can open it, and until you name
-one the page is off.
+plays a station at a tap, switches the house on and off, steps to the next or previous station and
+turns the volume. It has no login: only computers and phones on the networks you name can open it,
+and everybody who can open it can do all of that. Until you name a network the page is off.
 
-Playing a station from the page comes next: its play button will dial the station's number, the
-same way a remote does. Until then the play and stop buttons, next and previous, the volume, the
-power buttons, every speaker control, Books and Phone show a short "Not integrated yet" note
-instead.
+The controls of a single speaker, choosing the rooms to play in, Books and Phone are not built yet
+and show a short "Not integrated yet" note instead.
 
 | Now playing                                             | Browse                                        | A genre shelf, filtered by country                      | A country shelf, filtered by genre                          |
 |---------------------------------------------------------|-----------------------------------------------|---------------------------------------------------------|-------------------------------------------------------------|
@@ -66,6 +65,7 @@ allowed_subnets = ["192.0.2.0/24"]
 | `web.port`            | `8400`  | the port the page answers on                                                                                                                                |
 | `web.bind_ip`         | `""`    | the address the page listens on; empty means the service's `zone.bind_ip` and nowhere else, `0.0.0.0` every IPv4 address, `::` every address, IPv6 and IPv4 |
 | `web.host_names`      | `[]`    | names and addresses a browser may open the page by, besides its own, names in lower case, at most 16; for example `["radio.example.org"]`                   |
+| `web.volume_step`     | `2`     | how far one press of the volume buttons moves every speaker in multiroom, 1 to 10 on the speakers' scale of 0 to 100                                        |
 
 The page is then at `http://<zone.bind_ip>:8400/`, and the service says so once the port listens
 (on port 80 the address is written without the port, as a browser does):
@@ -85,7 +85,8 @@ If you open the page by a name rather than its address (a DNS name, a `*.ts.net`
 name in `web.host_names`. The page answers only to its own address, with or without the port, and
 to those names; any other name gets 421. That is what keeps a web site on the internet, opened in
 a browser in the house, from reaching the page through a name it pointed at the page's address
-(DNS rebinding).
+(DNS rebinding). Another web site cannot press the page's buttons either: a request that changes
+something is refused with 403 when the browser says it was sent from a page that is not this one.
 
 ### Reaching it over Tailscale or another network
 
@@ -164,6 +165,31 @@ page; the page cannot tell them apart.
 - **Speakers**: every speaker the service knows, and whether it is in multiroom, playing on its
   own, or out of multiroom.
 
+## What it plays and switches
+
+- **Play**, on any station or channel, puts the whole house on its number, the way dialling it on a
+  remote does. A library station is asked for audio first, which can take some seconds; the page says
+  "Asking ..." and then what came of it. A station that gives no sound is replaced by the next of its
+  shelf, and the page names the one that plays instead. When none answers nothing is changed. Of two
+  stations tapped one after the other the later one counts.
+- **A house that is switched off is switched on by Play**, once the station has answered. No speaker
+  is switched on by it: one that is in standby stays there and plays the station when somebody
+  switches it on. The page says so when no speaker is on.
+- **Stop** is the house switched off: every speaker in multiroom goes quiet and into standby. The
+  button of a station that is playing is its stop button, and so is the main one. The round power
+  button does the same and also switches the house on again, with the number it was on.
+- **Next and previous** do what the same keys on a remote do: through the house's own channels, along
+  the shelf of a library station, or through the tracks of a music channel. They do not switch on a
+  house that is off.
+- **Volume** moves every speaker in multiroom by `web.volume_step` from its own level, so a quiet
+  room stays the quiet one. The number shown is the mean of those speakers, "-" while none is in
+  multiroom, and then the buttons say that nobody would hear it. A speaker that is off takes the
+  change when it next joins.
+
+A phone that closes the page, or loses its network, while a station is being asked does not cancel
+it: the station still plays. The page shows the new state a moment later, because the service looks
+at the switch every `switch.poll_s` and the speakers follow it.
+
 The page speaks English, German and Russian. It starts in the browser's language, falls back to
 English, and remembers a language chosen on the page. Station, room and book names are shown as
 they are and never translated. Every text comes from one file per language,
@@ -174,21 +200,50 @@ from anywhere else.
 
 ## The JSON behind it
 
-The page reads the house through a small JSON API, which a script on an allowed computer can read
-too. It changes nothing in the house except the favourites.
+The page reads the house and changes it through a small JSON API, which a script on an allowed
+computer can use too.
 
-| Request                                                     | Answer                                                                                |
-|-------------------------------------------------------------|---------------------------------------------------------------------------------------|
-| `GET /api/v1/status`                                        | the library, whether the house is on, what it is on, the speakers, the page languages |
-| `GET /api/v1/shelves`                                       | the shelf tiles: `styles` and `countries`, each with its number and station count     |
-| `GET /api/v1/shelves/{style or country}/{key}`              | one page of a shelf; `?only=` narrows it, `?after=` pages on                          |
-| `GET /api/v1/search?q=...`                                  | up to 30 stations                                                                     |
-| `GET /api/v1/channels`                                      | the house's own channels                                                              |
-| `GET /api/v1/favourites`                                    | the favourites, in the order they were starred                                        |
-| `PUT` or `DELETE /api/v1/favourites/{station}/{kind}/{key}` | star or unstar a station on that shelf (204)                                          |
+| Request                                                       | Answer                                                                                            |
+|---------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
+| `GET /api/v1/status`                                          | the library, whether the house is on, what it is on, the speakers, the volume, the page languages |
+| `GET /api/v1/shelves`                                         | the shelf tiles: `styles` and `countries`, each with its number and station count                 |
+| `GET /api/v1/shelves/{style or country}/{key}`                | one page of a shelf; `?only=` narrows it, `?after=` pages on                                      |
+| `GET /api/v1/search?q=...`                                    | up to 30 stations                                                                                 |
+| `GET /api/v1/channels`                                        | the house's own channels                                                                          |
+| `GET /api/v1/favourites`                                      | the favourites, in the order they were starred                                                    |
+| `PUT` or `DELETE /api/v1/favourites/{station}/{kind}/{key}`   | star or unstar a station on that shelf (204)                                                      |
+| `POST /api/v1/play` with `{"number": "2111"}`                 | what came of it, see below                                                                        |
+| `POST /api/v1/step` with `{"steps": 1}` or `{"steps": -1}`    | what came of it, see below                                                                        |
+| `POST /api/v1/switch` with `{"on": true}` or `{"on": false}`  | `{"changed": true}`, or false when the house was already so                                       |
+| `POST /api/v1/volume` with `{"step": 2}`, -10 to 10 and not 0 | 204; the speakers follow on their own                                                             |
+
+A `POST` must say `Content-Type: application/json`. For example, from a computer on an allowed
+network:
+
+```bash
+curl --json '{"number": "2111"}' http://192.0.2.10:8400/api/v1/play
+```
+
+Play and step answer when the station has answered, with
+`{"outcome": ..., "number": ..., "name": ..., "instead": ..., "switched_on": ...}`. `instead` is
+true when another station of the shelf plays than the one asked for, `switched_on` when the play
+switched the house on. The outcomes:
+
+| Outcome        | What happened                                                                        |
+|----------------|--------------------------------------------------------------------------------------|
+| `playing`      | the house is on the number and a speaker is on to play it                            |
+| `waiting`      | the house is on the number; it plays when a speaker is switched on                   |
+| `stepped`      | a step moved to another track of the same music channel                              |
+| `no_audio`     | neither the station nor its shelf's next ones gave any sound; nothing was changed    |
+| `overtaken`    | another station was chosen while this one was being asked                            |
+| `switched_off` | the house was switched off meanwhile, or a step was asked of a house that is off     |
+| `still_asking` | the station has not answered within the request's bound; it still plays when it does |
+| `nowhere`      | a step found nothing to go to                                                        |
 
 A refusal is `{"ok": false, "error": "<code>"}`: `refused` (400, a value the page never sends),
-`forbidden` (403), `not_found` and `not_on_the_shelf` (404), `full` (409, a hundred favourites
-already), `timeout` (408, a request body that did not arrive within 5 seconds), `too_large`
-(413), `misdirected` (421), `busy` (429 while another search runs, or 503 when the house database
-did not answer within 5 seconds) and `unavailable` (503).
+`forbidden` (403, a computer outside the subnets, or a change sent from another web site's page or
+without the JSON content type), `not_found`, `not_on_the_shelf` and `no_such_number` (404), `full`
+(409, a hundred favourites already), `nobody` (409, a volume step while no speaker is in multiroom),
+`timeout` (408, a request body that did not arrive within 5 seconds), `too_large` (413),
+`misdirected` (421), `busy` (429 while another search runs or four plays and steps are under way, or
+503 when the house database did not answer within 5 seconds) and `unavailable` (503).
