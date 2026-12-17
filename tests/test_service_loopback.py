@@ -8930,6 +8930,19 @@ async def test_a_second_page_power_off_before_the_box_reported_presses_nothing(w
         world.studio.power_report_held.set()
 
 
+async def test_a_speaker_that_does_not_answer_its_power_key_leaves_the_house_off(world: World, tmp_path: Path) -> None:
+    """A failed press costs the request, never the house: the row is written only after the box took it."""
+    options = _options(world, tmp_path)
+    _flip(options, on=False)
+    world.studio.refuse = frozenset({"POST /key"})
+    async with _running(options, []) as service:
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "the studio answered that it is in standby")
+        with pytest.raises(httpx.HTTPError):
+            await service.speaker_power(STUDIO_ID, on=True, asked_by=PEER)
+        assert not _is_on(options), "the house stays off"
+        assert not service.policy.is_waking(STUDIO_ID), "and the box is not counted as coming on"
+
+
 async def test_a_speaker_that_does_not_come_on_is_said_once_with_who_asked(world: World, tmp_path: Path) -> None:
     options = _options(world, tmp_path)
     world.studio.power_key_works = False

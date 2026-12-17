@@ -983,19 +983,23 @@ class ZoneReconcile(VolumeGuard):
         return True
 
     async def _into_multiroom(self, speaker: Speaker, power: SpeakerPower) -> None:
-        """Bring one box into the house's zone: back in if it was out, woken if it sleeps, the house on."""
+        """Bring one box into the house's zone: back in if it was out, woken if it sleeps, the house on.
+
+        The key is pressed before anything else changes: a box that does not answer costs the
+        request, never the house's switch or the box's flag.
+        """
         device_id = speaker.device_id
+        if power is SpeakerPower.STANDBY:
+            await self.ports.press_key(speaker.ip, BoxKey.POWER)
+        # Noted as woken whether it slept or played on its own: a box playing its own stream does
+        # not belong by its source, and the wake is what the next pass takes it in on.
+        self.policy.woke(device_id, at=time.time())
         if device_id in self._out_of_multiroom:
             self._out_of_multiroom.discard(device_id)
             self._queue_the_state()
         if not await self.switch.is_on():
             await self.store.set_switch(on=True)
             self.log("switch", "the page switched the house on, for a speaker it switched on")
-        if power is SpeakerPower.STANDBY:
-            await self.ports.press_key(speaker.ip, BoxKey.POWER)
-        # Noted as woken whether it slept or played on its own: a box playing its own stream does
-        # not belong by its source, and the wake is what the next pass takes it in on.
-        self.policy.woke(device_id, at=time.time())
         self._wanted.set()
 
     async def _put_in_mode(self, speaker: Speaker, *, mode: SpeakerMode, asked_by: str) -> bool:
