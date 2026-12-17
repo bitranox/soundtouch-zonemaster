@@ -171,16 +171,26 @@ page; the page cannot tell them apart.
   remote does. A library station is asked for audio first, which can take some seconds; the page says
   "Asking ..." and then what came of it. A station that gives no sound is replaced by the next of its
   shelf, and the page names the one that plays instead. When none answers nothing is changed. Of two
-  stations tapped one after the other the later one counts.
+  stations tapped one after the other the later one counts. Only a library station is asked for
+  sound first: "Playing" for one of the house's own channels means that the house is on it.
 - **A house that is switched off is switched on by Play**, once the station has answered. No speaker
   is switched on by it: one that is in standby stays there and plays the station when somebody
   switches it on. The page says so when no speaker is on.
 - **Stop** is the house switched off: every speaker in multiroom goes quiet and into standby. The
-  button of a station that is playing is its stop button, and so is the main one. The round power
-  button does the same and also switches the house on again, with the number it was on.
+  button of a station that is playing is its stop button and shows the stop picture, and so does the
+  main one. The round power button does the same and also switches the house on again, with the
+  number it was on. The house switches no speaker on: after a stop, press Play and then switch a
+  speaker on.
+- **Off counts against every Play tapped before it**, also one that is still being asked while the
+  house is off already: that one no longer switches the house on. One case is left: `switch off` typed
+  at the command line while the house is off already changes nothing, so it does not end a Play that
+  is being asked at that moment.
 - **Next and previous** do what the same keys on a remote do: through the house's own channels, along
   the shelf of a library station, or through the tracks of a music channel. They do not switch on a
-  house that is off.
+  house that is off. Each tap counts from where the one before it leads, and a Play, a step or a
+  number dialled at a speaker that comes later wins over it. A music channel steps only while a
+  speaker is in multiroom and its music is loaded; otherwise the page says which of the two is
+  missing.
 - **Volume** moves every speaker in multiroom by `web.volume_step` from its own level, so a quiet
   room stays the quiet one. The number shown is the mean of those speakers, "-" while none is in
   multiroom, and then the buttons say that nobody would hear it. A speaker that is off takes the
@@ -188,7 +198,12 @@ page; the page cannot tell them apart.
 
 A phone that closes the page, or loses its network, while a station is being asked does not cancel
 it: the station still plays. The page shows the new state a moment later, because the service looks
-at the switch every `switch.poll_s` and the speakers follow it.
+at the switch every `switch.poll_s` and the speakers follow it. Until then, for at most 5 seconds,
+the page's buttons act on the Off or On it was just answered, so Play right after Stop plays.
+
+The page does not wait for ever for an answer. It gives up on a play or a step a little after the
+longest time these settings let one take (`library.no_audio_s` for each station asked, plus 5
+seconds), and on everything else after 7 seconds, and says that the house is not answering.
 
 The page speaks English, German and Russian. It starts in the browser's language, falls back to
 English, and remembers a language chosen on the page. Station, room and book names are shown as
@@ -224,7 +239,8 @@ network:
 curl --json '{"number": "2111"}' http://192.0.2.10:8400/api/v1/play
 ```
 
-Play and step answer when the station has answered, with
+Play and step answer when the station has answered, after at most `play_bound_s` seconds (the status
+names it, because it follows the library settings), with
 `{"outcome": ..., "number": ..., "name": ..., "instead": ..., "switched_on": ...}`. `instead` is
 true when another station of the shelf plays than the one asked for, `switched_on` when the play
 switched the house on. The outcomes:
@@ -239,6 +255,8 @@ switched the house on. The outcomes:
 | `switched_off` | the house was switched off meanwhile, or a step was asked of a house that is off     |
 | `still_asking` | the station has not answered within the request's bound; it still plays when it does |
 | `nowhere`      | a step found nothing to go to                                                        |
+| `nobody`       | a step inside a music channel while no speaker is in multiroom; nothing was changed  |
+| `not_ready`    | a step inside a music channel that is not loaded, or whose player does not answer    |
 
 A refusal is `{"ok": false, "error": "<code>"}`: `refused` (400, a value the page never sends),
 `forbidden` (403, a computer outside the subnets, or a change sent from another web site's page or
@@ -246,4 +264,5 @@ without the JSON content type), `not_found`, `not_on_the_shelf` and `no_such_num
 (409, a hundred favourites already), `nobody` (409, a volume step while no speaker is in multiroom),
 `timeout` (408, a request body that did not arrive within 5 seconds), `too_large` (413),
 `misdirected` (421), `busy` (429 while another search runs or four plays and steps are under way, or
-503 when the house database did not answer within 5 seconds) and `unavailable` (503).
+503 when the house database did not answer within 5 seconds) and `unavailable` (503, for example
+for a play or a step while the service is stopping).

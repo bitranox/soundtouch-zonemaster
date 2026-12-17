@@ -12,13 +12,14 @@ All notable changes to this project are documented here. The format follows
   main screen puts the house on that number the way dialling it does, and says what came of it: the
   station that plays, the one that plays instead of a silent one, or that nothing was changed. On a
   house that is switched off it switches the house on once the station has answered. No speaker is
-  woken by it.
+  woken by it. An Off pressed on the page afterwards ends a play that is still being asked, also when
+  the house was off already.
 - The web page's power buttons switch the house on and off, Stop (the button of whatever is playing)
   switches it off, previous and next step as the keys on a remote do, and the volume buttons move
   every speaker in multiroom by the new setting `web.volume_step` (default 2, 1 to 10). The page
   shows the mean volume of those speakers.
-- `POST /api/v1/play`, `/step`, `/switch` and `/volume` in the page's JSON API, and `volume` and
-  `volume_step` in its status.
+- `POST /api/v1/play`, `/step`, `/switch` and `/volume` in the page's JSON API, and `volume`,
+  `volume_step` and `play_bound_s` (the longest a play or a step takes to answer) in its status.
 
 ### Fixed
 
@@ -26,8 +27,10 @@ All notable changes to this project are documented here. The format follows
   changelog, the licence and the screenshot by their full GitHub address, which PyPI needs
   because it does not resolve a relative link.
 - A house volume step is no longer lost when it is made just as a speaker finishes climbing back to
-  its volume after joining, or before a speaker has reported the step before it. Both could happen
-  with a tapped thumb and the volume keys too.
+  its volume after joining, or before a speaker has reported the step before it, also when several
+  steps follow each other quickly. Both could happen with a tapped thumb and the volume keys too.
+- The web page gives up on a request the house does not answer and says so, instead of waiting for as
+  long as the connection stands.
 
 ### Security
 
