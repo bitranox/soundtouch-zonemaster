@@ -513,6 +513,30 @@ const scenarios = {
     shown.refused = toast();
     return shown;
   },
+  // Whether each speaker is on: on, off, and never heard from, on the card, in the row and on the
+  // main screen's tile, with what a press of its power button says it will do.
+  async speakerPower() {
+    const one = (index, more) => ({ id: `AABBCC0000A${index}`, name: `Room${index}`, protected: false, volume: null, ...more });
+    const zone = {
+      house_on: true,
+      volume_step: 2,
+      speakers: [
+        one(1, { state: "in_multiroom", power: "on", volume: 30 }),
+        one(2, { state: "on_its_own", power: "standby" }),
+        one(3, { state: "not_in_multiroom", power: "unknown" }),
+      ],
+    };
+    await startPage(statusOf(zone), "#/");
+    const tiles = regions.app.byClass("speaker-tile").map((tile) => tile.byClass("speaker-state")[0].textContent);
+    await open("#/speakers");
+    const button = (node) => [node.getAttribute("data-power"), node.getAttribute("aria-pressed"), node.getAttribute("aria-label")];
+    const cards = regions.app.byClass("speaker-card").map((card) => {
+      const pill = card.byClass("power-pill")[0];
+      return [card.getAttribute("data-power"), card.byClass("speaker-state")[0].textContent, pill.byClass("power-word")[0].textContent, ...button(pill)];
+    });
+    const rows = regions.aside.byClass("speaker-row").map((row) => [row.getAttribute("data-power"), row.byClass("speaker-state")[0].textContent, ...button(row.byClass("mini")[3])]);
+    return { tiles, cards, rows, summary: regions.app.byClass("page-sub")[0].textContent };
+  },
   // The tablet's column after the language chip was tapped.
   async columnLanguage() {
     localStorage.setItem("zonemaster.language", "en");
@@ -765,6 +789,7 @@ const ownStart = new Set([
   ...["held", "columnLanguage", "afterOff", "offThenPlay", "agreed", "switchWhileAsking", "unanswered", "playUnknown"],
   ...["lastSwitchHolds", "halfAnAnswer", "heartHeld", "starSaved", "starOvertaken", "starInARow", "speakersHeld", "nowLabel"],
   "speakerControls",
+  "speakerPower",
   "doublePress",
 ]);
 

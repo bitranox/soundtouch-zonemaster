@@ -1255,9 +1255,34 @@ body:not(.zone-plays) .play-stop .icon-stop {
   border-radius: 26px;
   border: 2px solid #3a3f4d;
   color: var(--muted);
+  font-size: 15px;
+  font-weight: 600;
   display: flex;
   align-items: center;
   justify-content: center;
+  gap: 6px;
+}
+
+/* On, Off and not heard from each look their own way: a speaker's power is never told by colour alone,
+   the pill names it too. A speaker that is not on is drawn like one out of multiroom, whatever its flag. */
+.power-pill[data-power="on"] {
+  border-color: var(--amber);
+  background: var(--amber-deep);
+  color: var(--amber);
+}
+
+.power-pill[data-power="unknown"] {
+  border-style: dashed;
+}
+
+.speaker-card[data-power="standby"],
+.speaker-card[data-power="unknown"] {
+  border-inline-start-color: var(--off);
+}
+
+.speaker-card[data-power="standby"] .speaker-state,
+.speaker-card[data-power="unknown"] .speaker-state {
+  color: var(--muted);
 }
 
 .segment-pair {
@@ -1381,6 +1406,26 @@ body:not(.zone-plays) .play-stop .icon-stop {
 .speaker-row.state-in_multiroom .mini.group {
   background: var(--teal-deep);
   color: var(--teal);
+}
+
+.speaker-row[data-power="standby"],
+.speaker-row[data-power="unknown"] {
+  border-inline-start-color: #3a3f4d;
+}
+
+.speaker-row[data-power="standby"] .speaker-state,
+.speaker-row[data-power="unknown"] .speaker-state {
+  color: var(--muted);
+}
+
+.mini[data-power="on"] {
+  background: var(--amber-deep);
+  color: var(--amber);
+}
+
+.mini[data-power="unknown"] {
+  outline: 2px dashed var(--line);
+  outline-offset: -2px;
 }
 
 /* Tablet and larger: rail, screen and the now-playing column side by side. */

@@ -164,7 +164,10 @@ page; the page cannot tell them apart.
   stays listed and says so. Book favourites will be a list of their own on Books.
 - **Own**: the house's own channels, radio and music, by number.
 - **Speakers**: every speaker the service knows, whether it is in multiroom, playing on its own,
-  or out of multiroom, whether it is on, and its volume while it is on. A Lifestyle console that
+  or out of multiroom, whether it is on, and its volume while it is on. Its power button says On
+  (lit) or Off, or Unknown (dashed) for a speaker that has not said yet, and a speaker that is not
+  on reads Off or "Not heard from yet" where the others say where they play. The line under the
+  title counts the speakers that are on and those in multiroom. A Lifestyle console that
   `membership.consoles_allowed` does not name is listed with no buttons.
 
 ## What it plays and switches

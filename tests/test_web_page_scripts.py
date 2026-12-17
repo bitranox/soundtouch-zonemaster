@@ -233,7 +233,7 @@ def test_what_belongs_to_a_speaker_stays_across_a_status_read_that_moves_it(tmp_
         "groups": ["Room1 into multiroom", "Room2 out of multiroom"],
         "cards": [["speaker-card state-not_in_multiroom", out], ["speaker-card state-in_multiroom", inside]],
         "pairs": ["false", "false", "true", "false"],
-        "summary": "1 in multiroom",
+        "summary": "2 on, 1 in multiroom",
     }
     assert shown["gone"] == [1, 1], "a speaker the house no longer names goes"
 
@@ -258,6 +258,24 @@ def test_each_speaker_button_asks_the_house_for_that_speaker_alone(tmp_path: Pat
     assert shown["keptButtons"] == [0, 0], "the console is listed with no buttons, on its card and in its row"
     assert "Not operated from this page" in shown["keptText"]
     assert shown["refused"] == "This speaker is off."
+
+
+def test_each_speaker_shows_whether_it_is_on_off_or_not_heard_from(tmp_path: Path) -> None:
+    """On, Off and unknown each look and read their own way, and each power button says what it will do."""
+    shown = _run(tmp_path, "speakerPower")
+    states = ["In multiroom", "Off", "Not heard from yet"]
+    assert shown["tiles"] == states, "the main screen's tiles"
+    assert shown["cards"] == [
+        ["on", states[0], "On", "on", "true", "Switch off Room1"],
+        ["standby", states[1], "Off", "standby", "false", "Switch on Room2"],
+        ["unknown", states[2], "Unknown", "unknown", "false", "Switch on Room3"],
+    ]
+    assert shown["rows"] == [
+        ["on", states[0], "on", "true", "Switch off Room1"],
+        ["standby", states[1], "standby", "false", "Switch on Room2"],
+        ["unknown", states[2], "unknown", "false", "Switch on Room3"],
+    ]
+    assert shown["summary"] == "1 on, 1 in multiroom"
 
 
 def test_the_right_hand_column_follows_the_language_chosen_on_the_page(tmp_path: Path) -> None:

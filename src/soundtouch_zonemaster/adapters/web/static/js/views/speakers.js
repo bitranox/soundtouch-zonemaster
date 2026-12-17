@@ -4,7 +4,7 @@
 import { api } from "../api.js";
 import { add, el, replace } from "../dom.js";
 import { icon } from "../icons.js";
-import { plural, t } from "../i18n.js";
+import { t } from "../i18n.js";
 import { header, mount, sayError, statusLine } from "../chrome.js";
 import { follow, lastStatus, loadStatus, lookAgain } from "../house.js";
 import { oncePerDoubleTap } from "../press.js";
@@ -66,7 +66,7 @@ export async function renderSpeakers() {
   const line = statusLine();
   add(view.root, header(t("speakers.title"), summary), eachSpeaker({ class: "speaker-cards" }, card, el("p", { class: "muted empty" }, t("speakers.none"))), line);
   follow(summary, (status) => {
-    summary.textContent = status ? plural("speakers.summary", status.speakers.filter((one) => one.state === "in_multiroom").length) : "";
+    summary.textContent = status ? summaryOf(status.speakers) : "";
   });
   try {
     await loadStatus();
@@ -84,7 +84,8 @@ function card(first) {
   }
   let speaker = first; // the buttons act on the speaker as the last status described it
   const name = first.name;
-  const power = el("button", { type: "button", class: "power-pill", "aria-label": t("speakers.power", { name }), onclick: oncePerDoubleTap(() => switchSpeaker(speaker)) }, icon("power"));
+  const word = el("span", { class: "power-word" });
+  const power = el("button", { type: "button", class: "power-pill", onclick: oncePerDoubleTap(() => switchSpeaker(speaker)) }, icon("power"), word);
   const group = el("button", { type: "button", class: "pair-button is-group", onclick: () => putSpeaker(speaker, "multiroom") }, t("speakers.state.in_multiroom"));
   const alone = el("button", { type: "button", class: "pair-button is-alone", onclick: () => putSpeaker(speaker, "alone") }, t("speakers.state.on_its_own"));
   const value = el("span", { class: "volume-value" });
@@ -100,7 +101,7 @@ function card(first) {
   const paint = (now) => {
     speaker = now;
     paintState(node, state, "speaker-card", now);
-    power.setAttribute("aria-pressed", now.power === "on" ? "true" : "false");
+    paintPower(power, now, word);
     group.setAttribute("aria-pressed", now.state === "in_multiroom" ? "true" : "false");
     alone.setAttribute("aria-pressed", now.state === "on_its_own" ? "true" : "false");
     showWhile(volume, now.power === "on"); // a speaker that is off has no level to move
@@ -110,8 +111,38 @@ function card(first) {
   return { node, paint };
 }
 
-/** The class and the state's words, which every speaker's card, tile and row show the same way. */
+/** "N on, M in multiroom": the two things the board says of the house, as the cards below show them. */
+function summaryOf(speakers) {
+  const count = (keep) => speakers.filter(keep).length;
+  return t("speakers.summary", { on: count((one) => one.power === "on"), multiroom: count((one) => one.state === "in_multiroom") });
+}
+
+// The words for a speaker's power, by the status's ``power``: the pill's, and the state line's for a
+// speaker that is not on. Spelled out, so that every key the page uses can be found in its text.
+const PILL_WORDS = { on: "speakers.pill.on", standby: "speakers.pill.standby", unknown: "speakers.pill.unknown" };
+const NOT_ON_WORDS = { standby: "speakers.power.standby", unknown: "speakers.power.unknown" };
+
+/** What a speaker's state line says: Off, or not heard from, while it is not on; where it plays otherwise. */
+export function stateWords(speaker) {
+  const notOn = speaker.protected ? undefined : NOT_ON_WORDS[speaker.power];
+  return t(notOn ?? `speakers.state.${speaker.state}`);
+}
+
+/** The class, the power and the state's words, which every speaker's card, tile and row show the same way. */
 export function paintState(node, state, kind, speaker) {
   node.className = `${kind} state-${speaker.state}`;
-  state.textContent = t(`speakers.state.${speaker.state}`);
+  node.setAttribute("data-power", speaker.power);
+  state.textContent = stateWords(speaker);
+}
+
+/**
+ * A power button: on, off or not known for the stylesheet, pressed while on, and a label that says what
+ * a press asks (a speaker that is not on is asked to come on). ``word`` is the pill's own word, if any.
+ */
+export function paintPower(button, speaker, word = null) {
+  const on = speaker.power === "on";
+  button.setAttribute("data-power", speaker.power);
+  button.setAttribute("aria-pressed", on ? "true" : "false");
+  button.setAttribute("aria-label", t(on ? "speakers.switch_off" : "speakers.switch_on", { name: speaker.name }));
+  if (word) word.textContent = t(PILL_WORDS[speaker.power] ?? PILL_WORDS.unknown);
 }
