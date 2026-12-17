@@ -13,10 +13,13 @@ instead of four.
 
 import asyncio
 import time
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
+from ...domain.browse import PlayAnswer, PlayOutcome
 from ...domain.channellist import reserved_for_the_library
 from ...domain.enums import ChannelKind, KeyName
+from ...domain.library import PickReason
 from ...domain.logfn import ERROR_KIND
 from ...domain.preferences import PreferenceName, PreferenceSource
 from ..errors import StoreError
@@ -28,11 +31,12 @@ if TYPE_CHECKING:
 
     from ...domain.channellist import Channel
     from ...domain.dialling import DigitIgnored
+    from ...domain.library import LibraryPick
     from ...domain.longpress import Hold
     from ...domain.presses import Press
     from ..ports import ZoneMasterPort
 
-__all__ = ["Dialling"]
+__all__ = ["Dial", "Dialling"]
 
 
 STEP_OF: dict[str, int] = {KeyName.NEXT_TRACK: 1, KeyName.PREV_TRACK: -1}
@@ -46,6 +50,22 @@ and clear a favourite mark that nothing anywhere ever read; this reads it on eve
 2026-09-25 it takes a HOLD, because one stray touch changed the rotation for the whole house and
 nothing audible said so. The same map says which way a double tap moves a box: up is in, down out.
 """
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Dial:
+    """One completed number on its way to the zone: who asked, and its place in the order of wishes.
+
+    ``device_id`` is the box it was pressed at, and None for the house's web page, which is no box:
+    it is never out of multiroom and nothing is taken in for it. ``ticket`` is the count the number
+    completed at and ``audience`` who it plays for (``ServiceState._audience_of``); the two decide
+    which of two numbers still being asked is the later wish.
+    """
+
+    device_id: str | None
+    number: str
+    ticket: int
+    audience: str | None
 
 
 class Dialling(PreferenceBook):
@@ -380,57 +400,74 @@ class Dialling(PreferenceBook):
         """
         if self._ignored_while_off(device_id, f"the number {number}"):
             return
-        self._dials_asked += 1
-        audience = self._audience_of(device_id)
+        dial = self._a_dial(device_id, number)
         if reserved_for_the_library(number):
-            self._dial_the_library_soon(device_id, number, self._dials_asked, audience)
+            self._dial_the_library_soon(dial)
             return
         channel = self._channels.by_number(number)
         if channel is None:
             self.log("dial", f"{self._name(device_id)} dialled {number}: no such channel, doing nothing")
             return
-        self._a_number_named(self._dials_asked, audience=audience, heading_for=None)
-        self.log("dial", f"{self._name(device_id)} dialled {number}: {channel.name}")
-        await self._book_and_start(device_id, channel, number)
+        await self._dialled_house_number(dial, channel)
 
-    def _dial_the_library_soon(self, device_id: str, number: str, mine: int, audience: str | None) -> None:
+    def _a_dial(self, device_id: str | None, number: str) -> Dial:
+        """The next number to complete, with the ticket that orders it among the others."""
+        self._dials_asked += 1
+        return Dial(device_id=device_id, number=number, ticket=self._dials_asked, audience=self._audience_of(device_id))
+
+    async def _dialled_house_number(self, dial: Dial, channel: Channel) -> PlayAnswer:
+        """A number of the house's own list: nothing is asked of its station, so it is booked at once."""
+        self._a_number_named(dial.ticket, audience=dial.audience, heading_for=None)
+        self.log("dial", f"{self._who(dial.device_id)} dialled {dial.number}: {channel.name}")
+        return await self._book_and_start(dial, channel)
+
+    def _dial_the_library_soon(self, dial: Dial) -> None:
         """Resolve, ask and book a library number WITHOUT making the next number wait for it.
 
         Kept with the channel starts, so a stop ends it the way it ends them, and anything it raises
         is said in one line.
         """
-        task = asyncio.create_task(self._dialled_library_number(device_id, number, mine, audience))
+        task = asyncio.create_task(self._dialled_library_number(dial))
         self._starting.add(task)
         task.add_done_callback(self._starting.discard)
         task.add_done_callback(self._say_if_starting_a_channel_failed)
 
-    async def _dialled_library_number(self, device_id: str, number: str, mine: int, audience: str | None) -> None:
-        """A library number: the station that gives audio, booked only if nothing came first meanwhile.
+    async def _dialled_library_number(self, dial: Dial) -> PlayAnswer | None:
+        """A library number: the station it names, heard and booked; None when it names none."""
+        said = f"{self._who(dial.device_id)} dialled {dial.number}"
+        pick = await self._library_number_named(dial.number, said=said, ticket=dial.ticket, audience=dial.audience)
+        return None if pick is None else await self._hear_and_book(dial, pick)
 
-        ``mine`` is the ticket this number completed at, for ``audience``: the zone, or the box
-        itself while it is out of multiroom. The station is asked before it is booked, so two
-        things can have happened while it was asked, and either one means it is not booked: a
-        later number for the same audience that names a channel completed (the later wish), or the
-        switch went off (off is hands-off, and nothing pressed is booked for the next switch-on).
+    async def _hear_and_book(self, dial: Dial, pick: LibraryPick) -> PlayAnswer:
+        """The station that gives audio, booked only if nothing came first meanwhile.
+
+        The station is asked before it is booked, so two things can have happened while it was
+        asked, and either one means it is not booked: a later number for the same audience that
+        names a channel completed (the later wish), or the switch went off (off is hands-off, and
+        nothing pressed is booked for the next switch-on).
         """
+        name, said = pick.station.name, f"{self._who(dial.device_id)} dialled {dial.number}"
         try:
-            channel = await self._library_station_for(device_id, number, ticket=mine, audience=audience)
+            channel = await self._a_station_that_gives_audio(pick, said=said, otherwise="leaving the zone as it was")
             if channel is None:
-                return
-            if self._dial_named_at.get(audience, 0) > mine:
-                name = self._name(device_id)
-                self.log("dial", f"{name} dialled {number}: a later number came first; not playing it")
-                return
-            if self._ignored_while_off(device_id, f"the number {number}"):
-                return
-            await self._book_and_start(device_id, channel, number)
+                return PlayAnswer(outcome=PlayOutcome.NO_AUDIO, number=dial.number, name=name)
+            if self._dial_named_at.get(dial.audience, 0) > dial.ticket:
+                self.log("dial", f"{said}: a later number came first; not playing it")
+                return PlayAnswer(outcome=PlayOutcome.OVERTAKEN, number=dial.number, name=name)
+            if dial.device_id is not None and self._ignored_while_off(dial.device_id, f"the number {dial.number}"):
+                return PlayAnswer(outcome=PlayOutcome.SWITCHED_OFF, number=dial.number, name=name)
+            booked = await self._book_and_start(dial, channel)
+            # A retired station's own number names the first of its shelf now, which is another
+            # station just as a fallback is; a short rank names whatever stands there, its own.
+            instead = channel.number != pick.permanent or pick.why is PickReason.RETIRED_TO_TOP
+            return replace(booked, instead=instead)
         finally:
-            if self._dial_named_at.get(audience) == mine:
-                self._heading_for.pop(audience, None)
+            if self._dial_named_at.get(dial.audience) == dial.ticket:
+                self._heading_for.pop(dial.audience, None)
 
-    async def _book_and_start(self, device_id: str, channel: Channel, number: str) -> None:
+    async def _book_and_start(self, dial: Dial, channel: Channel) -> PlayAnswer:
         """Book a completed number, and start its channel when the zone is not on it already."""
-        master = await self._book_the_dialled_number(device_id, channel, number)
+        master = await self._book_the_dialled_number(dial, channel)
         if master is not None:
             # OUTSIDE the lock, and dispatched rather than awaited. Holding the pass lock across
             # a station start makes press N wait for press N-1, which is the one thing
@@ -438,8 +475,11 @@ class Dialling(PreferenceBook):
             # blind to every other deadline while it fetches. Both were measured in the flat on
             # 2026-09-20 as a key acting 4.67 s after its window (OPEN-WORK rank 172).
             self._start_the_channel_soon(master, channel)
+        somebody_hears_it = bool(self.master is not None and self.master.slaves) or bool(self._who_belongs())
+        outcome = PlayOutcome.PLAYING if somebody_hears_it else PlayOutcome.WAITING
+        return PlayAnswer(outcome=outcome, number=channel.number, name=channel.name)
 
-    async def _book_the_dialled_number(self, device_id: str, channel: Channel, number: str) -> ZoneMasterPort | None:
+    async def _book_the_dialled_number(self, dial: Dial, channel: Channel) -> ZoneMasterPort | None:
         """Everything a completed number changes here, under the lock and waiting on no server but one.
 
         The one is the box's own: a box out of multiroom dials for itself, and the ``/select`` that
@@ -452,16 +492,17 @@ class Dialling(PreferenceBook):
         the bookkeeping and nothing else: the start that follows waits on somebody else's server.
         """
         async with self._lock:
-            if device_id in self._out_of_multiroom:
-                await self._dialled_on_its_own(device_id, channel)
+            if dial.device_id is not None and dial.device_id in self._out_of_multiroom:
+                await self._dialled_on_its_own(dial.device_id, channel)
                 return None
             # Everything the check above decides is done before the first await: the reader does
             # not take this lock, and a double thumbs down read while the save was on its way
             # would otherwise take the box out between the check and the mark that takes it in.
             # The station a library number named when it was dialled, heard; the pass plays this one.
-            self._now_on(number, heard=channel)
+            self._now_on(dial.number, heard=channel)
             saved = self._write_the_state()
-            self._take_in_the_box_that_dialled(device_id)
+            if dial.device_id is not None:
+                self._take_in_the_box_that_dialled(dial.device_id)
             # Every completed number asks for a pass, whether or not it starts anything here. A
             # zone that is still empty is left alone on purpose one branch down, and _take_in also
             # declines to start a station while a number is open - so without this the box that
@@ -502,7 +543,7 @@ class Dialling(PreferenceBook):
                 # and the only way through was a radio channel in between. The CHANNEL's number,
                 # not the dialled one: a library station plays under its permanent number, so
                 # its short rank and its own number are one channel.
-                self.log("dial", f"{self._name(device_id)} dialled {number}: already playing it")
+                self.log("dial", f"{self._who(dial.device_id)} dialled {dial.number}: already playing it")
                 return None
             return master
 
@@ -623,24 +664,38 @@ class Dialling(PreferenceBook):
         """
         if self._ignored_while_off(device_id, "a step"):
             return
+        led_to = await self._where_a_step_leads(device_id, steps, held=held)
+        if isinstance(led_to, str):
+            await self._dialled_number(device_id, led_to)
+
+    async def _where_a_step_leads(self, device_id: str | None, steps: int, *, held: bool = False) -> str | PlayAnswer:
+        """The number a step asks for, which is then dialled like any other; or what came of it when it asks for none.
+
+        Nothing is booked here, so a caller may mark the number before anything else reads where
+        the house is going. Two steps ask for no number: the one that moved inside an MPD channel,
+        which has happened when this returns, and the one with nowhere to go.
+        """
         # From what is PLAYING rather than from what was dialled: nothing has been dialled on a
         # fresh start, and the zone is on the lowest channel there is rather than on nothing.
         playing = self._the_channel_to_play()
         shelf_from = self._library_number_to_step_from(playing, audience=self._audience_of(device_id))
         if shelf_from is not None:
-            await self._step_the_shelf(device_id, shelf_from, steps)
-            return
+            return await self._step_the_shelf(device_id, shelf_from, steps)
         if playing is not None and playing.kind is ChannelKind.MPD:
-            await self._step_inside(device_id, playing, steps, by_directory=held)
-            return
+            return await self._step_inside(device_id, playing, steps, by_directory=held)
         rotation = self._channels.rotation_numbers()
         moved = self._channels.step(playing.number if playing is not None else None, steps)
         if moved is None or len(rotation) < MIN_CHANNELS_TO_STEP:
-            self.log("dial", f"{self._name(device_id)} stepped {steps:+d}: there is nowhere to step to")
-            return
+            number = playing.number if playing is not None else self._channel or ""
+            return self._nowhere_to_step(device_id, steps, number=number, name=playing.name if playing else None)
         was = playing.number if playing is not None else "nothing"
-        self.log("dial", f"{self._name(device_id)} stepped {steps:+d}: {was} to {moved}")
-        await self._dialled_number(device_id, moved)
+        self.log("dial", f"{self._who(device_id)} stepped {steps:+d}: {was} to {moved}")
+        return moved
+
+    def _nowhere_to_step(self, device_id: str | None, steps: int, *, number: str, name: str | None) -> PlayAnswer:
+        """A step with nothing to step to, said once: the house stays on ``number``."""
+        self.log("dial", f"{self._who(device_id)} stepped {steps:+d}: there is nowhere to step to")
+        return PlayAnswer(outcome=PlayOutcome.NOWHERE, number=number, name=name)
 
     def _library_number_to_step_from(self, playing: Channel | None, *, audience: str | None) -> str | None:
         """The library number a step moves along the shelf from, or None when the house is not on one.
@@ -658,7 +713,7 @@ class Dialling(PreferenceBook):
             return self._channel
         return None
 
-    async def _step_the_shelf(self, device_id: str, number: str, steps: int) -> None:
+    async def _step_the_shelf(self, device_id: str | None, number: str, steps: int) -> str | PlayAnswer:
         """Next or previous on a library station: the station ``steps`` along its shelf, by its own number.
 
         The shelf is the one the playing station's permanent number names, in shelf order and
@@ -667,16 +722,18 @@ class Dialling(PreferenceBook):
         library number goes - asked for audio first, and on to the next one when it gives none. A
         station playing on a shelf it no longer stands on steps from that shelf's #1.
         """
-        name = self._name(device_id)
+        name = self._who(device_id)
         current = await self._library_pick(number, why=f"{name} stepped {steps:+d}")
         moved = None if current is None else await self._shelf_step(current, after=current.station.id, steps=steps)
         if current is None or moved is None or moved.station.id == current.station.id:
-            self.log("dial", f"{name} stepped {steps:+d}: there is nowhere to step to")
-            return
+            here = None if current is None else current.station.name
+            return self._nowhere_to_step(device_id, steps, number=number, name=here)
         self.log("dial", f"{name} stepped {steps:+d}: {number} to {moved.permanent}")
-        await self._dialled_number(device_id, moved.permanent)
+        return moved.permanent
 
-    async def _step_inside(self, device_id: str, channel: Channel, steps: int, *, by_directory: bool) -> None:
+    async def _step_inside(
+        self, device_id: str | None, channel: Channel, steps: int, *, by_directory: bool
+    ) -> PlayAnswer:
         """Page through the files of the MPD channel the zone is on, without changing the channel.
 
         Under the pass's lock, which is where every other speaker-facing thing this class does
@@ -688,9 +745,11 @@ class Dialling(PreferenceBook):
         here: a channel step costs every room 3.5 to 4 s of silence, and a file step costs none.
         """
         unit = "directory" if by_directory else "file"
-        self.log("dial", f"{self._name(device_id)} stepped {steps:+d} {unit} inside {channel.number}: {channel.name}")
+        self.log("dial", f"{self._who(device_id)} stepped {steps:+d} {unit} inside {channel.number}: {channel.name}")
         async with self._lock:
-            await self._step_inside_the_channel(channel, steps, by_directory=by_directory)
+            moved = await self._step_inside_the_channel(channel, steps, by_directory=by_directory)
+        outcome = PlayOutcome.STEPPED if moved else PlayOutcome.NOWHERE
+        return PlayAnswer(outcome=outcome, number=channel.number, name=channel.name)
 
     async def _dialled_on_its_own(self, device_id: str, channel: Channel) -> None:
         """A box that is out of multiroom dials for itself and for nobody else.

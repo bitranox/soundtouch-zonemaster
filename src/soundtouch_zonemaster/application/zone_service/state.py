@@ -308,8 +308,8 @@ class ServiceState:
         There is one control connection, and every MPD channel names the one ``httpd`` url: two
         loads interleaved on it, or landing in the wrong order, leave the zone carrying one
         channel's playlist under another's name."""
-        self._starting: set[asyncio.Task[None]] = set()
-        """Channel starts running on their own, so a gesture never waits behind one.
+        self._starting: set[asyncio.Task[object]] = set()
+        """Channel starts and library dials running on their own, so a gesture never waits behind one.
 
         A start waits up to ten seconds for somebody else's server, and ``ZoneMaster.play`` is
         built for several of them at once - the newest wins and the older ones give up. Held here
@@ -529,8 +529,10 @@ class ServiceState:
         if failure is not None:
             self.log(ERROR_KIND, f"the house state was not saved ({type(failure).__name__}: {failure})")
 
-    def _audience_of(self, device_id: str) -> str | None:
+    def _audience_of(self, device_id: str | None) -> str | None:
         """Who a number completed at ``device_id`` plays for: None for the zone, the box itself while it is out.
+
+        The house's web page is no box (None) and always speaks for the zone.
 
         Read when the number COMPLETES. A box that goes in or out of multiroom while its library
         number is still being asked keeps the audience it dialled for in the supersede check; where
@@ -556,6 +558,10 @@ class ServiceState:
     def _the_hold_is_now(self, hold_s: float) -> None:
         """Set the hold threshold: how long a key must stay down to be held rather than tapped."""
         self._longpresses.threshold_s = hold_s
+
+    def _who(self, device_id: str | None) -> str:
+        """Who asked, for a log line: the box by its name, or the house's web page when it was no box."""
+        return "the page" if device_id is None else self._name(device_id)
 
     def _name(self, device_id: str) -> str:
         """What to call a box in the log; its id if the registry has never named it."""

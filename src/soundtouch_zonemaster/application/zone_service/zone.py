@@ -572,7 +572,7 @@ class ZoneReconcile(VolumeGuard):
         task.add_done_callback(self._starting.discard)
         task.add_done_callback(self._say_if_starting_a_channel_failed)
 
-    def _say_if_starting_a_channel_failed(self, task: asyncio.Task[None]) -> None:
+    def _say_if_starting_a_channel_failed(self, task: asyncio.Task[object]) -> None:
         """One line for a channel start that raised. A cancel is how a stop ends it, not news."""
         if task.cancelled():
             return
@@ -718,8 +718,8 @@ class ZoneReconcile(VolumeGuard):
             place = place.found_in(files)
         return place.resumed(rewind_s=self._preferences.rewind_s) if place is not None else None
 
-    async def _step_inside_the_channel(self, channel: Channel, steps: int, *, by_directory: bool = False) -> None:
-        """Move by whole files INSIDE an MPD channel, which is what next and previous mean there.
+    async def _step_inside_the_channel(self, channel: Channel, steps: int, *, by_directory: bool = False) -> bool:
+        """Move by whole files INSIDE an MPD channel, which is what next and previous mean there; say whether it did.
 
         Called with the pass's lock held, exactly like :meth:`_put_mpd_on`, because both speak on
         the one connection this service keeps and two coroutines writing to it would interleave
@@ -741,7 +741,7 @@ class ZoneReconcile(VolumeGuard):
         """
         if self._mpd_channel is None:
             self.log("mpd", f"channel {channel.number}: nothing has reached mpd yet, so there is no file to step")
-            return
+            return False
         try:
             async with asyncio.timeout(MPD_TIMEOUT_S):
                 mpd = self._the_mpd_connection()
@@ -752,10 +752,12 @@ class ZoneReconcile(VolumeGuard):
                     target = entry_after(current=status.song, length=status.playlist_length, steps=steps)
                 if target is None:
                     self.log("mpd", f"channel {channel.number}: mpd holds no queue, so there is no file to step to")
-                    return
+                    return False
                 await mpd.play_at(target)
         except (MpdError, OSError) as exc:
             await self._mpd_would_not(f"channel {channel.number}", exc)
+            return False
+        return True
 
     async def _remember_where_mpd_is(self, *, save_within_s: float | None = None) -> None:
         """Write down how far into its channel MPD has got, before the house leaves it.

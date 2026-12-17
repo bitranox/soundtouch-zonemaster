@@ -148,23 +148,22 @@ class LibraryBook(ChannelBook):
         shutil.rmtree(staging, ignore_errors=True)
         return report
 
-    async def _library_station_for(
-        self, device_id: str, number: str, *, ticket: int, audience: str | None
-    ) -> Channel | None:
-        """The library station a dialled number names, heard first; None when there is none.
+    async def _library_number_named(
+        self, number: str, *, said: str, ticket: int, audience: str | None
+    ) -> LibraryPick | None:
+        """The library station a dialled number names, marked as the latest wish; None, said, when there is none.
 
         Resolved through the store, never the house list. A number that names a station is a wish
         from the moment it resolves, so it is marked (``ticket``, for its ``audience``) before the
         station is asked: a number dialled earlier for the same audience and still being asked
         then gives way to it. One that names nothing is marked nothing, and leaves an earlier one be.
         """
-        said = f"{self._name(device_id)} dialled {number}"
         pick = await self._library_pick(number, why=said)
         if pick is None:
             self.log("dial", f"{said}: no such channel, doing nothing")
             return None
         self._a_number_named(ticket, audience=audience, heading_for=pick.permanent)
-        return await self._a_station_that_gives_audio(pick, said=said, otherwise="leaving the zone as it was")
+        return pick
 
     def _a_number_named(self, ticket: int, *, audience: str | None, heading_for: str | None) -> None:
         """A completed number named a channel: it is now ``audience``'s latest wish, unless a later one already is.

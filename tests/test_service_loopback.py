@@ -76,7 +76,8 @@ from soundtouch_zonemaster.application.zone_service.constants import (
 from soundtouch_zonemaster.application.zone_service.service import ZoneService
 from soundtouch_zonemaster.application.zone_service.zone import STAND_DOWN_SAVE_S
 from soundtouch_zonemaster.composition import build_production, hold_the_zone, open_house_store
-from soundtouch_zonemaster.domain.channellist import Channel, ChannelList
+from soundtouch_zonemaster.domain.browse import PlayAnswer, PlayOutcome
+from soundtouch_zonemaster.domain.channellist import Channel, ChannelList, reserved_for_the_library
 from soundtouch_zonemaster.domain.dialling import WINDOW_DEFAULT_S, WINDOW_FLOOR_S
 from soundtouch_zonemaster.domain.enums import ChannelEnd, ChannelKind, FrameKind, KeyName, KeyState, SourceName
 from soundtouch_zonemaster.domain.events import SpeakerEvent
@@ -7535,3 +7536,154 @@ async def test_the_page_names_the_station_on_air_or_none_never_the_one_its_numbe
             now = (await page.house.page_status()).now
             assert now.name == "Station 2"
             assert now.station in {rock[1].id, None}, f"the page names {now.station}, not the station on air"
+
+
+# The same dial and step paths with the house's web page in the place of the box: what they answer.
+
+
+class _DialsForNoBox(ZoneService):
+    """The service, with the dial and step paths handed no box, as the web page hands them none."""
+
+    async def dialled(self, number: str) -> PlayAnswer | None:
+        """``number`` from no box: a library number awaited rather than dispatched, a house number booked."""
+        dial = self._a_dial(None, number)
+        if reserved_for_the_library(number):
+            return await self._dialled_library_number(dial)
+        channel = self._channels.by_number(number)
+        return None if channel is None else await self._dialled_house_number(dial, channel)
+
+    async def led_to(self, steps: int) -> str | PlayAnswer:
+        return await self._where_a_step_leads(None, steps)
+
+
+@asynccontextmanager
+async def _dialling_for_no_box(
+    options: ServiceOptions, logs: list[str], *, ports: ZoneServicePorts | None = None
+) -> AsyncGenerator[_DialsForNoBox]:
+    """:func:`_running`, with the service above."""
+    wired = ports if ports is not None else build_production().zone_ports
+    service = _DialsForNoBox(options, log=recording_into(logs), ports=wired)
+    task = asyncio.create_task(service.run())
+    try:
+        yield service
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+async def test_a_house_number_from_no_box_moves_the_zone_and_answers_playing(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    _one_and_twelve(world, options)
+    logs: list[str] = []
+    async with _dialling_for_no_box(options, logs) as service:
+        await _both_wake(world)
+        answer = await service.dialled("12")
+        assert answer == PlayAnswer(outcome=PlayOutcome.PLAYING, number="12", name="Twelve")
+        await eventually(lambda: _station_url(service) == f"{world.station_url}?c=12", "the zone moved to 12")
+        assert any("the page dialled 12: Twelve" in line for line in logs)
+    assert _state_of(options).channel == "12"
+
+
+async def test_a_house_number_from_no_box_with_no_speaker_on_is_booked_and_answers_waiting(
+    world: World, tmp_path: Path
+) -> None:
+    options = _options(world, tmp_path)
+    _one_and_twelve(world, options)
+    logs: list[str] = []
+    async with _dialling_for_no_box(options, logs) as service:
+        await eventually(lambda: service.master is not None, "the zone stands, empty")
+        answer = await service.dialled("12")
+        assert answer == PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve")
+        assert world.fetches == [], "a zone nobody is in pulls no station"
+        assert joins(world.studio) == [], "and no box is taken in for the page"
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: _station_url(service) == f"{world.station_url}?c=12", "a box switched on hears 12")
+
+
+@pytest.mark.parametrize(
+    ("paths", "number", "expected"),
+    [
+        pytest.param(
+            ("/mp3", "/aac"),
+            "2111",
+            PlayAnswer(outcome=PlayOutcome.PLAYING, number="21111", name="Station 1"),
+            id="it-gives-audio",
+        ),
+        pytest.param(
+            ("/html", "/mp3"),
+            "2111",
+            PlayAnswer(outcome=PlayOutcome.PLAYING, number="21112", name="Station 2", instead=True),
+            id="the-next-of-its-shelf-instead",
+        ),
+        pytest.param(
+            ("/html", "/missing"),
+            "2111",
+            PlayAnswer(outcome=PlayOutcome.NO_AUDIO, number="2111", name="Station 1"),
+            id="nothing-on-its-shelf",
+        ),
+        pytest.param(("/mp3",), "2166", None, id="no-such-number"),
+    ],
+)
+async def test_what_a_library_number_from_no_box_answers(
+    world: World, tmp_path: Path, paths: tuple[str, ...], number: str, expected: PlayAnswer | None
+) -> None:
+    options = _options(world, tmp_path)
+    with serve_stations() as stations:
+        _with_library(options, tmp_path, _rock(stations, *paths))
+        async with _dialling_for_no_box(options, [], ports=_library_ports()) as service:
+            await _both_wake(world)
+            assert await service.dialled(number) == expected
+
+
+async def test_the_number_of_a_retired_station_answers_that_another_plays_instead(world: World, tmp_path: Path) -> None:
+    """A retired station's own number names its shelf's first, which is not the station asked for."""
+    options = _options(world, tmp_path)
+    with serve_stations() as stations:
+        rock = _rock(stations, "/mp3", "/aac")
+        _with_library(options, tmp_path, rock)
+        _with_library(options, tmp_path, [rock[0], replace(rock[1], status="retired")], sha="f" * 40)
+        async with _dialling_for_no_box(options, [], ports=_library_ports()) as service:
+            await _both_wake(world)
+            answer = await service.dialled("21112")
+            assert answer == PlayAnswer(outcome=PlayOutcome.PLAYING, number="21111", name="Station 1", instead=True)
+
+
+async def test_a_library_number_from_no_box_overtaken_by_a_house_number_says_so(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    _one_and_twelve(world, options)
+    with serve_stations() as stations:
+        stations.late_s = 1.0
+        _with_library(options, tmp_path, _rock(stations, "/late-mp3"))
+        async with _dialling_for_no_box(options, [], ports=_library_ports()) as service:
+            await _both_wake(world)
+            earlier = asyncio.create_task(service.dialled("2111"))
+            await eventually(lambda: "/late-mp3" in stations.asked, "the library station is being asked")
+            later = await service.dialled("12")
+            assert later is not None
+            assert later.outcome is PlayOutcome.PLAYING
+            assert await earlier == PlayAnswer(outcome=PlayOutcome.OVERTAKEN, number="2111", name="Station 1")
+    assert _state_of(options).channel == "12"
+
+
+async def test_a_step_from_no_box_leads_to_the_next_number_or_nowhere(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    async with _dialling_for_no_box(options, logs) as service:
+        await _both_wake(world)
+        assert await service.led_to(1) == PlayAnswer(outcome=PlayOutcome.NOWHERE, number="1", name="Channel 1")
+        assert any("the page stepped +1: there is nowhere to step to" in line for line in logs)
+    _one_and_twelve(world, options)
+    async with _dialling_for_no_box(options, logs) as service:
+        await eventually(lambda: service.master is not None, "the zone stands, its channels read")
+        assert await service.led_to(1) == "12"
+
+
+async def test_a_step_from_no_box_inside_an_mpd_channel_answers_stepped(world: World, tmp_path: Path) -> None:
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _radio_and_mpd(world, tmp_path, fake)
+        async with _dialling_for_no_box(options, []) as service:
+            await _on_the_mpd_channel(world, service)
+            answer = await service.led_to(1)
+            assert answer == PlayAnswer(outcome=PlayOutcome.STEPPED, number="12", name="Hoerbuecher")
+            assert "play 3" in fake.seen, "mpd was asked for the file after the third"

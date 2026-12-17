@@ -22,6 +22,8 @@ __all__ = [
     "Facet",
     "NowOn",
     "PageStatus",
+    "PlayAnswer",
+    "PlayOutcome",
     "SearchHit",
     "ShelfFilter",
     "ShelfPage",
@@ -190,6 +192,44 @@ class PageStatus:
     house_on: bool
     now: NowOn
     speakers: tuple[SpeakerLine, ...]
+
+
+class PlayOutcome(StrEnum):
+    """What came of a number, or a step, somebody asked the house for."""
+
+    PLAYING = "playing"
+    """Booked, and a speaker is in multiroom or on its way in."""
+    WAITING = "waiting"
+    """Booked, and no speaker is on: it plays once one is switched on."""
+    STEPPED = "stepped"
+    """The next or previous file of the MPD channel the house is on; the channel is the same."""
+    NOWHERE = "nowhere"
+    """Nothing to step to: an empty list, one channel in it, or MPD holding no queue."""
+    NO_AUDIO = "no_audio"
+    """Neither the station nor the next of its shelf gave audio; nothing changed."""
+    OVERTAKEN = "overtaken"
+    """A later number came first; nothing changed."""
+    SWITCHED_OFF = "switched_off"
+    """The house is switched off; nothing changed."""
+    STILL_ASKING = "still_asking"
+    """No result yet. The asking goes on, and books the station when it answers."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PlayAnswer:
+    """What came of it, and the station it is about.
+
+    ``number`` is the one the house is on now when something was booked (a library station's own
+    number, the fallback's included), and the one asked for when nothing was; empty when the house
+    is on nothing. ``instead`` says that another station than the one asked for was booked, and
+    ``switched_on`` that the house was off and this turned it on.
+    """
+
+    outcome: PlayOutcome
+    number: str
+    name: str | None
+    instead: bool = False
+    switched_on: bool = False
 
 
 def speaker_lines(
