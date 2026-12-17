@@ -7602,6 +7602,36 @@ async def test_a_house_number_from_no_box_moves_the_zone_and_answers_playing(wor
     assert _state_of(options).channel == "12"
 
 
+async def test_a_play_while_another_program_holds_a_zone_port_answers_waiting(world: World, tmp_path: Path) -> None:
+    """No zone can be built, so nobody hears the number, whoever is on: it is booked, and plays once one can be.
+
+    The control is the second play of the same service: the port is free, the zone stands, and it says so.
+    """
+    options = _options(world, tmp_path)
+    _one_and_twelve(world, options)
+    logs: list[str] = []
+    with socket.socket() as held:
+        held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        held.bind((MASTER, 40002))
+        held.listen(1)
+        async with _running(options, logs) as service:
+            await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+            await eventually(lambda: any("a port is busy" in line for line in logs), "a pass found the port held")
+
+            answer = await service.play("12")
+
+            assert answer == PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve")
+            assert joins(world.studio) == [], "and nobody was taken into a zone"
+            assert _state_of(options).channel == "12", "it is booked all the same"
+
+            held.close()
+            await eventually(
+                lambda: _station_url(service) == f"{world.station_url}?c=12", "it plays once the port is free"
+            )
+            assert await service.play("1") == PlayAnswer(outcome=PlayOutcome.PLAYING, number="1", name="One")
+    await nothing_answers_on(MASTER, 40002)
+
+
 async def test_a_house_number_from_no_box_with_no_speaker_on_is_booked_and_answers_waiting(
     world: World, tmp_path: Path
 ) -> None:

@@ -209,7 +209,7 @@ class PlayOutcome(StrEnum):
     PLAYING = "playing"
     """Booked, and a speaker is in multiroom or on its way in."""
     WAITING = "waiting"
-    """Booked, and no speaker is on: it plays once one is switched on."""
+    """Booked, and nobody hears it yet: no speaker is on, or another program holds a port the zone needs."""
     STEPPED = "stepped"
     """The next or previous file of the MPD channel the house is on; the channel is the same."""
     NOWHERE = "nowhere"

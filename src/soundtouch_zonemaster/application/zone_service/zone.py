@@ -258,8 +258,11 @@ class ZoneReconcile(VolumeGuard):
 
         Not the same question as who belongs. A box the house has just let go belongs until it
         reports standby, and so does every box of a zone whose Off the service has seen and the
-        next pass acts on. Neither hears a number booked now.
+        next pass acts on. Neither hears a number booked now. And nobody does while the last pass
+        found a port held by another program: there is no zone then, whoever is on.
         """
+        if self._last_reported.ports_busy:
+            return False
         hearing = {device_id for device_id in self._who_belongs() if not self.policy.is_let_go(device_id)}
         if not self._on:
             hearing -= self._joined.keys()

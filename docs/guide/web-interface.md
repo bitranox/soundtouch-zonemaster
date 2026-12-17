@@ -257,7 +257,7 @@ switched the house on. The outcomes:
 | Outcome        | What happened                                                                        |
 |----------------|--------------------------------------------------------------------------------------|
 | `playing`      | the house is on the number and a speaker is on to play it                            |
-| `waiting`      | the house is on the number; it plays when a speaker is switched on                   |
+| `waiting`      | the house is on the number; it plays once a speaker is on and the zone's ports free  |
 | `stepped`      | a step moved to another track of the same music channel                              |
 | `no_audio`     | neither the station nor its shelf's next ones gave any sound; nothing was changed    |
 | `overtaken`    | another station was chosen before the house had moved to this one                    |
