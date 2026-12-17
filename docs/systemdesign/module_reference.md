@@ -369,7 +369,9 @@ works while the service runs.
 
 **channels export** `--output FILE` (required): write the channel list as the JSON document a
 person reads and repairs. Opens without the writer lock. The file is written atomically (a temp
-file renamed into place), so `/dev/stdout` or a symlink is replaced rather than written into.
+file renamed into place). A symlink to a regular file is followed, so the link stays a link; a
+target that is not a regular file (`/dev/stdout`, a FIFO, a link to a device) is refused with
+`NotARegularFileError`, exit 2, and left as it was.
 
 **channels import** `PATH`: replace the channel list with a file's. Opens WITH the writer lock, so
 it is refused (exit 1) while the service holds it.

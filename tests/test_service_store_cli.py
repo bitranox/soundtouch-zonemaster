@@ -162,6 +162,25 @@ def test_an_unusable_import_is_could_not_run_and_names_the_file(
     assert "broken.json" in str(envelope["message"])
 
 
+@pytest.mark.os_posix
+def test_an_export_to_a_link_to_a_device_is_could_not_run_and_leaves_the_link(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """``--output /dev/stdout`` once replaced the container's /dev/stdout symlink with a regular
+    file. A link standing in for it here (to the null device, inside the test's own directory) must
+    be refused by name and left as it was."""
+    link = tmp_path / "stdout"
+    link.symlink_to(os.devnull)
+    database = created_by_the_service(tmp_path / "db.sqlite")
+    rc = _run(monkeypatch, "--json", "--database", str(database), "channels", "export", "--output", str(link))
+    envelope = _envelope(capsys)
+    assert rc == 2
+    assert envelope["error"] == "NotARegularFileError"
+    assert str(link) in str(envelope["message"])
+    assert link.is_symlink()
+    assert link.readlink() == Path(os.devnull)
+
+
 def test_an_export_to_a_missing_directory_is_could_not_run_and_names_the_path(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:

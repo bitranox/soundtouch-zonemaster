@@ -26,6 +26,10 @@ All notable changes to this project are documented here. The format follows
 - The links in the README now work on the PyPI project page: they name the guide pages, the
   changelog, the licence and the screenshot by their full GitHub address, which PyPI needs
   because it does not resolve a relative link.
+- `channels export --output` no longer replaces a target that is not a regular file. Given
+  `/dev/stdout`, a FIFO or a link to a device it put a regular file where the link or device was;
+  it now refuses such a target by name (`NotARegularFileError`, exit 2) and changes nothing. A
+  symlink to a regular file is followed: the file it leads to gets the list, the link stays.
 - `config-deploy` run from a development checkout no longer copies the checkout's private
   `-rnhome` files and the `.example` files beside them into the target layer. An installed wheel
   ships neither, so only a checkout or editable install was affected.

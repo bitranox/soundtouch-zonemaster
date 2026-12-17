@@ -11,6 +11,9 @@ house's channels is one nobody notices until the room goes quiet.
 """
 
 import json
+import os
+import stat
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
@@ -25,8 +28,6 @@ from soundtouch_zonemaster.domain.channellist import Channel, ChannelList
 from soundtouch_zonemaster.domain.enums import ChannelEnd, ChannelKind
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from soundtouch_zonemaster.domain.logfn import LogFn
 
 
@@ -288,6 +289,41 @@ class TestTheAtomicWrite:
         with pytest.raises(OSError):
             write_atomic(path, "the document that never lands\n")
         assert path.read_text(encoding="utf-8") == "the good document\n"
+
+    @pytest.mark.os_posix
+    def test_a_link_to_a_device_is_refused_and_stays_a_link(self, tmp_path: Path) -> None:
+        """``--output /dev/stdout`` names a symlink to a terminal or a pipe, and a rename over it put
+        a regular file where the link was. A target that is not a regular file is refused instead,
+        and nothing is replaced: the document cannot be published whole into a stream."""
+        link = tmp_path / "stdout"
+        link.symlink_to(os.devnull)
+        with pytest.raises(OSError, match="not a regular file"):
+            write_atomic(link, "the document\n")
+        assert link.is_symlink()
+        assert link.readlink() == Path(os.devnull)
+        assert [p.name for p in tmp_path.iterdir()] == ["stdout"], "and no temporary file is left behind"
+
+    @pytest.mark.os_posix
+    def test_a_fifo_is_refused_and_stays_a_fifo(self, tmp_path: Path) -> None:
+        fifo = tmp_path / "pipe"
+        os.mkfifo(fifo)
+        with pytest.raises(OSError, match="not a regular file"):
+            write_atomic(fifo, "the document\n")
+        assert stat.S_ISFIFO(fifo.lstat().st_mode)
+
+    @pytest.mark.os_posix
+    def test_a_link_to_a_regular_file_is_followed_and_stays_a_link(self, tmp_path: Path) -> None:
+        """A list kept elsewhere and linked into place gets the new document where it really lives;
+        the link a person made stays a link."""
+        real = tmp_path / "kept" / "channels.json"
+        real.parent.mkdir()
+        real.write_text("the old document\n", encoding="utf-8")
+        link = tmp_path / "channels.json"
+        link.symlink_to(real)
+        write_atomic(link, "the new document\n")
+        assert link.is_symlink()
+        assert real.read_text(encoding="utf-8") == "the new document\n"
+        assert [p.name for p in real.parent.iterdir()] == ["channels.json"], "the temporary file was beside the target"
 
 
 class TestSavingChannels:
