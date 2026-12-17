@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { installDom, Refusal, settle } from "./fake_dom.mjs";
+import { installDom, passTime, Refusal, settle } from "./fake_dom.mjs";
 
 const [staticDir, answersPath, scenario] = process.argv.slice(2);
 const answers = JSON.parse(readFileSync(answersPath, "utf-8"));
@@ -102,6 +102,15 @@ function unanswering(path, options, answering) {
   return new Promise((_resolve, reject) => options.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
 }
 
+// A house that does at once what it is asked, and says so in its next status.
+function quickHouse(now) {
+  return (path, sent) => {
+    if (path.endsWith("/switch")) answers["/api/v1/status"] = { ...answers["/api/v1/status"], house_on: sent.on };
+    if (path.endsWith("/play")) answers["/api/v1/status"] = statusOf(PLAYING, now);
+    return path.endsWith("/play") ? played("playing") : { changed: true };
+  };
+}
+
 const scenarios = {
   // The meta line of every search hit, as the row shows it.
   async search() {
@@ -170,6 +179,7 @@ const scenarios = {
     };
     for (const [name, answer] of Object.entries(cases)) {
       house = () => answer;
+      passTime(1000);
       regions.app.byClass("play")[0].click();
       await settled();
       texts[name] = toast();
@@ -406,6 +416,7 @@ const scenarios = {
     await refreshStatus();
     const again = heart();
     house = () => new Refusal(503, "unavailable");
+    passTime(1000);
     regions.app.byClass("heart")[0].click();
     await settled();
     return { other, again, refused: [heart(), regions.app.byClass("status-line")[0].textContent] };
@@ -473,6 +484,7 @@ const scenarios = {
     house = (path) => (path.endsWith("switch") ? { changed: true } : new Refusal(404, "no_such_number"));
     const press = async (name) => {
       asked.length = 0;
+      passTime(1000);
       regions.app.byClass(name)[0].click();
       await settled();
       return askedFor();
@@ -487,12 +499,68 @@ const scenarios = {
     tapped.push(await press("play"));
     return { tapped, shown };
   },
+  // Every button whose press means the opposite once the house has answered, pressed twice a quarter
+  // of a second apart and once more after the half second, by finger and by keyboard: what the first
+  // two asked for, and what the third did. Then two rows, one right after the other.
+  async doublePress() {
+    const later = heldTimers();
+    const [own, hit] = [nowOn("s2", "21117", "Wahl"), nowOn("s1", "31211", "Wahl")];
+    const off = { ...PLAYING, house_on: false };
+    const cases = {
+      mainStop: [PLAYING, "#/", own, "play-stop"],
+      mainPlay: [SILENT, "#/", own, "play-stop"],
+      powerOff: [PLAYING, "#/", own, "power"],
+      powerOn: [off, "#/", own, "power"],
+      rowPlay: [SILENT, "#/search?q=wahl", hit, "play"],
+      rowStop: [PLAYING, "#/search?q=wahl", hit, "play"],
+      star: [PLAYING, "#/search?q=wahl", hit, "heart"],
+    };
+    await startPage(statusOf(SILENT), "#/search?q=wahl");
+    const requests = () => asked.splice(0).map(([method, path, , body]) => [method, path.slice("/api/v1/".length), body]);
+    const pressedBy = async (detail) => {
+      const seen = {};
+      for (const [name, [zone, hash, now, button_]] of Object.entries(cases)) {
+        answers["/api/v1/status"] = statusOf(zone, now);
+        await later.pass(5000); // whatever was switched before, the house's own word counts again
+        await refreshStatus();
+        await open(hash);
+        house = quickHouse(now);
+        const [node] = regions.app.byClass(button_);
+        node.click(detail);
+        await settled();
+        await refreshStatus();
+        passTime(250);
+        node.click(detail && 2);
+        await settled();
+        const twice = requests();
+        passTime(300);
+        node.click(detail);
+        await settled();
+        seen[name] = { twice, then: requests() };
+        passTime(10000);
+      }
+      return seen;
+    };
+    const byFinger = await pressedBy(1);
+    const byKeyboard = await pressedBy(0);
+    answers["/api/v1/status"] = statusOf(SILENT);
+    await later.pass(5000);
+    await refreshStatus();
+    const [first, second] = regions.app.byClass("play");
+    first.click();
+    await settled();
+    passTime(250);
+    second.click();
+    await settled();
+    return { byFinger, byKeyboard, rows: requests() };
+  },
   // Off, then Play, whose answer says it switched the house on: the main button stops it again.
   async offThenPlay() {
     heldTimers();
     await startPage(statusOf(PLAYING, { number: "12", name: "Twelve" }), "#/");
     house = (path) => (path.endsWith("switch") ? { changed: true } : played("playing", { switched_on: true }));
     for (let tap = 0; tap < 3; tap += 1) {
+      passTime(1000);
       regions.app.byClass("play-stop")[0].click();
       await settled();
     }
@@ -522,6 +590,7 @@ const scenarios = {
       house = (path) => (path.endsWith("switch") ? { changed: true } : new Promise((resolve) => (answer = resolve)));
       answers["/api/v1/status"] = statusOf({ ...SILENT, house_on: name === "off" });
       await refreshStatus();
+      passTime(1000);
       regions.app.byClass("play")[0].click();
       await settled();
       regions.rail.byClass("power")[0].click();
@@ -648,6 +717,7 @@ const ownStart = new Set([
   ...["language", "playHit", "playTexts", "playTwo", "playEverywhere", "power", "stop", "steps", "volume"],
   ...["held", "columnLanguage", "afterOff", "offThenPlay", "agreed", "switchWhileAsking", "unanswered", "playUnknown"],
   ...["lastSwitchHolds", "halfAnAnswer", "heartHeld", "starSaved", "starOvertaken", "starInARow", "speakersHeld", "nowLabel"],
+  "doublePress",
 ]);
 
 if (!ownStart.has(scenario)) await startI18n(["en"]);

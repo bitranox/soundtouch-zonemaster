@@ -254,6 +254,25 @@ def test_after_off_every_button_acts_on_the_house_being_off_before_a_status_says
     assert shown["tapped"][5] == [off], "after 5 s the house's own word counts again: it is on, so the button stops it"
 
 
+def test_the_second_press_of_a_double_tap_never_undoes_the_first(tmp_path: Path) -> None:
+    """The house answers a switch in some 10 ms, so the second half of a double tap finds the button reversed."""
+    shown = _run(tmp_path, "doublePress")
+    off, on = ["POST", "switch", {"on": False}], ["POST", "switch", {"on": True}]
+    main, row = ["POST", "play", {"number": "21117"}], ["POST", "play", {"number": "31211"}]
+    star = "favourites/s1/country/1"
+    assert shown["byFinger"] == {
+        "mainStop": {"twice": [off], "then": [main]},
+        "mainPlay": {"twice": [main], "then": [off]},
+        "powerOff": {"twice": [off], "then": [on]},
+        "powerOn": {"twice": [on], "then": [off]},
+        "rowPlay": {"twice": [row], "then": [off]},
+        "rowStop": {"twice": [off], "then": [row]},
+        "star": {"twice": [["PUT", star, None]], "then": [["DELETE", star, None]]},
+    }, "a press more than half a second after the first is meant, and does what the button says by then"
+    assert shown["byKeyboard"] == shown["byFinger"]
+    assert shown["rows"] == [row, ["POST", "play", {"number": "21112"}]], "another station is another wish"
+
+
 def test_a_play_that_switched_the_house_on_ends_the_off_before_it(tmp_path: Path) -> None:
     asked = [["/api/v1/switch", {"on": False}], ["/api/v1/play", {"number": "12"}], ["/api/v1/switch", {"on": False}]]
     assert _run(tmp_path, "offThenPlay") == asked

@@ -29,6 +29,8 @@ All notable changes to this project are documented here. The format follows
 - A house volume step is no longer lost when it is made just as a speaker finishes climbing back to
   its volume after joining, or before a speaker has reported the step before it, also when several
   steps follow each other quickly. Both could happen with a tapped thumb and the volume keys too.
+- A double tap on the heart of a station in the web page stars it or removes the star once. The second
+  press no longer undoes the first.
 - The web page gives up on a request the house does not answer and says so, instead of waiting for as
   long as the connection stands.
 

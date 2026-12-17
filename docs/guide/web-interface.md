@@ -181,6 +181,9 @@ page; the page cannot tell them apart.
   main one. The round power button does the same and also switches the house on again, with the
   number it was on. The house switches no speaker on: after a stop, press Play and then switch a
   speaker on.
+- **A double tap is one tap** on Play, Stop, the power button and the heart: the second press of the
+  same button within half a second of the first does nothing, so it cannot undo the first. Next,
+  previous and the volume buttons take every tap.
 - **Off counts against every Play tapped before it**, also one that is still being asked while the
   house is off already: that one no longer switches the house on. One case is left: `switch off` typed
   at the command line while the house is off already changes nothing, so it does not end a Play that

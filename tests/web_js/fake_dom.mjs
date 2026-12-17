@@ -4,6 +4,12 @@
 // what the scripts the tests import actually call, so a script that starts using more fails loudly here.
 
 let focused = null; // the element that has the keyboard, null for the body
+let clock = 1000; // what a press is stamped with, in ms; it moves only by passTime()
+
+/** Lets ``ms`` go by between two presses, without waiting for them. */
+export function passTime(ms) {
+  clock += ms;
+}
 
 export class FakeNode {
   constructor(tag) {
@@ -85,10 +91,11 @@ export class FakeNode {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
 
-  // A disabled button gets no click, as in a browser.
-  click() {
+  // A disabled button gets no click, as in a browser. A browser counts the taps of one place in
+  // ``detail``; Enter or the space bar on a button is a click as well, one with ``detail`` 0.
+  click(detail = 1) {
     if (this.getAttribute("disabled") !== null) return;
-    for (const listener of this.listeners.get("click") ?? []) listener({ target: this });
+    for (const listener of this.listeners.get("click") ?? []) listener({ target: this, timeStamp: clock, detail });
   }
 
   // A browser takes the keyboard away from a button it disables, and gives it no press.

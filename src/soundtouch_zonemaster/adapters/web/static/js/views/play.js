@@ -7,6 +7,7 @@ import { el, replace } from "../dom.js";
 import { follow, houseSwitched, lastStatus, loadStatus, lookAgain, repaint, zonePlays } from "../house.js";
 import { t } from "../i18n.js";
 import { icon } from "../icons.js";
+import { oncePerDoubleTap } from "../press.js";
 import { say, sayFailure } from "../toast.js";
 
 const JOINED_BY_MS = 3000; // a speaker taken in for the play shows in the status about then
@@ -103,7 +104,7 @@ export function playButton({ number, name, plays }) {
       type: "button",
       class: "play",
       disabled: number === null,
-      onclick: () => (playing ? switchHouse(false) : play(number, name)),
+      onclick: oncePerDoubleTap(() => (playing ? switchHouse(false) : play(number, name))),
     },
     icon("play"),
   );
@@ -128,11 +129,11 @@ export function playStopButton() {
       type: "button",
       class: "play-stop",
       "aria-label": t("main.playStop"),
-      onclick: () => {
+      onclick: oncePerDoubleTap(() => {
         if (playing) switchHouse(false);
         else if (now?.number) play(now.number, now.name ?? now.number);
         else switchHouse(true);
-      },
+      }),
     },
     icon("stop"),
     icon("play"),

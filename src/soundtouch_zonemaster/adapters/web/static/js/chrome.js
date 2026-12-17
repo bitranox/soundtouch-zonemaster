@@ -4,6 +4,7 @@ import { el, replace } from "./dom.js";
 import { icon } from "./icons.js";
 import { language, nextLanguage, t, use } from "./i18n.js";
 import { beingStarred, follow, isFavourite, toggleFavourite } from "./house.js";
+import { oncePerDoubleTap } from "./press.js";
 import { hide as hideToast } from "./toast.js";
 import { powerButton } from "./views/controls.js";
 import { soon } from "./views/overlay.js";
@@ -67,14 +68,14 @@ export function sayError(line, error) {
 // takes the keyboard's focus away from a button it disables.
 export function heart(marks, line) {
   let marked = null;
-  const press = async () => {
+  const press = oncePerDoubleTap(async () => {
     try {
       await toggleFavourite(marked.station, marked.shelf);
       line.textContent = "";
     } catch (error) {
       sayError(line, error);
     }
-  };
+  });
   const button = el("button", { type: "button", class: "heart", onclick: press }, icon("heart"));
   follow(button, (status) => {
     marked = marks(status);

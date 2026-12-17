@@ -5,6 +5,7 @@ import { el } from "../dom.js";
 import { follow, lastStatus, lookAgain } from "../house.js";
 import { t } from "../i18n.js";
 import { icon } from "../icons.js";
+import { oncePerDoubleTap } from "../press.js";
 import { sayFailure } from "../toast.js";
 import { step, switchHouse } from "./play.js";
 
@@ -12,7 +13,8 @@ const REPORTED_BY_MS = [600, 2500]; // the speakers say their new level, the slo
 
 export function powerButton(className) {
   let on = false;
-  const button = el("button", { type: "button", class: className, "aria-label": t("main.power"), onclick: () => switchHouse(!on) }, icon("power"));
+  const press = oncePerDoubleTap(() => switchHouse(!on));
+  const button = el("button", { type: "button", class: className, "aria-label": t("main.power"), onclick: press }, icon("power"));
   follow(button, (status) => {
     on = Boolean(status?.house_on);
     button.setAttribute("aria-pressed", on ? "true" : "false");
