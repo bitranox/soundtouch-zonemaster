@@ -13,13 +13,11 @@ host's MAC address):
     soundtouch-zonemaster-service config                          # what is merged, and from which file
     soundtouch-zonemaster-service                                 # hold the zone
 
-Exit 0 it ran and finished, 1 it ran and the answer is no, 2 it could not run. **Stop it with
-SIGINT, never SIGTERM**: the dissolve lives in a ``finally`` and the default handling of a TERM
-does not run it, so a plain ``systemctl stop`` would leave real speakers in a zone whose master
-has gone.
+Exit 0 it ran and finished, 1 it ran and the answer is no, 2 it could not run. SIGINT and SIGTERM
+both stop it, and both dissolve the zone first: while the zone is held each one is a cancel of the
+hold (``stopping.run_until_stopped``), so the dissolve in its ``finally`` runs, and a stop exits 0.
 """
 
-import asyncio
 from typing import TYPE_CHECKING, Any, cast
 
 import lib_cli_exit_tools
@@ -36,6 +34,7 @@ from .. import safe_console
 from ..boundary import configured_settings, parse_service_options
 from ..context import Shared, config_for, remember_store_opener
 from ..envelope import Envelope, OutputMode, report_crash, report_failure, write_envelope
+from ..stopping import run_until_stopped
 from ..typed_click import option
 from .config_cmd import cli_config
 from .deploy_cmd import cli_config_deploy
@@ -179,13 +178,13 @@ def cli(  # noqa: PLR0913 - a click callback's signature IS the option list; sho
         report_failure(exc, command=service_command, mode=shared.mode)
         ctx.exit(ExitCode.ERROR)
     try:
-        rc = asyncio.run(run_service(options))
+        rc = run_until_stopped(run_service(options))
     except KeyboardInterrupt, lib_cli_exit_tools.CliSignalError:
-        # A signal is how this is ENDED, not a failure. lib_cli_exit_tools installs the handlers
-        # that raise here, and its exception is a RuntimeError, so it would otherwise fall into
-        # the generic branch below and report "could not run" for a shutdown that ran correctly -
-        # measured on the real unit 2026-09-07, where the zone dissolved and systemd still marked
-        # the service failed and sent the OnFailure mail.
+        # A signal is how this is ENDED, not a failure. run_until_stopped raises lib_cli_exit_tools'
+        # own exception for it once the zone has stood down, and that is a RuntimeError, so it
+        # would otherwise fall into the generic branch below and report "could not run" for a
+        # shutdown that ran correctly - measured on the real unit 2026-09-07, where the zone
+        # dissolved and systemd still marked the service failed and sent the OnFailure mail.
         rc = ExitCode.OK
     except StoreBusyError as exc:
         # Another service holds the house database. The answer is no rather than a fault, and

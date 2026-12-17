@@ -80,9 +80,9 @@ the three values marked `CHANGE`: the install path, the address to bind, and the
 The sample runs the service as root; to run it as an account of its own, add `User=` and `Group=`
 and give that account the state directory and its configuration files.
 
-Keep `KillSignal=SIGINT`: the service dissolves the zone when it is interrupted, and the sample
-stops it with SIGINT so that `systemctl stop` leaves no speaker grouped under a master that has
-gone. Before a planned stop, `switch off` first is better still: the service then stands the house
+The service dissolves the zone when it is stopped, on SIGINT and on SIGTERM alike, so a plain
+`systemctl stop` leaves no speaker grouped under a master that has gone. The sample keeps
+`KillSignal=SIGINT`, which older versions needed. Before a planned stop, `switch off` first is better still: the service then stands the house
 down by itself, and the stop has nothing left to undo. Switch it on again after the start.
 
 ### Upgrading

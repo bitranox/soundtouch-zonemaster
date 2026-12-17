@@ -20,7 +20,6 @@ it stands in, so a house names it in a layer of its own (service-host uses its h
 only difference between this command's help and the archive's.
 """
 
-import asyncio
 from typing import TYPE_CHECKING, Any, cast
 
 import lib_cli_exit_tools
@@ -39,6 +38,7 @@ from ..logging.narration import LogRouting, log
 from . import safe_console
 from .context import Shared, config_for
 from .envelope import Envelope, OutputMode, report_crash, report_failure, write_envelope
+from .stopping import run_until_stopped
 from .typed_click import current_context, option
 
 if TYPE_CHECKING:
@@ -369,13 +369,13 @@ def cli(  # noqa: PLR0913 - a click callback's signature IS the option list; sho
         report_failure(exc, command=shell_command, mode=mode)
         ctx.exit(ExitCode.ERROR)
     try:
-        rc = asyncio.run(run_zone(options))
+        rc = run_until_stopped(run_zone(options))
     except KeyboardInterrupt, lib_cli_exit_tools.CliSignalError:
-        # A signal is how this is ENDED, not a failure. lib_cli_exit_tools installs the handlers
-        # that raise here, and its exception is a RuntimeError, so it would otherwise fall into
-        # the generic branch below and report "could not run" for a shutdown that ran correctly -
-        # measured on the real unit 2026-09-07, where the zone dissolved and systemd still marked
-        # the service failed and sent the OnFailure mail.
+        # A signal is how this is ENDED, not a failure. run_until_stopped raises lib_cli_exit_tools'
+        # own exception for it once the zone has stood down, and that is a RuntimeError, so it
+        # would otherwise fall into the generic branch below and report "could not run" for a
+        # shutdown that ran correctly - measured on the real unit 2026-09-07, where the zone
+        # dissolved and systemd still marked the service failed and sent the OnFailure mail.
         rc = ExitCode.OK
     except Exception as exc:  # noqa: BLE001 - CLI edge
         log(ERROR_KIND, f"{type(exc).__name__}: {exc}")

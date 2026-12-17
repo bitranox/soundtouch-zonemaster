@@ -25,6 +25,7 @@ import gc
 import itertools
 import json
 import os
+import signal
 import socket
 import sqlite3
 import threading
@@ -38,7 +39,7 @@ import anyio
 import httpx
 import pytest
 from fake_stations import LOOPBACK, loopback_resolver, serve_stations
-from lib_cli_exit_tools import SigIntInterrupt
+from lib_cli_exit_tools import CliSignalError, SigIntInterrupt, SigTermInterrupt, install_signal_handlers
 from library_archive import UNPACKED_CAP, Archive, Line, library_of, write_archive
 from mpdfake import HOST as MPD_HOST
 from mpdfake import FakeMpd
@@ -57,6 +58,7 @@ from speaker_double import (
 )
 
 from soundtouch_zonemaster.adapters.aftertouch.registry import DEVICES_PATH
+from soundtouch_zonemaster.adapters.cli.stopping import run_until_stopped
 from soundtouch_zonemaster.adapters.files.house_store import SqlHouseStore
 from soundtouch_zonemaster.adapters.files.store_worker import StoreWorker
 from soundtouch_zonemaster.adapters.netguard import AddressGuard
@@ -237,8 +239,9 @@ async def _station(
     return server, f"http://{STATION_IP}:{server.sockets[0].getsockname()[1]}/live"
 
 
-@pytest.fixture
-async def world() -> AsyncIterator[World]:
+@asynccontextmanager
+async def _a_world() -> AsyncGenerator[World]:
+    """The house's registry, three boxes and a station, started, and stopped on the way out."""
     notify_port = free_port()
     boxes = {
         "studio": FakeSpeaker({}, host=STUDIO_IP, device_id=STUDIO_ID, notify_port=notify_port),
@@ -266,6 +269,12 @@ async def world() -> AsyncIterator[World]:
             await box.stop()
         await registry.stop()
         station.close()
+
+
+@pytest.fixture
+async def world() -> AsyncIterator[World]:
+    async with _a_world() as built:
+        yield built
 
 
 def _options(
@@ -7504,6 +7513,129 @@ async def test_a_stop_that_lands_in_the_page_stops_the_service_and_stands_the_ho
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+
+
+_INTERRUPT_FOR: Final[dict[int, type[CliSignalError]]] = {
+    signal.SIGINT: SigIntInterrupt,
+    signal.SIGTERM: SigTermInterrupt,
+}
+
+
+@dataclass
+class _StoppedHouse:
+    """What one run stopped by a real signal did: where the signal went off, and what it ended."""
+
+    fired: bool = False
+    """The signal was sent from where the test means it to land."""
+    lost: bool = False
+    """The hold was still running long after the signal: the stop was swallowed where it landed."""
+    dissolves: int = -1
+    """``/setZone`` with no members the studio received, read before the world was torn down."""
+
+
+async def _from_a_protocol_callback(signum: int, house: _StoppedHouse) -> None:
+    """Send ``signum`` from inside ``datagram_received``, which asyncio runs as a callback."""
+    loop = asyncio.get_running_loop()
+
+    class _Sends(asyncio.DatagramProtocol):
+        def datagram_received(self, data: bytes, addr: tuple[str | Any, int]) -> None:
+            house.fired = True
+            os.kill(os.getpid(), signum)
+
+    receiver, _ = await loop.create_datagram_endpoint(_Sends, local_addr=("127.0.0.1", 0))
+    try:
+        sender, _ = await loop.create_datagram_endpoint(
+            asyncio.DatagramProtocol, remote_addr=receiver.get_extra_info("sockname")
+        )
+        sender.sendto(b"stop")
+        sender.close()
+        await eventually(lambda: house.fired, "the datagram reached the protocol")
+    finally:
+        receiver.close()
+
+
+def _reading_volume_sends(
+    read_volume: Callable[[str], Awaitable[int]], signum: int, house: _StoppedHouse
+) -> Callable[[str], Awaitable[int]]:
+    """The volume read, sending ``signum`` the first time it asks the hallway.
+
+    The service makes that call inside ``try ... except Exception`` (joining at its own volume is
+    the safe failure), so a stop raised there is what that ``except`` catches.
+    """
+
+    async def read(ip: str) -> int:
+        if ip == HALLWAY_IP and not house.fired:
+            house.fired = True
+            os.kill(os.getpid(), signum)
+        return await read_volume(ip)
+
+    return read
+
+
+async def _stop_the_held_zone(
+    world: World, *, landing: str, signum: int, hold: asyncio.Task[None], house: _StoppedHouse
+) -> None:
+    """Take the studio in, set the signal off where ``landing`` says, and see whether the hold ends."""
+    await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+    await eventually(lambda: len(joins(world.studio)) == 1, "the studio was taken into the zone")
+    if landing == "protocol callback":
+        await _from_a_protocol_callback(signum, house)
+    else:
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
+        await eventually(lambda: house.fired, "the hallway's volume was read")
+    done, _ = await asyncio.wait({hold}, timeout=10)
+    if not done:
+        house.lost = True
+        hold.cancel()
+
+
+async def _a_house_stopped_by(signum: int, *, landing: str, tmp_path: Path, house: _StoppedHouse) -> None:
+    """The service holding a real zone until ``signum`` stops it, inside one ``run_until_stopped``."""
+    async with _a_world() as world:
+        ports = build_production().zone_ports
+        if landing == "except Exception":
+            ports = replace(ports, read_volume=_reading_volume_sends(ports.read_volume, signum, house))
+        logs: list[str] = []
+        hold = asyncio.create_task(ZoneService(_options(world, tmp_path), log=recording_into(logs), ports=ports).run())
+        driver = asyncio.create_task(_stop_the_held_zone(world, landing=landing, signum=signum, hold=hold, house=house))
+        try:
+            await hold
+        except asyncio.CancelledError:
+            if not house.lost:
+                raise
+        finally:
+            driver.cancel()
+            await asyncio.gather(driver, return_exceptions=True)
+            house.dissolves = len(dissolves(world.studio))
+
+
+@pytest.mark.parametrize("landing", ["protocol callback", "except Exception"], ids=["callback", "except"])
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM], ids=["SIGINT", "SIGTERM"])
+def test_a_stop_signal_dissolves_the_zone_wherever_it_lands(signum: int, landing: str, tmp_path: Path) -> None:
+    """SIGINT or SIGTERM ends the hold and dissolves the zone, even where an exception would be lost.
+
+    ``lib_cli_exit_tools`` raises a signal into whatever frame runs. In a protocol callback asyncio's
+    runner logged it and ran on, and in an ``except Exception`` the service read it as one failed
+    call; either way the house ran on until systemd's KILL, with real speakers left in a zone whose
+    master had gone. ``run_until_stopped`` makes the signal a cancel of the hold instead.
+
+    Its handlers are installed first, as ``run_cli`` installs them before any command runs: they
+    raise, so a run that routed nothing would lose the stop rather than kill the test process.
+    """
+    house = _StoppedHouse()
+    stopped_by: list[type[BaseException]] = []
+    restore = install_signal_handlers()
+    try:
+        run_until_stopped(_a_house_stopped_by(signum, landing=landing, tmp_path=tmp_path, house=house))
+    except CliSignalError as exc:
+        stopped_by.append(type(exc))
+    finally:
+        restore()
+
+    assert house.fired, "the signal was never sent where it was meant to land"
+    assert not house.lost, "the stop was swallowed where it landed, and the house ran on"
+    assert house.dissolves == 1, "the zone was not dissolved"
+    assert stopped_by == [_INTERRUPT_FOR[signum]], "the run did not report the signal that stopped it"
 
 
 async def test_a_page_slow_to_stop_never_holds_up_the_stand_down(world: World, tmp_path: Path) -> None:

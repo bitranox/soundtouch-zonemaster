@@ -86,7 +86,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
   - `guard.py`  -  PageGuard, pure ASGI middleware ahead of routing: 403 for a peer outside the subnets, 421 for a `Host` that is not the page's, 403 for a change whose `Origin` is not the page's own and for a `POST` that is not `application/json` (another site's page in a browser of the house), 413 past `MAX_BODY_BYTES` (4096, read whole before any route runs), 408 and a closed connection for a body not whole within `REQUEST_TIMEOUT_S` (5 s, the server's head deadline and keep-alive too), nothing at all for a peer gone before its body was whole (no route runs); the security headers (CSP `default-src 'self'`, `nosniff`, `no-referrer`) on every answer
   - `app.py`  -  build_app: the shell, its files and the JSON API under `/api/v1` (status, shelves, one shelf, search, channels, favourites and their PUT/DELETE, and the POSTs play, step, switch and volume); every error answered `{ok: false, error: <code>}`, the service's stop let out unanswered; one search at a time (429), a play past the house's cap 429 too, unlogged
   - `models.py`  -  Each request value checked as a raw string against an explicit pattern before it becomes a domain record, each body by a strict one-key pydantic model (RefusedError, 400); the answers as JSON
-  - `stops.py`  -  is_a_stop: whether an exception is the service's stop (lib_cli_exit_tools raises SIGINT and SIGTERM into the running frame), which no `except` in the page may read as a failure
+  - `stops.py`  -  is_a_stop: whether an exception is a stop lib_cli_exit_tools raised into the running frame, which no `except` in the page may read as a failure; the command turns SIGINT and SIGTERM into a cancel instead, so this matters only for a run started without that routing
   - `lines.py`  -  How often the page may speak in the log: each refused address named once (at most `MAX_REFUSED_PEERS`, 64), a failure once per code per minute
   - `static.py`  -  StaticBundle: the page's files read once at start into a dict and served by exact key (capped at `MAX_BUNDLE_FILES` and `MAX_BUNDLE_BYTES`), never by joining request text to a path
   - `static/`  -  `index.html`, `app.css`, the ES modules under `js/` (one per view under `js/views/`; `api.js` over `fetch.js` is the only way to the service and every request there ends in a bounded time; `house.js` holds the last status, with an answered Off or On standing in for at most 5 s until a status agrees, and the followers that repaint from it: buttons are built once and repainted; `press.js` makes one press of a double tap on a button that reverses its meaning), the catalogs `i18n/<code>.json` (en, de, ru; one file per language), and the self-hosted fonts with their OFL licences
@@ -129,6 +129,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
   - `boundary.py`  -  parse_service_options: argv + config layers -> one validated ServiceOptions
   - `context.py`  -  The run context handed to, not built by, a command body
   - `main.py`  -  The shared main wiring (run_zone=/run_service= injected by entry)
+  - `stopping.py`  -  run_until_stopped: the run on its own event loop, SIGINT and SIGTERM turned into a cancel of it for as long as the loop runs (no `except Exception` takes one), reported afterwards as lib_cli_exit_tools' own exception; a second signal aborts with KeyboardInterrupt; the handlers before it are put back
   - `safe_console.py`  -  The subprocess-safe console face (FORCE_COLOR, COLUMNS, exit-code mapping)
   - `prototype.py`  -  The prototype command: click options, [prototype] never_touch refusal
   - `service/root.py`  -  The group entry; invoke_without_command so an argv of options alone holds the zone
@@ -305,7 +306,7 @@ ships empty; a house names its own boxes in its host layer
 
 ### soundtouch-zonemaster-service
 
-`invoke_without_command=True`: an argv naming only options holds the zone until SIGINT.
+`invoke_without_command=True`: an argv naming only options holds the zone until SIGINT or SIGTERM.
 
 | Option | Setting | Description |
 |---|---|---|

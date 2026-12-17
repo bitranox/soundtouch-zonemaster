@@ -12,7 +12,9 @@ All of it runs on the house database, which is opened before any of it and close
 stand-down: the database is what a refusal to start is about, and the stand-down still writes to it.
 
 The stand-down is in a ``finally``. Leaving a real speaker in a zone whose master has gone is the
-one outcome that needs a person to undo it by hand, which is why the unit ends this with SIGINT.
+one outcome that needs a person to undo it by hand. A stop arrives as a cancel of the hold (the
+command turns SIGINT and SIGTERM into one), so it is the ``finally`` that runs, whatever the hold
+was doing when the signal came.
 """
 
 import asyncio
@@ -44,8 +46,8 @@ class ZoneService(PageAnswers):
         """Hold the house until cancelled; the stand-down is in a ``finally``, as in the prototype.
 
         Leaving a real speaker in a zone whose master has gone is the one outcome that needs a
-        person to undo it by hand. That is why the unit ends this with SIGINT rather than SIGTERM:
-        the default handling of a TERM does not run this block.
+        person to undo it by hand. The command delivers SIGINT and SIGTERM here as a cancel, which
+        no ``except Exception`` on the way can take, so a stop always reaches this block.
         """
         workers: list[asyncio.Task[None]] = []
         # Not one of the workers: the gather below waits for every worker before the stand-down,

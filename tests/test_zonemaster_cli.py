@@ -7,9 +7,11 @@ audible in the house and hard to undo.
 """
 
 import re
+import signal
 from typing import TYPE_CHECKING
 
 import pytest
+from signalled_run import SignalledRun
 
 from soundtouch_zonemaster.__init__conf__ import shell_command, version
 from soundtouch_zonemaster.adapters.logging.narration import log
@@ -114,6 +116,20 @@ def test_a_ctrl_c_ends_a_run_cleanly_rather_than_as_an_error(
     monkeypatch.setattr("sys.argv", _argv("--slave", "203.0.113.21"))
 
     assert main(run_zone=interrupted) == 0
+
+
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM], ids=["SIGINT", "SIGTERM"])
+def test_a_stop_signal_cancels_the_run_wherever_it_lands(signum: int, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A real signal, arriving while an asyncio callback runs, cancels the run, and exits 0.
+
+    Raised there as an exception it was logged by asyncio's callback runner and lost, and the run
+    went on holding real speakers in a zone. As a cancel it reaches the run's ``finally``.
+    """
+    run = SignalledRun(signum)
+    monkeypatch.setattr("sys.argv", _argv("--slave", "203.0.113.21"))
+
+    assert main(run_zone=run) == 0
+    assert run.cancelled, "the signal never reached the run as a cancel"
 
 
 @pytest.mark.usefixtures("isolated_config_layers")

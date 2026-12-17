@@ -123,7 +123,7 @@ def build_production() -> AppServices:
 async def hold_the_zone(options: ServiceOptions) -> int:
     """Hold the house until the service is stopped.
 
-    It only ever returns because the run was cancelled, which is what a SIGINT does, and the
+    It only ever returns because the run was cancelled, which is what SIGINT and SIGTERM do, and the
     service dissolves the zone on its way out. There is no duration here on purpose: a run ends,
     a service is ended.
     """

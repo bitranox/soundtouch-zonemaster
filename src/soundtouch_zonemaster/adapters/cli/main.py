@@ -1,10 +1,11 @@
 """How a command is run: the signal handling both programs need, and what a callback is handed.
 
 ``lib_cli_exit_tools.run_cli`` is kept rather than the template's own ``main`` (reached through
-``typed_click.run_cli``, which also answers a usage error as an envelope), and the reason is
-the dissolve: it installs handlers for SIGINT **and** SIGTERM that raise into the event loop, so
-the ``finally`` that takes a real zone down actually runs. A stop that skipped it would leave
-speakers in a zone whose master has gone, which needs a person to undo by hand.
+``typed_click.run_cli``, which also answers a usage error as an envelope): it installs handlers for
+SIGINT **and** SIGTERM that end a command cleanly while it parses and reports. While a command's
+run holds the zone, ``stopping.run_until_stopped`` replaces them with handlers that cancel the run,
+so the ``finally`` that takes a real zone down runs wherever the signal lands. A stop that skipped
+it would leave speakers in a zone whose master has gone, which needs a person to undo by hand.
 
 What it does not support is click's ``obj=``, and a click callback receives only CLI parameters -
 so the run each command performs, which is the seam its tests substitute, has nowhere to arrive.

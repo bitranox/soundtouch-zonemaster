@@ -2,8 +2,8 @@
 
 Two things uvicorn does by default would harm the house and are turned off. It installs SIGINT and
 SIGTERM handlers while it serves (``Server.capture_signals``) and re-raises the signal when it
-returns: here the service's own handler (``lib_cli_exit_tools``) must see SIGINT, because the
-house is stood down in a ``finally`` that only the service's stop runs. And it believes
+returns: here the service's own handlers must see SIGINT and SIGTERM, because they are what turns
+a stop into the cancel that stands the house down in a ``finally``. And it believes
 ``X-Forwarded-For`` from trusted proxies (``proxy_headers``): the page judges the TCP peer alone.
 
 uvicorn logs through the stdlib loggers ``uvicorn.error`` and ``uvicorn.access``, which nothing in

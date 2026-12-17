@@ -13,11 +13,13 @@ file rather than by a person, so a caller has to be able to parse what it printe
 
 import asyncio
 import json
+import signal
 from typing import TYPE_CHECKING
 
 import lib_cli_exit_tools
 import pytest
 from nothing_typed import NOTHING_TYPED
+from signalled_run import SignalledRun
 
 from soundtouch_zonemaster.__init__conf__ import version
 from soundtouch_zonemaster.adapters.cli.boundary import parse_service_options
@@ -232,6 +234,23 @@ def test_a_stop_signal_is_a_clean_end_and_not_a_crash(monkeypatch: pytest.Monkey
     monkeypatch.setattr("sys.argv", _argv(tmp_path))
 
     assert main(run_service=interrupted) == 0
+
+
+@pytest.mark.parametrize("signum", [signal.SIGINT, signal.SIGTERM], ids=["SIGINT", "SIGTERM"])
+def test_a_stop_signal_cancels_the_hold_wherever_it_lands(
+    signum: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A real signal, arriving while an asyncio callback runs, still ends the hold, and exits 0.
+
+    Raised there as an exception it was logged by asyncio's callback runner and lost, and the
+    house ran on until systemd's KILL with its zone never dissolved. The command makes it a cancel
+    of the run instead, so the run's ``finally`` stands the house down; SIGTERM the same as SIGINT.
+    """
+    run = SignalledRun(signum)
+    monkeypatch.setattr("sys.argv", _argv(tmp_path))
+
+    assert main(run_service=run) == 0
+    assert run.cancelled, "the signal never reached the run as a cancel"
 
 
 def _the_frame_that_failed() -> None:

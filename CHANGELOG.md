@@ -26,6 +26,11 @@ All notable changes to this project are documented here. The format follows
 - The links in the README now work on the PyPI project page: they name the guide pages, the
   changelog, the licence and the screenshot by their full GitHub address, which PyPI needs
   because it does not resolve a relative link.
+- A stop no longer gets lost. SIGINT or SIGTERM that arrived while an asyncio callback ran, or
+  inside code that catches every exception, was logged or read as one failed call, and the house
+  ran on until systemd's KILL with the speakers left in a zone whose master had gone. Both commands
+  now turn the signal into a cancel of the run, so the zone is dissolved wherever it lands; SIGTERM
+  dissolves it as SIGINT does, and a stop still exits 0. A second signal aborts the clean-up.
 - `channels export --output` no longer replaces a target that is not a regular file. Given
   `/dev/stdout`, a FIFO or a link to a device it put a regular file where the link or device was;
   it now refuses such a target by name (`NotARegularFileError`, exit 2) and changes nothing. A

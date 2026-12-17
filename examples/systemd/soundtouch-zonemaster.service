@@ -34,9 +34,9 @@ ExecStart=/opt/soundtouch-zonemaster/.venv/bin/soundtouch-zonemaster-service \
     --bind-ip 192.168.1.10 \
     --database /var/lib/soundtouch-zonemaster/house.sqlite
 
-# Keep this line. The service dissolves the zone when it is interrupted, and systemd's default
-# SIGTERM does not trigger that cleanup. A plain `systemctl stop` would leave the speakers in a
-# zone whose master has gone, and someone would have to reset each box by hand.
+# The service dissolves the zone when it is stopped, on SIGINT and on systemd's default SIGTERM
+# alike. SIGINT is kept here so that an older version, which dissolved only on SIGINT, stops
+# cleanly under this unit too.
 KillSignal=SIGINT
 # Long enough for the dissolve to reach every speaker over HTTP, each with its own timeout.
 TimeoutStopSec=60
