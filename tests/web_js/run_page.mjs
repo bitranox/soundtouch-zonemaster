@@ -2,20 +2,21 @@
 //   node run_page.mjs <static dir> <answers.json> <scenario>
 // <static dir> is a copy of the page's static files beside a package.json saying "type": "module";
 // <answers.json> maps an API path (without its query) to the body the house answers it with.
-import { readFile } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { installDom, Refusal, settle } from "./fake_dom.mjs";
 
 const [staticDir, answersPath, scenario] = process.argv.slice(2);
-const answers = JSON.parse(await readFile(answersPath, "utf-8"));
+const answers = JSON.parse(readFileSync(answersPath, "utf-8"));
 
 const asked = []; // every request but a read: [method, path, type, body], as the house would get it
 let house = () => ({}); // what the house answers such a request with; a scenario sets its own
 
 const regions = installDom(async (path, { method = "GET", headers = {}, body } = {}) => {
-  if (path.startsWith("/static/")) return JSON.parse(await readFile(join(staticDir, path.slice("/static/".length)), "utf-8"));
+  // Read at once: settled() counts turns, and a read left to node's thread pool takes as long as the machine is busy.
+  if (path.startsWith("/static/")) return JSON.parse(readFileSync(join(staticDir, path.slice("/static/".length)), "utf-8"));
   if (method === "GET") return answers[path.split("?")[0]];
   const sent = body === undefined ? null : JSON.parse(body);
   asked.push([method, path, headers["Content-Type"], sent]);
