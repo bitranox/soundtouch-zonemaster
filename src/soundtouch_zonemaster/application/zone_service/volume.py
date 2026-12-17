@@ -336,6 +336,23 @@ class VolumeGuard(SpeakerBook):
             + (f", {self._names(owed)} when it joins" if owed else ""),
         )
 
+    def _one_box_stepped(self, device_id: str, step: int) -> None:
+        """Move one box by ``step`` for the web page, whether it is in the zone or on its own.
+
+        A box fading in has its note moved, so the fade ends at the moved level; any other box is
+        written by its one writer, after whatever it has queued. An open thumb window on the box is
+        left open: the write is announced as ours (``_write_volume``), so its report steps nobody,
+        and a hand turning the box next is still the person's house step.
+        """
+        if device_id in self._muted:
+            self._muted[device_id] = stepped(self._muted[device_id], step)
+            self._queue_the_state()
+            self.log("volume", f"{self._name(device_id)} {step:+d} from the page, as it comes in")
+            return
+        self._house_steps[device_id] = self._house_steps.get(device_id, 0) + step
+        self._write_the_house_steps(device_id)
+        self.log("volume", f"{self._name(device_id)} {step:+d} from the page")
+
     def _in_multiroom(self) -> tuple[str, ...]:
         """The speakers a house step moves now: in the zone, or on the way in with their level noted."""
         return tuple(

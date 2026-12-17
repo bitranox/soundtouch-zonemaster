@@ -8918,6 +8918,52 @@ async def test_a_speaker_in_standby_put_on_its_own_wakes_on_the_house_channel(wo
         assert len(joins(world.studio)) == 1, "and not taken back into the zone"
 
 
+async def test_one_speaker_turned_from_the_page_moves_alone_in_or_out_of_the_zone(world: World, tmp_path: Path) -> None:
+    """Only that box, from where it is; the other box keeps its level, and nobody is owed a step."""
+    options = _options(world, tmp_path)
+    world.studio.echo_on_select = True
+    async with _running(options, []) as service:
+        await _both_wake(world)
+        await eventually(lambda: _faded_back(world.studio, 30) and _faded_back(world.hallway, 30), "both joined at 30")
+        hallway_writes = len(world.hallway.volumes)
+        # A thumb tapped at the studio opens its house-volume window; the report of the page's write
+        # lands in it, and must not move the hallway as if a hand had made the step.
+        await _tap_key(STUDIO_IP, KeyName.THUMBS_UP)
+        service.speaker_turn(STUDIO_ID, 4)
+        await eventually(lambda: world.studio.volumes[-1] == 34, "the studio went up by four")
+
+        assert await service.speaker_mode(STUDIO_ID, mode=SpeakerMode.ALONE, asked_by=PEER)
+        await eventually(lambda: world.studio.echoes == 1, "the studio plays on its own")
+        service.speaker_turn(STUDIO_ID, -6)
+        await eventually(lambda: world.studio.volumes[-1] == 28, "on its own, it moves too")
+        assert len(world.hallway.volumes) == hallway_writes, "the hallway was never written"
+        assert owed_volume(options) == {}
+
+
+async def test_a_speaker_turned_while_it_fades_in_ends_at_the_moved_level(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    world.studio.volume = 20
+    world.studio.slow["POST /volume"] = 0.15
+    async with _running(options, []) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: _state_of(options).muted == {STUDIO_ID: 20}, "its level is noted as it comes in")
+        service.speaker_turn(STUDIO_ID, 5)
+        await eventually(lambda: _faded_back(world.studio, 25), "the fade ended at the moved level")
+        assert 20 not in world.studio.volumes[1:], "the level it was fading to before the step was never written"
+
+
+async def test_a_speaker_that_is_off_or_unheard_is_not_turned(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    world.hallway.refuse = frozenset({"/now_playing"})
+    async with _running(options, []) as service:
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "the studio answered that it is in standby")
+        for device_id, refusal in [(STUDIO_ID, SpeakerRefusal.OFF), (HALLWAY_ID, SpeakerRefusal.UNKNOWN)]:
+            with pytest.raises(SpeakerRefusedError) as refused:
+                service.speaker_turn(device_id, 2)
+            assert refused.value.refusal is refusal
+    assert world.studio.volumes == []
+
+
 async def test_the_page_is_refused_a_speaker_it_may_not_or_cannot_switch(world: World, tmp_path: Path) -> None:
     """No such box, the console nobody allowed, and a box that has named no source yet."""
     options = _options(world, tmp_path)
