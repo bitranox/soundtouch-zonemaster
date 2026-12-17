@@ -30,8 +30,8 @@ drops its advisory lock when the server notices the session is gone - at once wh
 connection's socket is closed with the process, and only after the server's own TCP keepalive
 when its host cannot be reached at all.
 
-**A write is queued when it is CALLED.** ``save_state``, ``save_channels`` and ``set_preferences``
-are plain methods that submit at once and return the pending answer, rather than coroutines that
+**A write is queued when it is CALLED.** Every write (``save_state``, ``set_switch`` and the rest)
+is a plain method that submits at once and returns the pending answer, rather than a coroutine that
 would submit only when first awaited. That is what lets the reader - which may not wait, because
 a pass can sit ten seconds on a station - ask for a save and go on, with the next save still
 landing after it. A write never raises where it is asked, not even on a store that is not open:
@@ -267,6 +267,9 @@ class StoreWorker:
 
     async def is_on(self) -> bool:
         return await self._run(self._store.is_on)
+
+    def set_switch(self, *, on: bool) -> asyncio.Future[bool]:
+        return self._write(functools.partial(self._store.set_switch, on=on), what="set_switch")
 
     def replace_library(
         self, archive: Path, *, sha: str, order: ShelfOrder, max_bad_fraction: float, max_unpacked_bytes: int

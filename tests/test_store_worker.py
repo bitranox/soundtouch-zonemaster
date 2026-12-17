@@ -121,6 +121,24 @@ async def test_two_saves_are_written_in_the_order_they_were_asked_for(house_data
     assert _state_in(database).channel == "2", "the house is on the state asked for LAST"
 
 
+async def test_the_switch_is_written_behind_the_saves_asked_for_before_it(house_database: str) -> None:
+    """Queued at the call, in call order, off the loop; its answer says whether the switch moved."""
+    worker, slow = _worker_over(house_database)
+    await worker.open(exclusive=True)
+
+    saved = worker.save_state(ZoneState(channel="7"))
+    switched_off = worker.set_switch(on=False)
+    switched_off_again = worker.set_switch(on=False)
+
+    assert await switched_off_again is False, "it was off already"
+    assert await switched_off is True, "the first of the two moved it"
+    await saved
+    assert await worker.is_on() is False
+    await worker.close()
+    assert [call.name for call in slow.calls] == ["open", "save_state", "set_switch", "set_switch", "is_on", "close"]
+    assert threading.current_thread() not in {call.thread for call in slow.calls}
+
+
 async def test_a_save_nobody_waits_for_is_written_before_the_close(house_database: str) -> None:
     """The reader queues a save and goes on, because it may not wait; the close comes after it."""
     database = house_database

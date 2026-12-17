@@ -253,7 +253,8 @@ class ServiceStore(Protocol):
     Only what the service calls is here; the CLI's verbs are one-shot processes with no zone to
     time and keep the plain :class:`HouseStore`. ``where`` is that store's, unchanged.
 
-    **The four writes are queued when they are CALLED, not when they are awaited**, in call order,
+    **Every write is queued when it is CALLED, not when it is awaited** (the methods that are not
+    ``async def``: the saves, the switch, the preferences, the library, the favourites), in call order,
     and each runs after everything queued before it. That is what lets a caller that may not wait -
     the reader, which a person's key press reaches - still have its save written in its place: it
     asks and goes on, and the next save cannot overtake it. A write once asked for stays queued even
@@ -294,6 +295,13 @@ class ServiceStore(Protocol):
         self, values: Mapping[PreferenceName, PreferenceValue], *, source: PreferenceSource
     ) -> Awaitable[None]:
         """:meth:`HouseStore.set_preferences`, queued like the other writes: all or none."""
+        ...
+
+    def set_switch(self, *, on: bool) -> Awaitable[bool]:
+        """:meth:`HouseStore.set_switch`, queued like the other writes; its answer says whether the switch moved.
+
+        Only the row: the service acts on it when its watch (:class:`SwitchReader`) next reads it.
+        """
         ...
 
     async def load_alarm_book(self, *, since: date) -> AlarmBook: ...
