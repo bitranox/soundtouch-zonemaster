@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Final
 
+from .enums import SourceName
 from .library import SHELF_KEYS, LibraryStation, LibraryStatus, Shelf, ShelfKind, is_country_code
 
 if TYPE_CHECKING:
@@ -19,6 +20,7 @@ __all__ = [
     "MAX_QUERY_CHARS",
     "PAGE_ROWS",
     "SEARCH_ROWS",
+    "BoxReading",
     "Facet",
     "NowOn",
     "PageStatus",
@@ -30,8 +32,13 @@ __all__ = [
     "ShelfRow",
     "ShelfSummary",
     "SpeakerLine",
+    "SpeakerMode",
+    "SpeakerPower",
+    "SpeakerRefusal",
+    "SpeakerRefusedError",
     "SpeakerState",
     "fold",
+    "power_of",
     "query_or_refuse",
     "speaker_lines",
 ]
@@ -166,12 +173,68 @@ class SpeakerState(StrEnum):
     NOT_IN_MULTIROOM = "not_in_multiroom"
 
 
-@dataclass(frozen=True, slots=True)
-class SpeakerLine:
-    """One box as the page lists it."""
+class SpeakerPower(StrEnum):
+    """Whether a box is on, by the last source it named: STANDBY is off, any other source is on."""
+
+    ON = "on"
+    STANDBY = "standby"
+    UNKNOWN = "unknown"
+    """The box has named no source since the service started, so the page offers it no button."""
+
+
+class SpeakerMode(StrEnum):
+    """Where the page asks one box to be: in the house's zone, or playing the house's channel alone."""
+
+    MULTIROOM = "multiroom"
+    ALONE = "alone"
+
+
+class SpeakerRefusal(StrEnum):
+    """Why the house did not do what the page asked of one box."""
+
+    NO_SUCH_SPEAKER = "no_such_speaker"
+    PROTECTED = "protected"
+    """An API key or power flips this box's input (the Lifestyle console), so the house never sends it one."""
+    OFF = "off"
+    UNKNOWN = "unknown"
+
+
+class SpeakerRefusedError(ValueError):
+    """The page asked something of a box the house will not do, and why."""
+
+    def __init__(self, refusal: SpeakerRefusal, device_id: str) -> None:
+        self.refusal = refusal
+        self.device_id = device_id
+        super().__init__(f"speaker {device_id}: {refusal.value}")
+
+
+def power_of(source: str | None) -> SpeakerPower:
+    """What the page may say of a box whose last named source is ``source``; None is a box never heard."""
+    if source is None:
+        return SpeakerPower.UNKNOWN
+    return SpeakerPower.STANDBY if source == SourceName.STANDBY else SpeakerPower.ON
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BoxReading:
+    """What the service knows of one box for the page: its name, whether it is on, and its level."""
 
     name: str
+    power: SpeakerPower
+    volume: int | None
+    protected: bool = False
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SpeakerLine:
+    """One box as the page lists it; a protected box is listed and offered no button."""
+
+    device_id: str
+    name: str
     state: SpeakerState
+    power: SpeakerPower
+    volume: int | None
+    protected: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,7 +309,7 @@ class PlayAnswer:
 
 
 def speaker_lines(
-    names: Mapping[str, str], *, joined: Collection[str], out_of_multiroom: Collection[str]
+    boxes: Mapping[str, BoxReading], *, joined: Collection[str], out_of_multiroom: Collection[str]
 ) -> tuple[SpeakerLine, ...]:
     """Every known box by name: in the zone, switched out of multiroom by a person, or neither."""
 
@@ -257,5 +320,15 @@ def speaker_lines(
             return SpeakerState.ON_ITS_OWN
         return SpeakerState.NOT_IN_MULTIROOM
 
-    lines = (SpeakerLine(name=name, state=state(device_id)) for device_id, name in names.items())
+    lines = (
+        SpeakerLine(
+            device_id=device_id,
+            name=box.name,
+            state=state(device_id),
+            power=box.power,
+            volume=box.volume,
+            protected=box.protected,
+        )
+        for device_id, box in boxes.items()
+    )
     return tuple(sorted(lines, key=lambda line: line.name.casefold()))

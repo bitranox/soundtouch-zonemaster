@@ -377,6 +377,8 @@ class ServiceState:
         box in it gets an observer, and each is asked once what it is playing.
         """
         self._speakers: dict[str, Speaker] = {}
+        self._held_aside: dict[str, Speaker] = {}
+        """Consoles the registry lists and nobody allowed: shown on the page, never watched or sent anything."""
         self._observers: dict[str, asyncio.Task[None]] = {}
         self._not_asked_yet: set[str] = set()
         """Boxes to be asked what they are playing: every box the registry lists for the first time.

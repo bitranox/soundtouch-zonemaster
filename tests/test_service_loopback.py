@@ -80,7 +80,7 @@ from soundtouch_zonemaster.application.zone_service.page import MAX_PAGE_DIALS, 
 from soundtouch_zonemaster.application.zone_service.service import ZoneService
 from soundtouch_zonemaster.application.zone_service.zone import STAND_DOWN_SAVE_S
 from soundtouch_zonemaster.composition import build_production, hold_the_zone, open_house_store
-from soundtouch_zonemaster.domain.browse import PlayAnswer, PlayOutcome
+from soundtouch_zonemaster.domain.browse import PlayAnswer, PlayOutcome, SpeakerPower
 from soundtouch_zonemaster.domain.channellist import Channel, ChannelList, reserved_for_the_library
 from soundtouch_zonemaster.domain.dialling import WINDOW_DEFAULT_S, WINDOW_FLOOR_S
 from soundtouch_zonemaster.domain.enums import ChannelEnd, ChannelKind, FrameKind, KeyName, KeyState, SourceName
@@ -8781,6 +8781,32 @@ async def test_a_play_or_step_that_arrives_once_the_stop_has_begun_is_refused(wo
         await asyncio.gather(task, return_exceptions=True)
     assert _state_of(options).channel != "12"
     await nothing_answers_on(MASTER, 8090, timeout=2.0)
+
+
+async def test_the_page_lists_each_box_on_or_in_standby_with_its_level_and_the_console_held_aside(
+    world: World, tmp_path: Path
+) -> None:
+    """On by any source but standby, its level only while on; the console listed, protected, never asked."""
+    options = _options(world, tmp_path)
+    async with _running(options, []) as service:
+        await _both_wake(world)
+        await eventually(
+            lambda: _faded_back(world.studio, 30) and _faded_back(world.hallway, 30), "both joined and faded back up"
+        )
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=SourceName.STANDBY))
+        await eventually(lambda: service.policy.is_asleep(HALLWAY_ID), "the hallway went to standby, its level known")
+        status = await service.page_status()
+    lines = {line.device_id: line for line in status.speakers}
+    assert (lines[STUDIO_ID].power, lines[STUDIO_ID].volume) == (SpeakerPower.ON, 30)
+    assert (lines[HALLWAY_ID].power, lines[HALLWAY_ID].volume) == (SpeakerPower.STANDBY, None)
+    console = lines[CONSOLE_ID]
+    assert (console.name, console.protected, console.power, console.volume) == (
+        CONSOLE_NAME,
+        True,
+        SpeakerPower.UNKNOWN,
+        None,
+    )
+    assert world.console.requests == [], "listed, and still sent nothing"
 
 
 async def test_the_page_switches_the_house_off_and_on_and_says_whether_it_changed(world: World, tmp_path: Path) -> None:

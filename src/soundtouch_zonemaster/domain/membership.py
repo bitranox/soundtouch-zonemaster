@@ -198,6 +198,26 @@ class Membership:
         heard = self._heard.get(device_id)
         return heard is not None and heard.source == SourceName.STANDBY
 
+    def last_source(self, device_id: str) -> str | None:
+        """The last source this box named, None while it has named none (the page shows it as unknown)."""
+        heard = self._heard.get(device_id)
+        return None if heard is None else heard.source
+
+    def switched_off(self, device_id: str) -> None:
+        """The house released this box from its zone to switch it off: it is in standby from here.
+
+        A released box reports STANDBY about 48 ms after it answers (measured 2026-09-24), and until
+        that report lands it still reads as playing our stream - so the next pass would take it
+        straight back in. Recording the standby now is what the report would say a moment later;
+        any source the box names after it replaces it, as always.
+        """
+        heard = self._heard.get(device_id)
+        if heard is not None:
+            heard.source = SourceName.STANDBY
+            heard.stream_owner = None
+            heard.woke_at = None
+            heard.remembered = False
+
     def restore(self, device_ids: Iterable[str], *, at: float) -> None:
         """Take a previous run's members as members again, until the boxes themselves say otherwise.
 

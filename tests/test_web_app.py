@@ -28,6 +28,7 @@ from soundtouch_zonemaster.domain.browse import (
     ShelfRow,
     ShelfSummary,
     SpeakerLine,
+    SpeakerPower,
     SpeakerState,
 )
 from soundtouch_zonemaster.domain.channellist import Channel
@@ -633,7 +634,16 @@ def test_the_status_carries_the_switch_the_age_and_the_shelf_as_an_object() -> N
         library=LibraryStatus(sha="a" * 40, loaded_at=loaded, stations=3, bad_lines=0, seconds=1.0),
         house_on=False,
         now=NowOn(number="21111", name="First FM", station=STATION_ID, shelf=ROCK),
-        speakers=(SpeakerLine(name="Room1", state=SpeakerState.ON_ITS_OWN),),
+        speakers=(
+            SpeakerLine(
+                device_id="AABBCC0000A1",
+                name="Room1",
+                state=SpeakerState.ON_ITS_OWN,
+                power=SpeakerPower.ON,
+                volume=12,
+                protected=False,
+            ),
+        ),
         volume=24,
         volume_step=2,
         play_bound_s=25.5,
@@ -643,7 +653,16 @@ def test_the_status_carries_the_switch_the_age_and_the_shelf_as_an_object() -> N
         "library": {"sha": "a" * 12, "loaded_at": loaded.isoformat(), "age_s": 90, "stations": 3},
         "house_on": False,
         "now": {"number": "21111", "name": "First FM", "station": STATION_ID, "shelf": {"kind": "style", "key": "11"}},
-        "speakers": [{"name": "Room1", "state": "on_its_own"}],
+        "speakers": [
+            {
+                "id": "AABBCC0000A1",
+                "name": "Room1",
+                "state": "on_its_own",
+                "power": "on",
+                "volume": 12,
+                "protected": False,
+            }
+        ],
         "volume": 24,
         "volume_step": 2,
         "play_bound_s": 25.5,

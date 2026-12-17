@@ -4,10 +4,13 @@ import pytest
 
 from soundtouch_zonemaster.domain.browse import (
     MAX_QUERY_CHARS,
+    BoxReading,
     ShelfFilter,
     SpeakerLine,
+    SpeakerPower,
     SpeakerState,
     fold,
+    power_of,
     query_or_refuse,
     speaker_lines,
 )
@@ -81,10 +84,50 @@ def test_a_filter_that_is_no_filter_is_refused(country: str | None, style: str |
 
 
 def test_each_speaker_reads_as_in_multiroom_on_its_own_or_not_in_multiroom() -> None:
-    names = {"AABBCC0000A1": "Room2", "AABBCC0000A2": "Room1", "AABBCC0000A3": "Room3"}
-    lines = speaker_lines(names, joined={"AABBCC0000A1"}, out_of_multiroom={"AABBCC0000A3"})
+    boxes = {
+        "AABBCC0000A1": BoxReading(name="Room2", power=SpeakerPower.ON, volume=30),
+        "AABBCC0000A2": BoxReading(name="Room1", power=SpeakerPower.STANDBY, volume=None),
+        "AABBCC0000A3": BoxReading(name="Room3", power=SpeakerPower.UNKNOWN, volume=None, protected=True),
+    }
+    lines = speaker_lines(boxes, joined={"AABBCC0000A1"}, out_of_multiroom={"AABBCC0000A3"})
     assert lines == (
-        SpeakerLine(name="Room1", state=SpeakerState.NOT_IN_MULTIROOM),
-        SpeakerLine(name="Room2", state=SpeakerState.IN_MULTIROOM),
-        SpeakerLine(name="Room3", state=SpeakerState.ON_ITS_OWN),
+        SpeakerLine(
+            device_id="AABBCC0000A2",
+            name="Room1",
+            state=SpeakerState.NOT_IN_MULTIROOM,
+            power=SpeakerPower.STANDBY,
+            volume=None,
+            protected=False,
+        ),
+        SpeakerLine(
+            device_id="AABBCC0000A1",
+            name="Room2",
+            state=SpeakerState.IN_MULTIROOM,
+            power=SpeakerPower.ON,
+            volume=30,
+            protected=False,
+        ),
+        SpeakerLine(
+            device_id="AABBCC0000A3",
+            name="Room3",
+            state=SpeakerState.ON_ITS_OWN,
+            power=SpeakerPower.UNKNOWN,
+            volume=None,
+            protected=True,
+        ),
     )
+
+
+@pytest.mark.parametrize(
+    ("source", "power"),
+    [
+        (None, SpeakerPower.UNKNOWN),
+        ("STANDBY", SpeakerPower.STANDBY),
+        ("LOCAL_INTERNET_RADIO", SpeakerPower.ON),
+        ("AUX", SpeakerPower.ON),
+    ],
+)
+def test_a_box_is_on_by_any_source_but_standby_and_unknown_until_it_names_one(
+    source: str | None, power: SpeakerPower
+) -> None:
+    assert power_of(source) is power

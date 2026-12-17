@@ -475,3 +475,29 @@ def test_a_box_nobody_has_heard_of_is_not_let_go() -> None:
 
     assert not policy.is_let_go(SPEAKER_ID)
     assert policy.target_members([speaker()]) == frozenset()
+
+
+def test_the_last_source_is_what_the_box_named_last_and_none_before() -> None:
+    clock = FakeClock()
+    policy = _policy(clock)
+    assert policy.last_source(SPEAKER_ID) is None
+    policy.observe(playing(SourceName.STANDBY, SPEAKER_ID, at=clock.t))
+    assert policy.last_source(SPEAKER_ID) == SourceName.STANDBY
+    policy.observe(playing(SourceName.LOCAL_INTERNET_RADIO, MASTER, at=clock.t))
+    assert policy.last_source(SPEAKER_ID) == SourceName.LOCAL_INTERNET_RADIO
+
+
+def test_a_box_switched_off_from_the_zone_is_out_before_its_standby_report() -> None:
+    """Released by the house, it still reads as playing our stream until its report lands 48 ms later."""
+    clock = FakeClock()
+    policy = _policy(clock)
+    policy.observe(playing(SourceName.LOCAL_INTERNET_RADIO, MASTER, at=clock.t))
+    policy.woke(SPEAKER_ID, at=clock.t)
+    assert policy.target_members([speaker()]) == frozenset({SPEAKER_ID})
+
+    policy.switched_off(SPEAKER_ID)
+
+    assert policy.target_members([speaker()]) == frozenset()
+    assert policy.is_asleep(SPEAKER_ID)
+    policy.observe(playing(SourceName.LOCAL_INTERNET_RADIO, SPEAKER_ID, at=clock.t))
+    assert not policy.is_asleep(SPEAKER_ID), "whatever the box names next replaces it"

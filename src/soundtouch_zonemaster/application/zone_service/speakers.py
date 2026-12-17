@@ -135,9 +135,16 @@ class SpeakerBook(LibraryBook):
             return
         self._note_the_skipped(skipped)
         for speaker in speakers:
-            if speaker.is_console and speaker.device_id not in self._preferences.consoles_allowed:
+            if self._is_protected(speaker):
+                # Listed on the page, never watched, joined or sent anything (an API key flips its input).
+                self._held_aside[speaker.device_id] = speaker
                 continue
+            self._held_aside.pop(speaker.device_id, None)
             self._remember(speaker)
+
+    def _is_protected(self, speaker: Speaker) -> bool:
+        """A console nobody allowed: the house sends it nothing, the page included."""
+        return speaker.is_console and speaker.device_id not in self._preferences.consoles_allowed
 
     def _note_the_skipped(self, skipped: list[str]) -> None:
         """Say which device-list entries were skipped when that changes, and never in between.

@@ -17,7 +17,18 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
-from ...domain.browse import PAGE_ROWS, SEARCH_ROWS, NowOn, PageStatus, PlayAnswer, PlayOutcome, speaker_lines
+from ...domain.browse import (
+    PAGE_ROWS,
+    SEARCH_ROWS,
+    BoxReading,
+    NowOn,
+    PageStatus,
+    PlayAnswer,
+    PlayOutcome,
+    SpeakerPower,
+    power_of,
+    speaker_lines,
+)
 from ...domain.channellist import reserved_for_the_library
 from ...domain.housevolume import mean_level
 from ..errors import DialsBusyError, DialsStoppedError, PageServerError
@@ -33,6 +44,7 @@ if TYPE_CHECKING:
     from ...domain.channellist import Channel
     from ...domain.favourites import Favourite, FavouriteRow
     from ...domain.library import LibraryPick, Shelf
+    from ...domain.speakers import Speaker
     from .dialling import Dial
 
 __all__ = ["MAX_PAGE_DIALS", "PAGE_READ_BOUND_S", "PageAnswers", "bounded"]
@@ -65,16 +77,31 @@ class PageAnswers(KeyReading):
 
     async def _page_status(self) -> PageStatus:
         library = await self.store.library_status()
-        names = {device_id: speaker.name for device_id, speaker in self._speakers.items()}
+        boxes = {device_id: self._box_reading(speaker) for device_id, speaker in self._speakers.items()}
+        for device_id, console in self._held_aside.items():
+            boxes.setdefault(
+                device_id, BoxReading(name=console.name, power=SpeakerPower.UNKNOWN, volume=None, protected=True)
+            )
         return PageStatus(
             library=library,
             house_on=self._on,
             now=await self._what_is_on(),
-            speakers=speaker_lines(names, joined=self._joined.keys(), out_of_multiroom=self._out_of_multiroom),
+            speakers=speaker_lines(boxes, joined=self._joined.keys(), out_of_multiroom=self._out_of_multiroom),
             volume=self._volume_in_multiroom(),
             volume_step=self.options.web_volume_step,
             play_bound_s=self._page_dial_bound_s(),
         )
+
+    def _box_reading(self, speaker: Speaker) -> BoxReading:
+        """One box for the page: on or in standby by the last source it named, and its level while on.
+
+        A box fading in is shown at the level it is going to, as the house volume counts it.
+        """
+        if self._is_protected(speaker):
+            return BoxReading(name=speaker.name, power=SpeakerPower.UNKNOWN, volume=None, protected=True)
+        power = power_of(self.policy.last_source(speaker.device_id))
+        level = self._muted.get(speaker.device_id, self._house_volume.level_of(speaker.device_id))
+        return BoxReading(name=speaker.name, power=power, volume=level if power is SpeakerPower.ON else None)
 
     async def shelves(self) -> tuple[ShelfSummary, ...]:
         return await bounded(self.store.library_shelves(order=self.options.shelf_order))
