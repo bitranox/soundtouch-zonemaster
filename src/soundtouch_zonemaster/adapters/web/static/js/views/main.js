@@ -5,6 +5,7 @@ import { icon } from "../icons.js";
 import { ago, plural, t } from "../i18n.js";
 import { header, heart, mount, sayError, statusLine } from "../chrome.js";
 import { lastStatus, loadFavourites, loadShelves, loadStatus, shelfName, zonePlays } from "../house.js";
+import { houseVolume, powerButton, stepButton } from "./controls.js";
 import { soon } from "./overlay.js";
 import { playStopButton } from "./play.js";
 
@@ -39,7 +40,7 @@ function paintAll(status) {
 }
 
 function paintMain(status) {
-  replace(shown.head, header(t("main.title"), houseLine(status), soon({ class: "power", "aria-label": t("main.power") }, icon("power"))));
+  replace(shown.head, header(t("main.title"), houseLine(status), powerButton("power")));
   replace(shown.now, nowCard(status, shown.line));
   replace(shown.speakers, status.speakers.map(speakerTile));
   shown.library.textContent = status.library && status.library.age_s !== null ? t("main.library", { when: ago(status.library.age_s) }) : t("main.noLibrary");
@@ -76,25 +77,9 @@ function transport() {
   return el(
     "div",
     { class: "transport" },
-    soon({ class: "step", "aria-label": t("main.prev") }, icon("prev")),
+    stepButton(-1),
     playStopButton(),
-    soon({ class: "step", "aria-label": t("main.next") }, icon("next")),
-  );
-}
-
-function houseVolume() {
-  return el(
-    "section",
-    { class: "card volume-card" },
-    el("div", { class: "card-head" }, el("h2", { class: "card-title" }, t("main.houseVolume")), el("span", { class: "volume-value" }, "-")),
-    el(
-      "div",
-      { class: "volume-row" },
-      soon({ class: "volume-step", "aria-label": t("main.volDown") }, "\u2212"),
-      el("div", { class: "volume-track" }),
-      soon({ class: "volume-step", "aria-label": t("main.volUp") }, "+"),
-    ),
-    el("p", { class: "muted small" }, t("main.volNote")),
+    stepButton(1),
   );
 }
 

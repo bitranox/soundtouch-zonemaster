@@ -9,6 +9,7 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -68,7 +69,7 @@ ANSWERS: dict[str, object] = {
 }
 
 
-def _run(tmp_path: Path, scenario: str) -> dict[str, object]:
+def _run(tmp_path: Path, scenario: str) -> Any:
     assert NODE is not None
     copy = tmp_path / "static"
     shutil.copytree(STATIC_ROOT, copy)
@@ -86,8 +87,7 @@ def _run(tmp_path: Path, scenario: str) -> dict[str, object]:
         check=False,
     )
     assert done.returncode == 0, done.stderr
-    shown: dict[str, object] = json.loads(done.stdout)
-    return shown
+    return json.loads(done.stdout)
 
 
 def test_a_hit_on_a_country_shelf_names_its_country_once(tmp_path: Path) -> None:
@@ -115,7 +115,8 @@ def test_a_tap_on_play_asks_for_the_number_shown_and_says_what_came_of_it(tmp_pa
     assert shown["asked"] == [["POST", "/api/v1/play", "application/json", {"number": "31211"}]], "one tap, one play"
     assert shown["before"] == {"label": "Play Wahl", "busy": "false"}
     assert shown["asking"] == {"label": "Play Wahl", "busy": "true", "toast": "Asking Wahl ..."}
-    assert shown["after"] == {"label": "Playing Wahl", "busy": "false", "toast": "Playing Wahl", "row": True}
+    stop = "Wahl is playing. Stop the house"
+    assert shown["after"] == {"label": stop, "busy": "false", "toast": "Playing Wahl", "row": True}
     assert shown["later"] == [5000, 3000], "the notice goes after 5 s, and the status is read once more after 3 s"
 
 
@@ -140,12 +141,50 @@ def test_of_two_stations_tapped_only_the_later_one_is_spoken_of(tmp_path: Path) 
 
 
 def test_every_play_button_asks_for_the_station_it_names(tmp_path: Path) -> None:
-    shown = _run(tmp_path, "playEverywhere")
-    assert shown["numbers"] == ["12", "21117", "12"], "own, shelf (not its rank), main; the gone favourite asks none"
-    assert shown["playing"] == {
-        "asked": 0,
-        "toast": "Not integrated yetThis button works once the feature is built.",
-    }, "a button of what plays already would mean stop"
+    numbers = _run(tmp_path, "playEverywhere")
+    assert numbers == ["12", "21117", "12"], "own, shelf (not its rank), main; the gone favourite asks none"
+
+
+def test_the_power_buttons_show_the_house_switch_and_turn_it(tmp_path: Path) -> None:
+    assert _run(tmp_path, "power") == {
+        "on": ["true", "true"],
+        "off": ["false", "false"],
+        "asked": [["/api/v1/switch", {"on": False}], ["/api/v1/switch", {"on": True}]],
+        "said": ["The house is switched off.", "The house is switched on."],
+        "looks": [5000, 1500, 4000],
+    }
+
+
+def test_every_button_of_what_plays_stops_the_house(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "stop")
+    assert shown["label"] == "Wahl is playing. Stop the house"
+    off, on = ["/api/v1/switch", {"on": False}], ["/api/v1/switch", {"on": True}]
+    assert shown["asked"] == [off, off, off, on], "with no number chosen yet, Play only switches the house on"
+    assert shown["toast"] == "The house is switched on."
+
+
+def test_previous_and_next_ask_for_a_step_and_say_where_it_led(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "steps")
+    assert shown["labels"] == ["Previous station", "Next station"]
+    assert shown["asked"] == [["/api/v1/step", steps] for steps in (1, 1, -1, 1, 1)]
+    assert shown["texts"] == {
+        "asking": "Changing the station ...",
+        "playing": "Playing Wahl",
+        "stepped": "Another track of Book.",
+        "nowhere": "There is no other station to change to.",
+        "switched_off": "The house is off. Nothing was changed.",
+        "still_asking": "The next station has not answered yet. It plays as soon as it does.",
+    }
+
+
+def test_the_volume_shows_the_house_s_level_and_moves_it_by_the_configured_step(tmp_path: Path) -> None:
+    assert _run(tmp_path, "volume") == {
+        "level": ["24", "24%"],
+        "none": ["-", "0%"],
+        "asked": [["/api/v1/volume", -3], ["/api/v1/volume", 3]],
+        "looks": [600, 2500],
+        "refused": "No speaker is in multiroom.",
+    }
 
 
 def test_the_now_card_says_playing_only_while_a_box_is_in_multiroom(tmp_path: Path) -> None:

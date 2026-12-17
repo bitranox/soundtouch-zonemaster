@@ -90,6 +90,7 @@
   "play.overtaken": "Inzwischen wurde ein anderer Sender gewählt.",
   "play.playing": "Läuft: {name}",
   "play.stillAsking": "{name} antwortet noch nicht. Der Sender spielt, sobald er antwortet.",
+  "play.stop": "{name} läuft. Haus stoppen",
   "play.switchedOff": "Das Haus wurde inzwischen ausgeschaltet.",
   "play.switchedOn": "Das Haus ist eingeschaltet.",
   "play.waiting": "{name} spielt, sobald ein Lautsprecher eingeschaltet wird.",
@@ -119,6 +120,12 @@
   "stations.stop": "Stopp",
   "stations.subAll": "{stations} aus allen Ländern, die Hausländer zuerst. Die besten sechs: {first} bis {last} an jedem Lautsprecher wählen",
   "stations.subOne": "{shelf}-Sender aus {country}",
+  "step.asking": "Sender wird gewechselt ...",
+  "step.houseOff": "Das Haus ist aus. Es wurde nichts geändert.",
+  "step.nowhere": "Es gibt keinen anderen Sender zum Wechseln.",
+  "step.stepped": "Ein anderer Titel aus {name}.",
+  "step.stillAsking": "Der nächste Sender antwortet noch nicht. Er spielt, sobald er antwortet.",
+  "switch.off": "Das Haus ist ausgeschaltet.",
   "toast.notIntegrated": "Noch nicht eingebaut",
   "toast.sub": "Dieser Knopf funktioniert, sobald die Funktion gebaut ist."
 }

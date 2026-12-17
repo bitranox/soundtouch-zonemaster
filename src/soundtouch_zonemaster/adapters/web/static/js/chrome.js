@@ -5,6 +5,7 @@ import { icon } from "./icons.js";
 import { language, nextLanguage, t, use } from "./i18n.js";
 import { isFavourite, setFavourite } from "./house.js";
 import { hide as hideToast } from "./toast.js";
+import { powerButton } from "./views/controls.js";
 import { soon } from "./views/overlay.js";
 
 const TAB_OF_SCREEN = { main: "main", speakers: "speakers" };
@@ -95,7 +96,7 @@ export function paintChrome() {
   );
   replace(
     document.getElementById("rail"),
-    soon({ class: "power power-rail", "aria-label": t("main.power") }, icon("power")),
+    powerButton("power power-rail"),
     tab("#/", "main", "radio", t("nav.playing")),
     tab("#/browse", "browse", "grid", t("nav.browse")),
     soon({ class: "tab tab-books" }, icon("book"), el("span", {}, t("nav.books"))),

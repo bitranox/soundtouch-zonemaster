@@ -11,6 +11,8 @@ export class FakeNode {
     this.attributes = new Map();
     this.className = "";
     this.dataset = {};
+    this.properties = new Map();
+    this.style = { setProperty: (name, value) => this.properties.set(name, value) };
     this.listeners = new Map();
   }
 

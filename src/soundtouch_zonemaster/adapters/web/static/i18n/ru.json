@@ -90,6 +90,7 @@
   "play.overtaken": "Тем временем выбрали другую станцию.",
   "play.playing": "Играет: {name}",
   "play.stillAsking": "{name} ещё не отвечает. Заиграет, как только ответит.",
+  "play.stop": "{name} играет. Остановить",
   "play.switchedOff": "Тем временем дом выключили.",
   "play.switchedOn": "Дом включён.",
   "play.waiting": "{name}: заиграет, как только включат колонку.",
@@ -119,6 +120,12 @@
   "stations.stop": "Стоп",
   "stations.subAll": "{stations} из всех стран, сначала страны дома. Лучшие шесть: {first}-{last} на любой колонке",
   "stations.subOne": "{shelf}: {country}",
+  "step.asking": "Переключаю станцию ...",
+  "step.houseOff": "Дом выключен. Ничего не изменилось.",
+  "step.nowhere": "Переключать не на что.",
+  "step.stepped": "Другая запись из {name}.",
+  "step.stillAsking": "Следующая станция ещё не отвечает. Заиграет, как только ответит.",
+  "switch.off": "Дом выключен.",
   "toast.notIntegrated": "Ещё не подключено",
   "toast.sub": "Кнопка заработает, когда функция будет готова."
 }

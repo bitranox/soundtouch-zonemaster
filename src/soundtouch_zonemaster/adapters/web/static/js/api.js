@@ -67,6 +67,9 @@ export const api = {
   channels: () => call("GET", "/api/v1/channels"),
   favourites: () => call("GET", "/api/v1/favourites"),
   play: (number) => call("POST", "/api/v1/play", { body: { number } }),
+  step: (steps) => call("POST", "/api/v1/step", { body: { steps } }),
+  switchHouse: (on) => call("POST", "/api/v1/switch", { body: { on } }),
+  volume: (step) => call("POST", "/api/v1/volume", { body: { step } }),
   star: (station, kind, key) => call("PUT", `/api/v1/favourites/${enc(station)}/${enc(kind)}/${enc(key)}`),
   unstar: (station, kind, key) => call("DELETE", `/api/v1/favourites/${enc(station)}/${enc(kind)}/${enc(key)}`),
 };

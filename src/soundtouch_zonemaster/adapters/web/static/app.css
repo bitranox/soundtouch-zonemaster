@@ -591,6 +591,14 @@ body:not(.zone-plays) .play-stop .icon-stop {
   background: var(--line);
 }
 
+/* --level is set by the script from the status, which the page's CSP allows; a style attribute it does not. */
+.volume-level {
+  width: var(--level, 0%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--amber);
+}
+
 .section,
 .speakers-section {
   display: flex;

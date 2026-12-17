@@ -90,6 +90,7 @@
   "play.overtaken": "Another station was chosen in the meantime.",
   "play.playing": "Playing {name}",
   "play.stillAsking": "Still asking {name}. It plays as soon as it answers.",
+  "play.stop": "{name} is playing. Stop the house",
   "play.switchedOff": "The house was switched off in the meantime.",
   "play.switchedOn": "The house is switched on.",
   "play.waiting": "{name} plays as soon as a speaker is switched on.",
@@ -119,6 +120,12 @@
   "stations.stop": "Stop",
   "stations.subAll": "{stations} from every country, the house countries first. Top six: dial {first} to {last} on any speaker",
   "stations.subOne": "{shelf} stations from {country}",
+  "step.asking": "Changing the station ...",
+  "step.houseOff": "The house is off. Nothing was changed.",
+  "step.nowhere": "There is no other station to change to.",
+  "step.stepped": "Another track of {name}.",
+  "step.stillAsking": "The next station has not answered yet. It plays as soon as it does.",
+  "switch.off": "The house is switched off.",
   "toast.notIntegrated": "Not integrated yet",
   "toast.sub": "This button works once the feature is built."
 }
