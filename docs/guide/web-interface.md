@@ -5,11 +5,12 @@ The service serves a web page of its own, made for a phone first and a tablet se
 what the house is playing and which speakers are in multiroom, and lets you browse the station
 library by country and by genre, search it, keep favourites and see the house's own channels. It
 plays a station at a tap, switches the house on and off, steps to the next or previous station and
-turns the volume. It has no login: only computers and phones on the networks you name can open it,
+turns the volume, and switches each speaker on or off, into multiroom or on its own, and louder or
+quieter. It has no login: only computers and phones on the networks you name can open it,
 and everybody who can open it can do all of that. Until you name a network the page is off.
 
-The controls of a single speaker, choosing the rooms to play in, Books and Phone are not built yet
-and show a short "Not integrated yet" note instead.
+Choosing the rooms to play in, Books and Phone are not built yet and show a short "Not integrated
+yet" note instead.
 
 | Now playing                                             | Browse                                        | A genre shelf, filtered by country                      | A country shelf, filtered by genre                          |
 |---------------------------------------------------------|-----------------------------------------------|---------------------------------------------------------|-------------------------------------------------------------|
@@ -162,8 +163,9 @@ page; the page cannot tell them apart.
   playing. The list holds at most 100 stations; a favourite whose station has left the library
   stays listed and says so. Book favourites will be a list of their own on Books.
 - **Own**: the house's own channels, radio and music, by number.
-- **Speakers**: every speaker the service knows, and whether it is in multiroom, playing on its
-  own, or out of multiroom.
+- **Speakers**: every speaker the service knows, whether it is in multiroom, playing on its own,
+  or out of multiroom, whether it is on, and its volume while it is on. A Lifestyle console that
+  `membership.consoles_allowed` does not name is listed with no buttons.
 
 ## What it plays and switches
 
@@ -180,10 +182,10 @@ page; the page cannot tell them apart.
   button of a station that is playing is its stop button and shows the stop picture, and so does the
   main one. The round power button does the same and also switches the house on again, with the
   number it was on. The house switches no speaker on: after a stop, press Play and then switch a
-  speaker on.
-- **A double tap is one tap** on Play, Stop, the power button and the heart: the second press of the
-  same button within half a second of the first does nothing, so it cannot undo the first. Next,
-  previous and the volume buttons take every tap.
+  speaker on, at the speaker or with its power button on the page.
+- **A double tap is one tap** on Play, Stop, the power buttons, the multiroom button of a speaker's
+  row and the heart: the second press of the same button within half a second of the first does
+  nothing, so it cannot undo the first. Next, previous and the volume buttons take every tap.
 - **Off counts against every Play tapped before it**, also one that is still being asked while the
   house is off already: that one no longer switches the house on. One case is left: `switch off` typed
   at the command line while the house is off already changes nothing, so it does not end a Play that
@@ -201,6 +203,17 @@ page; the page cannot tell them apart.
   asked it ("-" when no other speaker is left). A speaker that is off takes the
   change when it next joins, unless nobody could hear it: pressed on with every speaker in multiroom
   at 0 or at 100, the buttons change nothing for the others either.
+- **One speaker's buttons** act on that speaker alone, the way its own keys do:
+
+  | Button       | Speaker off or out of multiroom                                       | In multiroom                                      | On its own                                |
+  |--------------|-----------------------------------------------------------------------|---------------------------------------------------|-------------------------------------------|
+  | Power        | switches it on into multiroom, and a house that is off on with it     | lets it go into standby                           | switches it off                           |
+  | In multiroom | switches it on into multiroom                                         | nothing: it is already                            | takes it back into multiroom              |
+  | On its own   | plays the house's channel on it alone, switching it on                | it leaves the zone and plays that channel alone   | nothing: it is already                    |
+  | - and +      | hidden while it is off                                                | that speaker only, by `web.volume_step`           | that speaker only, by `web.volume_step`   |
+
+  A speaker switched on from the page that has not come on 8 seconds later is named in the log. A
+  speaker the service has not heard from yet is refused until it says whether it is on.
 
 A phone that closes the page, or loses its network, while a station is being asked does not cancel
 it: the station still plays. The page shows the new state a moment later, because the service looks
@@ -240,6 +253,9 @@ computer can use too.
 | `POST /api/v1/step` with `{"steps": 1}` or `{"steps": -1}`    | what came of it, see below                                                                        |
 | `POST /api/v1/switch` with `{"on": true}` or `{"on": false}`  | `{"changed": true}`, or false when the house was already so                                       |
 | `POST /api/v1/volume` with `{"step": 2}`, -10 to 10 and not 0 | 204; the speakers follow on their own                                                             |
+| `POST /api/v1/speakers/{id}/power` with `{"on": true}`        | `{"changed": true}`, or false when the speaker was already so                                     |
+| `POST /api/v1/speakers/{id}/mode` with `{"mode": "alone"}`    | the same; the mode is `multiroom` or `alone`                                                      |
+| `POST /api/v1/speakers/{id}/volume` with `{"step": 2}`        | 204; that speaker alone, -10 to 10 and not 0                                                      |
 
 A `POST` must say `Content-Type: application/json`. For example, from a computer on an allowed
 network:
@@ -272,6 +288,8 @@ A refusal is `{"ok": false, "error": "<code>"}`: `refused` (400, a value the pag
 without the JSON content type), `not_found`, `not_on_the_shelf` and `no_such_number` (404), `full`
 (409, a hundred favourites already), `nobody` (409, a volume step while no speaker is in multiroom),
 `timeout` (408, a request body that did not arrive within 5 seconds), `too_large` (413),
-`misdirected` (421), `busy` (429 while another search runs or four plays and steps are under way, or
+`misdirected` (421), for a speaker `no_such_speaker` (404, an id the house does not know),
+`protected` (423, a console the page may not operate), `off` (409, a volume step for a speaker in
+standby) and `unknown` (409, a speaker that has not said yet whether it is on), `busy` (429 while another search runs or four plays and steps are under way, or
 503 when the house database did not answer within 5 seconds) and `unavailable` (503, for example
 for a play or a step while the service is stopping).

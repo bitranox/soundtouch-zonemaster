@@ -106,8 +106,8 @@ The SoundTouch remote (or the keys on a speaker) controls the whole house, no ap
 ## Web interface
 
 The service serves a web page for phone and tablet: browse the station library by country and by
-genre, search, play a station, keep favorites, switch the house and turn its volume, and see which
-speakers are in multiroom. It is off until `[web] allowed_subnets` names your network.
+genre, search, play a station, keep favorites, switch the house and turn its volume, and switch
+each speaker on or off, into multiroom or on its own, louder or quieter. It is off until `[web] allowed_subnets` names your network.
 
 ![Now playing, on a phone](https://raw.githubusercontent.com/bitranox/soundtouch-zonemaster/main/docs/images/web-interface/now-playing.png)
 
