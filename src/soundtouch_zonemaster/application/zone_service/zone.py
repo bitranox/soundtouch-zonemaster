@@ -1007,7 +1007,10 @@ class ZoneReconcile(VolumeGuard):
         async with self._page_lock(speaker.device_id):
             power = self._power_known(speaker)
             if mode is SpeakerMode.MULTIROOM:
-                changed = speaker.device_id not in self._joined
+                # A joined box flagged out is still in the zone only until the next pass lets it go:
+                # "on its own" flags it and leaves the release to the pass. Clearing the flag before
+                # then keeps it in, so the last press wins.
+                changed = speaker.device_id not in self._joined or speaker.device_id in self._out_of_multiroom
                 if changed:
                     await self._into_multiroom(speaker, power)
                     if power is SpeakerPower.STANDBY:

@@ -8988,6 +8988,24 @@ async def test_a_speaker_put_on_its_own_from_the_page_leaves_the_zone_and_comes_
     assert any(f"page: {PEER} put Bose Studio on its own" in line for line in logs)
 
 
+async def test_in_multiroom_right_after_on_its_own_keeps_the_box_in_the_zone(world: World, tmp_path: Path) -> None:
+    """The last press wins: "on its own" only flags a joined box, so "in multiroom" before the pass clears the flag.
+
+    Nothing between the two calls yields to the pass, so the box is still in the zone when the
+    second arrives: that is the window in which the second used to answer "it was already".
+    """
+    options = _options(world, tmp_path)
+    async with _running(options, []) as service:
+        await _both_wake(world)
+        assert await service.speaker_mode(STUDIO_ID, mode=SpeakerMode.ALONE, asked_by=PEER)
+        assert await service.speaker_mode(STUDIO_ID, mode=SpeakerMode.MULTIROOM, asked_by="192.0.2.8"), "changed"
+        await asyncio.sleep(10 * options.registry_poll_s)  # passes that would let it go
+        assert STUDIO_ID not in out_of_multiroom(options), "the flag was cleared"
+        assert world.studio.bodies_for("/removeZoneSlave") == [], "it was never released"
+        assert STUDIO_IP in _slaves(service), "it stays in the zone"
+        assert len(joins(world.studio)) == 1
+
+
 async def test_a_speaker_in_standby_put_on_its_own_wakes_on_the_house_channel(world: World, tmp_path: Path) -> None:
     """The one path no gesture at the box has: the /select that hands it the channel wakes it."""
     options = _options(world, tmp_path)
