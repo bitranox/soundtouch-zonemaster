@@ -28,7 +28,10 @@ from soundtouch_zonemaster.domain.browse import (
     ShelfRow,
     ShelfSummary,
     SpeakerLine,
+    SpeakerMode,
     SpeakerPower,
+    SpeakerRefusal,
+    SpeakerRefusedError,
     SpeakerState,
 )
 from soundtouch_zonemaster.domain.channellist import Channel
@@ -75,6 +78,8 @@ class FakeHouse:
     """What a play answers; None, as the house answers a number nothing has."""
     heard: bool = True
     """Whether a speaker is in multiroom, which a volume step asks."""
+    speaker_refusal: SpeakerRefusal | None = None
+    """What every speaker request is refused with; None answers it."""
 
     async def page_status(self) -> PageStatus:
         self._ask("status")
@@ -143,6 +148,22 @@ class FakeHouse:
     def turn(self, step: int) -> bool:
         self._ask(f"turn {step:+d}")
         return self.heard
+
+    async def speaker_power(self, device_id: str, *, on: bool, asked_by: str) -> bool:
+        self._speaker(f"power {device_id} {on} {asked_by}", device_id)
+        return on
+
+    async def speaker_mode(self, device_id: str, *, mode: SpeakerMode, asked_by: str) -> bool:
+        self._speaker(f"mode {device_id} {mode.value} {asked_by}", device_id)
+        return False
+
+    def speaker_turn(self, device_id: str, step: int) -> None:
+        self._speaker(f"speaker turn {device_id} {step:+d}", device_id)
+
+    def _speaker(self, what: str, device_id: str) -> None:
+        self._ask(what)
+        if self.speaker_refusal is not None:
+            raise SpeakerRefusedError(self.speaker_refusal, device_id)
 
     def _ask(self, what: str) -> None:
         self.asked.append(what)
@@ -448,6 +469,46 @@ async def test_a_volume_step_nobody_would_hear_is_refused_by_code() -> None:
     assert answer.json() == {"ok": False, "error": "nobody"}
 
 
+async def test_each_speaker_control_reaches_the_house_with_the_id_and_who_asked() -> None:
+    house = FakeHouse()
+    speaker = "/api/v1/speakers/aabbcc0000a1"
+    async with _client(house) as client:
+        powered = await client.post(f"{speaker}/power", json={"on": True})
+        moded = await client.post(f"{speaker}/mode", json={"mode": "alone"})
+        turned = await client.post(f"{speaker}/volume", json={"step": -3})
+    assert (powered.status_code, powered.json()) == (200, {"changed": True})
+    assert (moded.status_code, moded.json()) == (200, {"changed": False})
+    assert turned.status_code == 204
+    assert house.asked == [
+        f"power AABBCC0000A1 True {INSIDE[0]}",
+        f"mode AABBCC0000A1 alone {INSIDE[0]}",
+        "speaker turn AABBCC0000A1 -3",
+    ]
+
+
+@pytest.mark.parametrize("refusal", list(SpeakerRefusal))
+@pytest.mark.parametrize(
+    ("control", "body"), [("power", {"on": False}), ("mode", {"mode": "multiroom"}), ("volume", {"step": 2})]
+)
+async def test_a_speaker_the_house_refuses_is_answered_by_its_code(
+    refusal: SpeakerRefusal, control: str, body: dict[str, object]
+) -> None:
+    status = {"no_such_speaker": 404, "protected": 423, "off": 409, "unknown": 409}[refusal.value]
+    logs: list[str] = []
+    async with _client(FakeHouse(speaker_refusal=refusal), logs=logs) as client:
+        answer = await client.post(f"/api/v1/speakers/AABBCC0000A1/{control}", json=body)
+    assert (answer.status_code, answer.json(), logs) == (status, {"ok": False, "error": refusal.value}, [])
+
+
+@pytest.mark.parametrize("raw", ["AABBCC0000A", "AABBCC0000A1A", "GGBBCC0000A1", "AABBCC0000A%0A"])
+async def test_an_id_no_speaker_can_have_is_no_such_speaker_and_never_asked(raw: str) -> None:
+    house = FakeHouse()
+    async with _client(house) as client:
+        answer = await client.post(f"/api/v1/speakers/{raw}/power", json={"on": True})
+    assert (answer.status_code, answer.json()) == (404, {"ok": False, "error": "no_such_speaker"})
+    assert house.asked == []
+
+
 async def test_a_play_past_the_cap_is_busy_and_no_failure_worth_a_line() -> None:
     logs: list[str] = []
     async with _client(FakeHouse(fail_with=DialsBusyError("four already")), logs=logs) as client:
@@ -474,6 +535,9 @@ _REFUSED_BODIES = {
     "step": ['{"steps": 0}', '{"steps": 2}', '{"steps": -2}', '{"steps": true}', '{"steps": 1.0}', '{"steps": "1"}'],
     "switch": ['{"on": 1}', '{"on": "on"}', '{"on": null}', "{}", '{"off": true}'],
     "volume": ['{"step": 0}', '{"step": 11}', '{"step": -11}', '{"step": true}', '{"step": 1.5}', '{"step": "2"}'],
+    "speakers/AABBCC0000A1/power": ['{"on": 1}', '{"on": "on"}', "{}", '{"on": true, "mode": "alone"}'],
+    "speakers/AABBCC0000A1/mode": ['{"mode": "ALONE"}', '{"mode": "off"}', '{"mode": 1}', "{}", '{"on": true}'],
+    "speakers/AABBCC0000A1/volume": ['{"step": 0}', '{"step": 11}', '{"step": true}', '{"step": "2"}'],
 }
 
 
@@ -492,6 +556,7 @@ async def test_a_body_the_page_never_sends_is_refused(route: str, body: str) -> 
 _CHANGES = [
     ("POST", "/api/v1/play"),
     ("POST", "/api/v1/switch"),
+    ("POST", "/api/v1/speakers/AABBCC0000A1/power"),
     ("PUT", f"/api/v1/favourites/{STATION_ID}/style/11"),
     ("DELETE", f"/api/v1/favourites/{STATION_ID}/style/11"),
 ]

@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from ..domain.alarm import Alarm, AlarmBook, AlarmDay
-    from ..domain.browse import PageStatus, PlayAnswer, SearchHit, ShelfFilter, ShelfPage, ShelfSummary
+    from ..domain.browse import PageStatus, PlayAnswer, SearchHit, ShelfFilter, ShelfPage, ShelfSummary, SpeakerMode
     from ..domain.channellist import Channel, ChannelList
     from ..domain.enums import BoxKey, ChannelEnd, ChannelNotice
     from ..domain.events import SpeakerEvent
@@ -796,6 +796,22 @@ class HouseFace(Protocol):
 
         Not a coroutine: it only queues the writes, so no request ever waits on a speaker.
         """
+        ...
+
+    async def speaker_power(self, device_id: str, *, on: bool, asked_by: str) -> bool:
+        """Switch one speaker on or off; whether that changed anything.
+
+        ``asked_by`` is the browser's address, for the log. Raises ``SpeakerRefusedError`` for a
+        speaker the house does not know, a protected one, or one that has named no source yet.
+        """
+        ...
+
+    async def speaker_mode(self, device_id: str, *, mode: SpeakerMode, asked_by: str) -> bool:
+        """Put one speaker in multiroom or on its own; whether that changed anything. Refused as above."""
+        ...
+
+    def speaker_turn(self, device_id: str, step: int) -> None:
+        """Move one speaker by ``step``; refused as above, and as off while it is in standby."""
         ...
 
 

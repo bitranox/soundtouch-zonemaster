@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING, Annotated, Final
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
-from ...domain.browse import MAX_AFTER, ShelfFilter
+from ...domain.browse import MAX_AFTER, ShelfFilter, SpeakerMode, SpeakerRefusal, SpeakerRefusedError
+from ...domain.device_id import normalized_device_id
 from ...domain.favourites import Favourite
 from ...domain.housevolume import MAX_PAGE_STEP
 from ...domain.library import MAX_NUMBER_DIGITS, SHELF_KEYS, Shelf, ShelfKind
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
     from ...domain.library import LibraryStation
 
 __all__ = [
+    "ModeBody",
     "PlayBody",
     "RefusedError",
     "StepBody",
@@ -35,6 +37,7 @@ __all__ = [
     "VolumeBody",
     "after_or_refuse",
     "body_or_refuse",
+    "device_id_or_refuse",
     "favourite_or_refuse",
     "only_or_refuse",
     "shelf_or_refuse",
@@ -85,6 +88,12 @@ class SwitchBody(_Body):
     on: bool
 
 
+class ModeBody(_Body):
+    """``{"mode": "multiroom"}`` or ``{"mode": "alone"}``."""
+
+    mode: SpeakerMode
+
+
 class VolumeBody(_Body):
     """``{"step": 2}``: how far every speaker in multiroom moves, up or down."""
 
@@ -97,6 +106,14 @@ def body_or_refuse[Body: _Body](model: type[Body], raw: bytes) -> Body:
         return model.model_validate_json(raw)
     except ValidationError:
         raise RefusedError(model.__name__) from None
+
+
+def device_id_or_refuse(raw: str) -> str:
+    """A speaker's id from the path, upper case; ``SpeakerRefusedError`` (404) for one no speaker can have."""
+    device_id = normalized_device_id(raw)
+    if device_id is None:
+        raise SpeakerRefusedError(SpeakerRefusal.NO_SUCH_SPEAKER, raw)
+    return device_id
 
 
 def shelf_or_refuse(kind: str, key: str) -> Shelf:

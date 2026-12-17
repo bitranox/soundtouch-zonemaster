@@ -9,6 +9,7 @@ answers, so no handler carries its own ``try``. The one thing it lets out is the
 import asyncio
 import time
 from datetime import UTC, datetime
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from starlette.applications import Starlette
@@ -16,12 +17,13 @@ from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from ...application.errors import DialsBusyError
-from ...domain.browse import query_or_refuse
+from ...domain.browse import SpeakerRefusal, SpeakerRefusedError, query_or_refuse
 from ...domain.favourites import FavouriteRefusal, FavouriteRefusedError
 from ...domain.library import ShelfKind
 from .guard import PageGuard
 from .lines import OncePer
 from .models import (
+    ModeBody,
     PlayBody,
     RefusedError,
     StepBody,
@@ -30,6 +32,7 @@ from .models import (
     after_or_refuse,
     body_or_refuse,
     channel_json,
+    device_id_or_refuse,
     favourite_json,
     favourite_or_refuse,
     hit_json,
@@ -43,7 +46,7 @@ from .models import (
 from .stops import is_a_stop
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     from starlette.requests import Request
 
@@ -58,7 +61,17 @@ if TYPE_CHECKING:
 __all__ = ["build_app"]
 
 _NO_STORE: Final = {"cache-control": "no-store"}
-_REFUSAL_STATUS: Final = {FavouriteRefusal.FULL: 409, FavouriteRefusal.NOT_ON_THE_SHELF: 404}
+_REFUSAL_STATUS: Final[Mapping[FavouriteRefusal | SpeakerRefusal, int]] = MappingProxyType(
+    {
+        FavouriteRefusal.FULL: 409,
+        FavouriteRefusal.NOT_ON_THE_SHELF: 404,
+        SpeakerRefusal.NO_SUCH_SPEAKER: 404,
+        SpeakerRefusal.PROTECTED: 423,
+        SpeakerRefusal.OFF: 409,
+        SpeakerRefusal.UNKNOWN: 409,
+    }
+)
+"""The page's status for each refusal the house gives; a test holds it to every member of both enums."""
 FAILURE_LINE_EVERY_S: Final = 60.0
 """A failing store is said once a minute per error code, however often the page asks."""
 
@@ -87,6 +100,9 @@ def build_app(
         Route("/api/v1/step", _answering(pages.step, failures=failures), methods=["POST"]),
         Route("/api/v1/switch", _answering(pages.switch, failures=failures), methods=["POST"]),
         Route("/api/v1/volume", _answering(pages.volume, failures=failures), methods=["POST"]),
+        Route("/api/v1/speakers/{id}/power", _answering(pages.speaker_power, failures=failures), methods=["POST"]),
+        Route("/api/v1/speakers/{id}/mode", _answering(pages.speaker_mode, failures=failures), methods=["POST"]),
+        Route("/api/v1/speakers/{id}/volume", _answering(pages.speaker_volume, failures=failures), methods=["POST"]),
     ]
     return PageGuard(Starlette(routes=routes), access=access, address=address, log=log)
 
@@ -181,6 +197,30 @@ class _Routes:
             return _error(409, "nobody")
         return Response(status_code=204, headers=_NO_STORE)
 
+    async def speaker_power(self, request: Request) -> Response:
+        device_id = device_id_or_refuse(str(request.path_params["id"]))
+        asked = body_or_refuse(SwitchBody, await request.body())
+        changed = await self._house.speaker_power(device_id, on=asked.on, asked_by=_peer(request))
+        return _json({"changed": changed})
+
+    async def speaker_mode(self, request: Request) -> Response:
+        device_id = device_id_or_refuse(str(request.path_params["id"]))
+        asked = body_or_refuse(ModeBody, await request.body())
+        changed = await self._house.speaker_mode(device_id, mode=asked.mode, asked_by=_peer(request))
+        return _json({"changed": changed})
+
+    async def speaker_volume(self, request: Request) -> Response:
+        device_id = device_id_or_refuse(str(request.path_params["id"]))
+        asked = body_or_refuse(VolumeBody, await request.body())
+        self._house.speaker_turn(device_id, asked.step)
+        return Response(status_code=204, headers=_NO_STORE)
+
+
+def _peer(request: Request) -> str:
+    """The browser's address, as the log names who asked; the guard has already let it in."""
+    client = request.client
+    return "an unknown peer" if client is None else str(client.host)
+
 
 def _answering(handler: Handler, *, failures: _Failures) -> Handler:
     """``handler``, with what it raises turned into the page's error answers; nothing reaches the house."""
@@ -190,7 +230,7 @@ def _answering(handler: Handler, *, failures: _Failures) -> Handler:
             return await handler(request)
         except RefusedError:
             return _error(400, "refused")
-        except FavouriteRefusedError as exc:
+        except (FavouriteRefusedError, SpeakerRefusedError) as exc:
             return _error(_REFUSAL_STATUS[exc.refusal], exc.refusal.value)
         except DialsBusyError:
             return _error(429, "busy")  # nothing failed, so nothing is logged
