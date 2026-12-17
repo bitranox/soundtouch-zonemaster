@@ -932,17 +932,36 @@ class ZoneReconcile(VolumeGuard):
         await going.stop()
         self._standing_down = None
 
+    def _power_for_the_page(self, device_id: str) -> SpeakerPower:
+        """What the page shows and decides on: the box's last word, or the house's press it has not answered yet.
+
+        POWER toggles, so a press must be counted before the box reports it: a box woken onto a
+        selection that is not one of its presets names no source of its own at all, and a second
+        press read from the old STANDBY would switch it straight back off.
+        """
+        power = power_of(self.policy.last_source(device_id))
+        if power is SpeakerPower.STANDBY and self.policy.is_waking(device_id):
+            return SpeakerPower.ON
+        if power is SpeakerPower.ON and self.policy.is_going_off(device_id):
+            return SpeakerPower.STANDBY
+        return power
+
     def _power_known(self, speaker: Speaker) -> SpeakerPower:
         """On or in standby; a box that has named no source yet is refused, as the page cannot tell which."""
-        power = power_of(self.policy.last_source(speaker.device_id))
+        power = self._power_for_the_page(speaker.device_id)
         if power is SpeakerPower.UNKNOWN:
             raise SpeakerRefusedError(SpeakerRefusal.UNKNOWN, speaker.device_id)
         return power
 
+    def _page_lock(self, device_id: str) -> asyncio.Lock:
+        """The lock one box's page requests take in turn, so two never decide from the same reading."""
+        return self._page_box_locks.setdefault(device_id, asyncio.Lock())
+
     async def _switch_one(self, speaker: Speaker, *, on: bool, asked_by: str) -> bool:
         """Switch one box on or off for the web page; whether anything changed."""
-        power = self._power_known(speaker)
-        changed = await (self._switch_on(speaker, power) if on else self._switch_off(speaker, power))
+        async with self._page_lock(speaker.device_id):
+            power = self._power_known(speaker)
+            changed = await (self._switch_on(speaker, power) if on else self._switch_off(speaker, power))
         word = "on" if on else "off"
         self.log(
             "page", f"page: {asked_by} switched {speaker.name} {word}" + ("" if changed else f": it was {word} already")
@@ -981,15 +1000,16 @@ class ZoneReconcile(VolumeGuard):
 
     async def _put_in_mode(self, speaker: Speaker, *, mode: SpeakerMode, asked_by: str) -> bool:
         """In multiroom or on its own, for the web page; whether anything changed."""
-        power = self._power_known(speaker)
-        if mode is SpeakerMode.MULTIROOM:
-            changed = speaker.device_id not in self._joined
-            if changed:
-                await self._into_multiroom(speaker, power)
-                if power is SpeakerPower.STANDBY:
-                    self._watch_it_come_on(speaker, asked_by)
-        else:
-            changed = await self._on_its_own_for_the_page(speaker, power)
+        async with self._page_lock(speaker.device_id):
+            power = self._power_known(speaker)
+            if mode is SpeakerMode.MULTIROOM:
+                changed = speaker.device_id not in self._joined
+                if changed:
+                    await self._into_multiroom(speaker, power)
+                    if power is SpeakerPower.STANDBY:
+                        self._watch_it_come_on(speaker, asked_by)
+            else:
+                changed = await self._on_its_own_for_the_page(speaker, power)
         where = "in multiroom" if mode is SpeakerMode.MULTIROOM else "on its own"
         already = "" if changed else ": it was already"
         self.log("page", f"page: {asked_by} put {speaker.name} {where}{already}")
@@ -1031,6 +1051,7 @@ class ZoneReconcile(VolumeGuard):
                 self.log("zone", f"{speaker.name} was switched off from the page; released it")
                 return True
         await self.ports.press_key(speaker.ip, BoxKey.POWER)
+        self.policy.pressed_off(speaker.device_id, at=time.time())
         return True
 
     def _watch_it_come_on(self, speaker: Speaker, asked_by: str) -> None:

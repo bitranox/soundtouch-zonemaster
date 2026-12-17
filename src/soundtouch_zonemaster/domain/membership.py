@@ -84,6 +84,12 @@ class _Heard:
     """
     remembered: bool = False
     """Set only by :meth:`Membership.restore`, and cleared by the first source the box names."""
+    pressed_off_at: float | None = None
+    """When the house last pressed this box's POWER key to switch it off, or ``None``.
+
+    Set by :meth:`Membership.pressed_off` and cleared by the next source the box names, whatever it
+    is: that report says what the press did.
+    """
     let_go: bool = False
     """The house dissolved its zone under this box, which has not said since what became of it."""
 
@@ -118,6 +124,7 @@ class Membership:
         heard.last_seen = event.received_at
         if event.source is None:
             return
+        heard.pressed_off_at = None
         if event.source == SourceName.LOCAL_INTERNET_RADIO:
             # Internet radio is the one source that may BEGIN a wake and the one that may not end
             # one. It begins it because that is what a box switched on names first, its own last
@@ -165,6 +172,31 @@ class Membership:
         heard = self._heard.get(device_id)
         if heard is not None:
             heard.woke_at = at
+
+    def pressed_off(self, device_id: str, *, at: float) -> None:
+        """The house pressed POWER at this box to switch it off, and the box has not said so yet.
+
+        POWER toggles, so until the box reports, the press is the only evidence it is going to
+        standby: :meth:`is_going_off` answers it for :data:`WAKE_WINDOW_S`, which is far longer
+        than a box takes to report its standby and short enough that a lost press does not leave
+        the box read as off while it plays. A wake it was still in is over: it was switched off.
+        """
+        heard = self._heard.get(device_id)
+        if heard is not None:
+            heard.pressed_off_at = at
+            heard.woke_at = None
+
+    def is_waking(self, device_id: str) -> bool:
+        """Whether this box still reads STANDBY while a wake noted for it is live: it is coming on."""
+        heard = self._heard.get(device_id)
+        return heard is not None and heard.source == SourceName.STANDBY and self._still_waking(heard)
+
+    def is_going_off(self, device_id: str) -> bool:
+        """Whether this box names a source other than STANDBY while the house's press to switch it off is recent."""
+        heard = self._heard.get(device_id)
+        if heard is None or heard.pressed_off_at is None or heard.source == SourceName.STANDBY:
+            return False
+        return self.now() - heard.pressed_off_at <= self.wake_window_s
 
     def seen(self, device_id: str, *, at: float) -> None:
         """Note that a speaker is there, and nothing about what it is playing.

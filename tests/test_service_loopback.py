@@ -8858,6 +8858,78 @@ async def test_a_speaker_switched_on_from_the_page_wakes_on_its_key_and_switches
     assert not any("did not come on" in line for line in logs)
 
 
+ONE_POWER_PRESS: Final = [
+    '<key state="press" sender="Gabbo">POWER</key>',
+    '<key state="release" sender="Gabbo">POWER</key>',
+]
+"""What one tap of the POWER key sends; a second tap of the toggle undoes the first."""
+
+
+async def test_two_page_power_ons_at_once_press_the_power_key_once(world: World, tmp_path: Path) -> None:
+    """POWER toggles, so two browsers asking at once must not both decide from the same standby."""
+    options = _options(world, tmp_path)
+    async with _running(options, []) as service:
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "the studio answered that it is in standby")
+        changed = await asyncio.gather(
+            service.speaker_power(STUDIO_ID, on=True, asked_by=PEER),
+            service.speaker_power(STUDIO_ID, on=True, asked_by="192.0.2.8"),
+        )
+        await eventually(lambda: len(joins(world.studio)) == 1, "it came on and was taken into the zone")
+        assert world.studio.bodies_for("/key") == ONE_POWER_PRESS
+        assert sorted(changed) == [False, True], "one switched it on, the other found it on"
+
+
+async def test_a_second_page_power_on_before_the_box_reported_presses_nothing(world: World, tmp_path: Path) -> None:
+    """A box woken onto a non-preset says nothing of its own: the house's wake is what says it is on."""
+    options = _options(world, tmp_path)
+    world.studio.power_report_held = asyncio.Event()
+    async with _running(options, []) as service:
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "the studio answered that it is in standby")
+        assert await service.speaker_power(STUDIO_ID, on=True, asked_by=PEER)
+        await asyncio.sleep(0.6)
+        assert service.policy.is_asleep(STUDIO_ID), "the box has not said it is on"
+        lines = {line.device_id: line for line in (await service.page_status()).speakers}
+        assert lines[STUDIO_ID].power is SpeakerPower.ON, "the page shows what it decides on"
+        assert not await service.speaker_power(STUDIO_ID, on=True, asked_by=PEER), "on already"
+        assert world.studio.bodies_for("/key") == ONE_POWER_PRESS
+        world.studio.power_report_held.set()
+
+
+async def _playing_its_own_station(world: World, service: ZoneService) -> None:
+    """The studio is on with its own station and the house is off, so no zone holds it."""
+    world.studio.now_playing = now_playing_document(device_id=STUDIO_ID, source=RADIO)
+    await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+    await eventually(lambda: service.policy.last_source(STUDIO_ID) == RADIO, "the studio said it plays")
+
+
+async def test_two_page_power_offs_at_once_press_the_power_key_once(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    _flip(options, on=False)
+    async with _running(options, []) as service:
+        await _playing_its_own_station(world, service)
+        changed = await asyncio.gather(
+            service.speaker_power(STUDIO_ID, on=False, asked_by=PEER),
+            service.speaker_power(STUDIO_ID, on=False, asked_by="192.0.2.8"),
+        )
+        assert world.studio.bodies_for("/key") == ONE_POWER_PRESS
+        assert sorted(changed) == [False, True], "one switched it off, the other found it off"
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "it went to standby and said so")
+
+
+async def test_a_second_page_power_off_before_the_box_reported_presses_nothing(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    _flip(options, on=False)
+    world.studio.power_report_held = asyncio.Event()
+    async with _running(options, []) as service:
+        await _playing_its_own_station(world, service)
+        assert await service.speaker_power(STUDIO_ID, on=False, asked_by=PEER)
+        await asyncio.sleep(0.6)
+        assert service.policy.last_source(STUDIO_ID) == RADIO, "the box has not said it went to standby"
+        assert not await service.speaker_power(STUDIO_ID, on=False, asked_by=PEER), "off already"
+        assert world.studio.bodies_for("/key") == ONE_POWER_PRESS
+        world.studio.power_report_held.set()
+
+
 async def test_a_speaker_that_does_not_come_on_is_said_once_with_who_asked(world: World, tmp_path: Path) -> None:
     options = _options(world, tmp_path)
     world.studio.power_key_works = False

@@ -333,6 +333,11 @@ class ServiceState:
         only because asyncio keeps a weak reference to a task, so one nobody holds can be
         collected while it is still fetching.
         """
+        self._page_box_locks: dict[str, asyncio.Lock] = {}
+        """One lock per box the page has switched or moved, taken around reading its power and acting on it.
+
+        POWER toggles: two requests for one box that both read standby before either pressed would
+        press twice and leave it off. One entry per listed box, so it stays as small as the house."""
         self._page_dials: set[asyncio.Task[object]] = set()
         """The plays and steps the web page has under way, counted so that it can only have a few."""
         self._page_steps = asyncio.Lock()

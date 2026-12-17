@@ -29,7 +29,6 @@ from ...domain.browse import (
     SpeakerPower,
     SpeakerRefusal,
     SpeakerRefusedError,
-    power_of,
     speaker_lines,
 )
 from ...domain.channellist import reserved_for_the_library
@@ -102,7 +101,7 @@ class PageAnswers(KeyReading):
         """
         if self._is_protected(speaker):
             return BoxReading(name=speaker.name, power=SpeakerPower.UNKNOWN, volume=None, protected=True)
-        power = power_of(self.policy.last_source(speaker.device_id))
+        power = self._power_for_the_page(speaker.device_id)
         level = self._muted.get(speaker.device_id, self._house_volume.level_of(speaker.device_id))
         return BoxReading(name=speaker.name, power=power, volume=level if power is SpeakerPower.ON else None)
 

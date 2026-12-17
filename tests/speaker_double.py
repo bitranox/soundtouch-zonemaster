@@ -332,6 +332,12 @@ class FakeSpeaker:
 
         False stands for a box that took the request and stayed as it was, which is what the house
         must notice and say when it asked the box to come on."""
+        self.power_report_held: asyncio.Event | None = None
+        """When set to an Event, a POWER press moves the box at once and REPORTS it only once the test sets it.
+
+        A box woken onto a selection that is not one of its presets names no source of its own at
+        all, so the house can go on reading STANDBY for a box that is on. A test that must see what
+        the house does in that gap holds the report."""
         self.notify_port = notify_port
         self.connections = 0
         """How many times something opened the notification channel; a reconnect counts again."""
@@ -568,6 +574,8 @@ class FakeSpeaker:
             source = SourceName.STANDBY
             self.zone_master = None
         self.now_playing = now_playing_document(device_id=self.device_id, source=source)
+        if self.power_report_held is not None:
+            await self.power_report_held.wait()
         await self._tell_the_watchers(now_playing_frame(device_id=self.device_id, source=source))
 
     async def _echo_the_select(self) -> None:

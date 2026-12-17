@@ -501,3 +501,47 @@ def test_a_box_switched_off_from_the_zone_is_out_before_its_standby_report() -> 
     assert policy.is_asleep(SPEAKER_ID)
     policy.observe(playing(SourceName.LOCAL_INTERNET_RADIO, SPEAKER_ID, at=clock.t))
     assert not policy.is_asleep(SPEAKER_ID), "whatever the box names next replaces it"
+
+
+def test_a_box_woken_by_the_house_is_waking_until_it_reports_or_the_window_ends() -> None:
+    """POWER toggles: until the box answers, the wake is what says it is coming on."""
+    clock = FakeClock()
+    policy = _policy(clock)
+    policy.observe(playing(SourceName.STANDBY, SPEAKER_ID, at=clock.t))
+    assert not policy.is_waking(SPEAKER_ID)
+    policy.woke(SPEAKER_ID, at=clock.t)
+    clock.advance(WAKE_WINDOW_S)
+    assert policy.is_waking(SPEAKER_ID)
+    clock.advance(0.01)
+    assert not policy.is_waking(SPEAKER_ID), "a press nobody answered stops counting"
+
+    policy.woke(SPEAKER_ID, at=clock.t)
+    policy.observe(playing(SourceName.STANDBY, SPEAKER_ID, at=clock.t))
+    assert not policy.is_waking(SPEAKER_ID), "a box that says standby after the press is asleep"
+
+
+def test_a_box_the_house_pressed_off_is_going_off_until_it_names_a_source_or_the_window_ends() -> None:
+    clock = FakeClock()
+    policy = _policy(clock)
+    policy.observe(playing(SourceName.LOCAL_INTERNET_RADIO, SPEAKER_ID, at=clock.t))
+    assert not policy.is_going_off(SPEAKER_ID)
+    policy.pressed_off(SPEAKER_ID, at=clock.t)
+    clock.advance(WAKE_WINDOW_S)
+    assert policy.is_going_off(SPEAKER_ID)
+    clock.advance(0.01)
+    assert not policy.is_going_off(SPEAKER_ID), "a lost press does not leave a playing box read as off"
+
+    policy.pressed_off(SPEAKER_ID, at=clock.t)
+    policy.observe(playing(SourceName.LOCAL_INTERNET_RADIO, SPEAKER_ID, at=clock.t))
+    assert not policy.is_going_off(SPEAKER_ID), "the box's next word says what the press did"
+
+
+def test_a_box_pressed_off_during_its_wake_is_no_longer_taken_in() -> None:
+    clock = FakeClock()
+    policy = _policy(clock)
+    policy.observe(playing(SourceName.STANDBY, SPEAKER_ID, at=clock.t))
+    policy.woke(SPEAKER_ID, at=clock.t)
+    assert policy.target_members([speaker()]) == frozenset({SPEAKER_ID})
+    policy.pressed_off(SPEAKER_ID, at=clock.t)
+    assert policy.target_members([speaker()]) == frozenset()
+    assert not policy.is_waking(SPEAKER_ID)
