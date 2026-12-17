@@ -24,8 +24,10 @@ All notable changes to this project are documented here. The format follows
   (switching on a house that is off), lets a speaker in multiroom go into standby, and switches off
   one playing on its own; In multiroom and On its own put it in or out of the zone, a speaker on its
   own playing the house's channel; - and + move that speaker alone and are hidden while it is off.
-  Each speaker's power button says On, Off or Unknown (a speaker that has not said yet), and the
-  Speakers screen counts the speakers that are on and those in multiroom.
+  Each speaker's power button says On, Off or Unknown (a speaker that has not said yet, asked again
+  at every registry read), and the Speakers screen counts the speakers that are on and those in
+  multiroom. Before it presses a speaker's power key the page asks the speaker what it plays, so a
+  speaker switched at its own key while nobody heard it is not switched the wrong way.
   A Lifestyle console that `membership.consoles_allowed` does not name is listed with no buttons.
 - `POST /api/v1/speakers/{id}/power`, `/mode` and `/volume` in the page's JSON API, refused as
   `no_such_speaker` (404), `protected` (423), `off` and `unknown` (409), and each speaker's `id`,
