@@ -975,7 +975,7 @@ async def test_dialling_the_channel_the_zone_is_already_on_starts_no_second_stre
     async with _running(options, logs) as service:
         await _both_wake(world)
         await _press_preset(world.studio, STUDIO_ID, 2)
-        await eventually(lambda: _playing(service).endswith("?c=2"), "the zone moved to channel 2")
+        await eventually(lambda: (_station_url(service) or "").endswith("?c=2"), "the zone moved to channel 2")
         fetched = len(world.fetches)
 
         await _press_preset(world.studio, STUDIO_ID, 2)
@@ -2242,7 +2242,7 @@ async def test_a_two_digit_number_changes_the_channel_for_the_whole_zone(world: 
 
         await _press_preset(world.studio, STUDIO_ID, 1)
         await _press_preset(world.studio, STUDIO_ID, 2)
-        await eventually(lambda: _playing(service).endswith("?c=12"), "the zone moved to channel 12")
+        await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the zone moved to channel 12")
 
 
 async def test_an_intermediate_digit_touches_nothing(world: World, tmp_path: Path) -> None:
@@ -2486,7 +2486,9 @@ async def test_a_four_digit_number_survives_a_thumb_slower_than_the_window(world
             await asyncio.sleep(0.3)
 
         await eventually(lambda: any("dialled 1113" in line for line in logs), "the four presses were one number")
-        await eventually(lambda: _playing(service).endswith("?c=1113"), "and the house moved to that channel")
+        await eventually(
+            lambda: (_station_url(service) or "").endswith("?c=1113"), "and the house moved to that channel"
+        )
         assert not [line for line in logs if "dialled 111:" in line], "it was never read as a three-digit number"
 
 
@@ -2542,7 +2544,7 @@ async def test_a_dialled_channel_survives_a_restart(world: World, tmp_path: Path
         await _both_wake(world)
         await _press_preset(world.studio, STUDIO_ID, 1)
         await _press_preset(world.studio, STUDIO_ID, 2)
-        await eventually(lambda: _playing(service).endswith("?c=12"), "the zone moved to channel 12")
+        await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the zone moved to channel 12")
 
     await eventually(lambda: _state_of(options).channel == "12", "it was written down")
 
@@ -2568,7 +2570,7 @@ async def test_a_press_on_one_box_does_not_join_the_number_another_box_is_dialli
         await _press_preset(world.studio, STUDIO_ID, 1)
         await _press_preset(world.hallway, HALLWAY_ID, 1)
         await _press_preset(world.studio, STUDIO_ID, 2)
-        await eventually(lambda: _playing(service).endswith("?c=12"), "the studio dialled 12")
+        await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the studio dialled 12")
 
     assert not any("11" in line and "dial" in line for line in logs), "the two boxes never merged into 11"
 
@@ -2589,7 +2591,7 @@ async def test_next_steps_one_channel_and_counts_only_the_press(world: World, tm
 
         await _forward_key(STUDIO_IP, KeyName.NEXT_TRACK, KeyState.PRESS)
         await _forward_key(STUDIO_IP, KeyName.NEXT_TRACK, KeyState.RELEASE)
-        await eventually(lambda: _playing(service).endswith("?c=12"), "one press stepped one channel")
+        await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "one press stepped one channel")
 
         assert not any("+2" in line for line in logs), "the release was not counted as a second press"
 
@@ -2602,9 +2604,9 @@ async def test_next_wraps_round_the_end_of_the_list(world: World, tmp_path: Path
     async with _running(options, logs) as service:
         await _both_wake(world)
         await _forward_key(STUDIO_IP, KeyName.NEXT_TRACK, KeyState.PRESS)
-        await eventually(lambda: _playing(service).endswith("?c=12"), "it stepped to the second channel")
+        await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "it stepped to the second channel")
         await _forward_key(STUDIO_IP, KeyName.NEXT_TRACK, KeyState.PRESS)
-        await eventually(lambda: _playing(service).endswith("?c=1"), "and wrapped back to the first")
+        await eventually(lambda: (_station_url(service) or "").endswith("?c=1"), "and wrapped back to the first")
 
 
 # --- M2: a held thumb steers the rotation ---------------------------------------------------------
@@ -2692,15 +2694,17 @@ async def test_next_skips_a_channel_a_thumbs_down_took_out(world: World, tmp_pat
     async with _running(options, logs) as service:
         await _both_wake(world)
         await _forward_key(STUDIO_IP, KeyName.NEXT_TRACK, KeyState.PRESS)
-        await eventually(lambda: _playing(service).endswith("?c=12"), "it stepped to the second channel")
+        await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "it stepped to the second channel")
 
         await _hold_key(STUDIO_IP, KeyName.THUMBS_DOWN)
         await eventually(lambda: _channels_of(options).rotation_numbers() == ("1", "13"), "12 was taken out")
 
         await _forward_key(STUDIO_IP, KeyName.PREV_TRACK, KeyState.PRESS)
-        await eventually(lambda: _playing(service).endswith("?c=1"), "previous from it went to the one before")
+        await eventually(
+            lambda: (_station_url(service) or "").endswith("?c=1"), "previous from it went to the one before"
+        )
         await _forward_key(STUDIO_IP, KeyName.NEXT_TRACK, KeyState.PRESS)
-        await eventually(lambda: _playing(service).endswith("?c=13"), "and next skipped over it")
+        await eventually(lambda: (_station_url(service) or "").endswith("?c=13"), "and next skipped over it")
 
 
 async def test_thumbs_up_puts_the_channel_back_into_the_rotation(world: World, tmp_path: Path) -> None:
@@ -3557,7 +3561,7 @@ async def test_a_calibrated_window_is_what_a_restart_dials_with(world: World, tm
         await asyncio.sleep(0.9)
         await _press_preset(world.studio, STUDIO_ID, 2)
         await eventually(
-            lambda: _playing(service).endswith("?c=12"),
+            lambda: (_station_url(service) or "").endswith("?c=12"),
             "the two presses were read as one number, which only the calibrated window makes them",
         )
 
@@ -3715,7 +3719,7 @@ async def test_a_calibration_the_database_refuses_is_said_once_and_the_house_goe
 
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the service still dials")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the service still dials")
     finally:
         gate.set()
 
@@ -3868,7 +3872,7 @@ async def test_a_box_left_on_an_old_stream_is_put_back_by_the_next_pass(world: W
         # The zone moves. Only the driven channel - the newer one - is told.
         await _press_preset(world.studio, STUDIO_ID, 1)
         await _press_preset(world.studio, STUDIO_ID, 2)
-        await eventually(lambda: _playing(service).endswith("?c=12"), "the zone moved to channel 12")
+        await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the zone moved to channel 12")
 
         # And now the driven channel ends, which leaves the box driven on the older one.
         newer_writer.close()
@@ -3919,7 +3923,7 @@ async def test_a_box_that_hangs_up_in_the_middle_of_being_put_back_costs_the_hou
         _newer_reader, newer_writer = await open_transport(MASTER)
         await _press_preset(world.studio, STUDIO_ID, 1)
         await _press_preset(world.studio, STUDIO_ID, 2)
-        await eventually(lambda: _playing(service).endswith("?c=12"), "the zone moved to channel 12")
+        await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the zone moved to channel 12")
         newer_writer.close()
         with contextlib.suppress(ConnectionError):
             await newer_writer.wait_closed()
@@ -3934,7 +3938,7 @@ async def test_a_box_that_hangs_up_in_the_middle_of_being_put_back_costs_the_hou
         # The house is still held: a press after the hang-up still moves the whole zone.
         await asyncio.sleep(1.5)
         await _press_preset(world.studio, STUDIO_ID, 1)
-        await eventually(lambda: _playing(service).endswith("?c=1"), "the zone still answers a press")
+        await eventually(lambda: (_station_url(service) or "").endswith("?c=1"), "the zone still answers a press")
         # And the hang-up really landed inside the switch, rather than before it began or after
         # its PLAY - either of which would pass the press above without the defect ever arising.
         assert any("gone in the middle of a station change" in line for line in logs)
@@ -4112,7 +4116,7 @@ async def test_a_dialled_mpd_channel_is_loaded_before_the_house_is_moved_onto_it
 
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the zone moved to channel 12")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the zone moved to channel 12")
 
             assert fake.seen[:4] == ["clear", "repeat 1", 'load "hoerbuecher"', "play 0"], fake.seen
             assert fake.first_command_at is not None, "mpd was never asked for anything"
@@ -4208,7 +4212,7 @@ async def test_a_connection_mpd_closed_is_replaced_before_the_next_exchange_not_
 
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the zone moved to channel 12")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the zone moved to channel 12")
             assert fake.connections == 1, "one channel needed one connection"
 
             # The idle timeout, which from out here is indistinguishable from MPD restarting.
@@ -4217,7 +4221,7 @@ async def test_a_connection_mpd_closed_is_replaced_before_the_next_exchange_not_
 
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 3)
-            await eventually(lambda: _playing(service).endswith("?c=13"), "the zone moved to channel 13")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=13"), "the zone moved to channel 13")
             await eventually(lambda: fake.connections == 2, "a fresh connection was opened for it")
             assert fake.seen[-4:] == ["clear", "repeat 1", 'load "kindermusik"', "play 0"], fake.seen
             assert not any("did not take it" in line for line in logs), (
@@ -4411,7 +4415,9 @@ async def test_an_mpd_that_cannot_be_reached_at_all_is_said_by_name_and_costs_no
 
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the zone moved onto it regardless")
+            await eventually(
+                lambda: (_station_url(service) or "").endswith("?c=12"), "the zone moved onto it regardless"
+            )
             await eventually(lambda: any("did not take it" in line for line in logs), "it said mpd could not be asked")
 
 
@@ -4453,7 +4459,7 @@ async def test_next_inside_an_mpd_channel_steps_the_file_and_not_the_channel(wor
             await _both_wake(world)
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the zone is on the MPD channel")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the zone is on the MPD channel")
             fetched = len(world.fetches)
 
             await _tap_key(STUDIO_IP, KeyName.NEXT_TRACK)
@@ -4474,7 +4480,7 @@ async def test_previous_inside_an_mpd_channel_steps_the_file_backwards(world: Wo
             await _both_wake(world)
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the zone is on the MPD channel")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the zone is on the MPD channel")
 
             await _tap_key(STUDIO_IP, KeyName.PREV_TRACK)
             await eventually(lambda: "play 1" in fake.seen, "mpd was asked for the file before the third")
@@ -4552,21 +4558,21 @@ async def test_leaving_a_stop_channel_that_ran_out_forgets_the_place_so_it_start
         async with _running(options, []) as service:
             await _on_the_mpd_channel(world, service)
             await _press_preset(world.studio, STUDIO_ID, 1)
-            await eventually(lambda: _playing(service).endswith("?c=1"), "the house left the book")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=1"), "the house left the book")
             assert positions_of(options) == {"12": AT_61_5}, "precondition: a real place was written down"
 
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the house came back to the book")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the house came back to the book")
             fake.status_lines = list(RAN_OUT_WITH_5)
             await _press_preset(world.studio, STUDIO_ID, 1)
-            await eventually(lambda: _playing(service).endswith("?c=1"), "and left it after it ran out")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=1"), "and left it after it ran out")
             await eventually(lambda: positions_of(options) == {}, "the place is forgotten")
 
             before = len(fake.seen)
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the house came back again")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the house came back again")
             assert "play 0" in fake.seen[before:], "and the book starts from the beginning"
 
 
@@ -4578,15 +4584,15 @@ async def test_leaving_a_wrap_channel_that_says_it_stopped_keeps_the_place(world
         async with _running(options, []) as service:
             await _on_the_mpd_channel(world, service)
             await _press_preset(world.studio, STUDIO_ID, 1)
-            await eventually(lambda: _playing(service).endswith("?c=1"), "the house left the channel")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=1"), "the house left the channel")
             assert positions_of(options) == {"12": AT_61_5}, "precondition: a real place was written down"
 
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the house came back")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the house came back")
             fake.status_lines = list(RAN_OUT_WITH_5)
             await _press_preset(world.studio, STUDIO_ID, 1)
-            await eventually(lambda: _playing(service).endswith("?c=1"), "and left it again")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=1"), "and left it again")
 
             assert positions_of(options) == {"12": AT_61_5}, "the real place is still there"
 
@@ -4604,7 +4610,7 @@ async def test_next_on_a_radio_channel_still_steps_the_channel(world: World, tmp
             assert _playing(service).endswith("?c=1"), "it starts on the lowest channel, which is radio"
 
             await _tap_key(STUDIO_IP, KeyName.NEXT_TRACK)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "one press stepped one channel")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "one press stepped one channel")
 
             assert not [line for line in fake.seen if line.startswith("play ") and line != "play 0"], (
                 "a step on a radio channel is a CHANNEL step, not a file one"
@@ -4653,7 +4659,7 @@ async def test_a_step_after_a_dropped_connection_reopens_instead_of_reporting_no
             await _both_wake(world)
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the zone is on the MPD channel")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the zone is on the MPD channel")
 
             await _tap_key(STUDIO_IP, KeyName.NEXT_TRACK)
             await eventually(lambda: fake.seen.count("play 3") == 1, "the first step reached mpd")
@@ -4684,10 +4690,12 @@ async def test_leaving_an_mpd_channel_writes_down_how_far_into_it_the_house_got(
             await _both_wake(world)
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the zone is on the MPD channel")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the zone is on the MPD channel")
 
             await _press_preset(world.studio, STUDIO_ID, 1)
-            await eventually(lambda: _playing(service).endswith("?c=1"), "the house left it for the radio one")
+            await eventually(
+                lambda: (_station_url(service) or "").endswith("?c=1"), "the house left it for the radio one"
+            )
             await eventually(lambda: positions_of(options) == {"12": AT_61_5}, "the position was written down")
 
 
@@ -4922,7 +4930,7 @@ async def test_a_store_that_cannot_save_state_does_not_stop_the_dissolve(world: 
             await _both_wake(world)
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the zone is on the MPD channel")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the zone is on the MPD channel")
 
             store.saving_state_fails = True
             _flip(options, on=False)
@@ -4989,7 +4997,7 @@ async def test_a_database_that_hangs_at_the_stop_does_not_keep_the_zone_from_bei
             await _both_wake(world)
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the zone is on the MPD channel")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the zone is on the MPD channel")
 
             store.save_gate = gate
             store.saving_state_fails = True
@@ -5254,7 +5262,7 @@ async def test_the_position_survives_a_restart_and_the_book_goes_on_where_it_sto
             await _both_wake(world)
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(first).endswith("?c=12"), "the zone is on the MPD channel")
+            await eventually(lambda: (_station_url(first) or "").endswith("?c=12"), "the zone is on the MPD channel")
 
         # The run has ended, so nothing is still on its way: the stand-down is in run()'s finally.
         assert positions_of(options) == {"12": AT_61_5}, "the stand-down wrote it down"
@@ -5287,21 +5295,21 @@ async def test_a_stopped_mpd_does_not_overwrite_a_real_position_with_the_start_o
             await _both_wake(world)
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the zone is on the MPD channel")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the zone is on the MPD channel")
             await _press_preset(world.studio, STUDIO_ID, 1)
             # On the STATION rather than on the state file, because the file is written first: a
             # wait on it returns while the channel change is still on its way, and the presses
             # below then land inside the window still open here and become one long number.
-            await eventually(lambda: _playing(service).endswith("?c=1"), "the house left the book")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=1"), "the house left the book")
             assert positions_of(options) == {"12": AT_61_5}, "a real position was written down"
 
             # Now MPD is stopped, which is what it looks like after somebody restarted it.
             fake.status_lines = ["state: stop"]
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the house came back to the book")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the house came back to the book")
             await _press_preset(world.studio, STUDIO_ID, 1)
-            await eventually(lambda: _playing(service).endswith("?c=1"), "and left it again")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=1"), "and left it again")
 
             assert positions_of(options) == {"12": AT_61_5}, "the real position is still there"
 
@@ -5311,7 +5319,7 @@ async def test_a_stopped_mpd_does_not_overwrite_a_real_position_with_the_start_o
             # Measured: without this the guard could be deleted and this test still passed.
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the service is still dialling")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the service is still dialling")
 
 
 async def test_a_box_woken_onto_a_selection_that_is_no_preset_is_still_taken_in(world: World, tmp_path: Path) -> None:
@@ -5391,15 +5399,19 @@ async def test_the_house_comes_back_to_the_file_it_left_and_not_the_first_one(wo
             await _both_wake(world)
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the zone is on the MPD channel")
+            await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the zone is on the MPD channel")
 
             await _press_preset(world.studio, STUDIO_ID, 1)
-            await eventually(lambda: _playing(service).endswith("?c=1"), "the house left it for the radio one")
+            await eventually(
+                lambda: (_station_url(service) or "").endswith("?c=1"), "the house left it for the radio one"
+            )
             before = len(fake.seen)
 
             await _press_preset(world.studio, STUDIO_ID, 1)
             await _press_preset(world.studio, STUDIO_ID, 2)
-            await eventually(lambda: _playing(service).endswith("?c=12"), "the house came back to the MPD channel")
+            await eventually(
+                lambda: (_station_url(service) or "").endswith("?c=12"), "the house came back to the MPD channel"
+            )
             await eventually(lambda: "seek 2 41.500" in fake.seen[before:], "the file and the offset were asked for")
 
             asked = [line for line in fake.seen[before:] if line.startswith(("seek ", "play "))]
@@ -5430,7 +5442,7 @@ async def test_a_held_step_key_acts_once_at_the_threshold_and_not_again_at_the_r
 
         await _hold_key(STUDIO_IP, KeyName.NEXT_TRACK, threshold_s=options.hold_threshold_s)
 
-        await eventually(lambda: _playing(service).endswith("?c=12"), "the held key stepped the channel")
+        await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the held key stepped the channel")
         assert [line for line in logs if "held NEXT_TRACK" in line] != [], (
             "a live run has to be able to see which gesture the house read"
         )
@@ -5457,7 +5469,7 @@ async def test_a_step_key_tapped_slower_than_the_window_steps_once(world: World,
         assert _playing(service).endswith("?c=1")
 
         await _press_for(STUDIO_IP, KeyName.NEXT_TRACK, seconds=0.75)
-        await eventually(lambda: _playing(service).endswith("?c=12"), "the tap stepped the channel")
+        await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the tap stepped the channel")
         # A deliberate bare sleep: past the threshold and a window after it, so a second step
         # would have acted by now.
         await asyncio.sleep(options.hold_threshold_s + 0.5)
@@ -5652,7 +5664,9 @@ async def test_leaving_a_directory_channel_remembers_the_file_by_name(world: Wor
         async with _running(options, []) as service:
             await _on_the_mpd_channel(world, service)
             await _press_preset(world.studio, STUDIO_ID, 1)
-            await eventually(lambda: _playing(service).endswith("?c=1"), "the house left it for the radio one")
+            await eventually(
+                lambda: (_station_url(service) or "").endswith("?c=1"), "the house left it for the radio one"
+            )
             await eventually(
                 lambda: positions_of(options) == {"12": Place(track=2, seconds=61.5, file="Buch/Bonus/01.mp3")},
                 "the place was written down with the file's name",
@@ -5776,7 +5790,7 @@ async def test_a_window_changed_mid_number_waits_until_that_number_is_read(world
         await eventually(lambda: _said(logs, "the dialling window is 0.5 s, set by cli"), "it took it")
         await asyncio.sleep(1.0)
         await _press_preset(world.studio, STUDIO_ID, 2)
-        await eventually(lambda: _playing(service).endswith("?c=12"), "still one number, 12")
+        await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "still one number, 12")
 
 
 async def test_a_hold_changed_while_a_key_is_down_decides_the_next_hold(world: World, tmp_path: Path) -> None:
@@ -5808,7 +5822,7 @@ async def test_a_hold_changed_while_a_key_is_down_decides_the_next_hold(world: W
         assert loop.time() < pressed_at + 1.0, "the control: taken in while the key could not yet be a hold"
         await asyncio.sleep(pressed_at + down_for_s - loop.time())
         await _forward_key(STUDIO_IP, KeyName.NEXT_TRACK, KeyState.RELEASE)
-        await eventually(lambda: _playing(service).endswith("?c=12"), "the key that was down stepped")
+        await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the key that was down stepped")
         assert not _said(logs, held), "and it was a tap, on the 2.0 s it went down with"
 
         await _forward_key(STUDIO_IP, KeyName.NEXT_TRACK, KeyState.PRESS)
@@ -6332,7 +6346,9 @@ async def test_a_stored_preference_that_is_not_usable_is_named_once_and_ignored(
         await _press_preset(world.studio, STUDIO_ID, 1)
         await asyncio.sleep(1.0)
         await _press_preset(world.studio, STUDIO_ID, 2)
-        await eventually(lambda: _playing(service).endswith("?c=12"), "one number, on the configured window")
+        await eventually(
+            lambda: (_station_url(service) or "").endswith("?c=12"), "one number, on the configured window"
+        )
         assert not _said(logs, "no such channel")
 
 
