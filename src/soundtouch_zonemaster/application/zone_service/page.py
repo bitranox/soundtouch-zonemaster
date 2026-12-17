@@ -1,36 +1,47 @@
-"""The house's web page as the service sees it: what it may read, and the worker that serves it.
+"""The house's web page as the service sees it: what it may ask, and the worker that serves it.
 
 Tenth in the chain, above the keys and below the service that starts it.
-Every answer is a read of the state the service keeps or a store call through the worker, and
-every store call is bounded, so a database that hangs answers the page "busy" while the zone, its
-clock and its frames go on. The worker can never stand the house down: a page that cannot listen
+A read is answered from the state the service keeps or by a store call through the worker, and every
+such call is bounded, so a database that hangs answers the page "busy" while the zone, its clock and
+its frames go on. A play and a step go the way a number dialled at a speaker goes, with no speaker
+to take in, as tasks of the service: a browser that goes away does not undo what was tapped in it.
+
+The worker can never stand the house down: a page that cannot listen
 is said once and the house runs on without it. Only the service's own stop, when its signal lands
 in the page, is carried on to the hold, which stands the house down as for a stop anywhere else.
 Nor can it delay the stand-down: it is let go after it, within ``PAGE_STOP_BOUND_S``.
 """
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
-from ...domain.browse import PAGE_ROWS, SEARCH_ROWS, NowOn, PageStatus, speaker_lines
-from ..errors import PageServerError
+from ...domain.browse import PAGE_ROWS, SEARCH_ROWS, NowOn, PageStatus, PlayAnswer, PlayOutcome, speaker_lines
+from ...domain.channellist import reserved_for_the_library
+from ..errors import DialsBusyError, DialsStoppedError, PageServerError
 from ..ports import PAGE_STOP_BOUND_S
 from .keys import KeyReading
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable
+    from collections.abc import Awaitable, Callable, Coroutine
+    from typing import Any
 
     from ...domain.browse import SearchHit, ShelfFilter, ShelfPage, ShelfSummary
     from ...domain.channellist import Channel
     from ...domain.favourites import Favourite, FavouriteRow
-    from ...domain.library import Shelf
+    from ...domain.library import LibraryPick, Shelf
+    from .dialling import Dial
 
-__all__ = ["PAGE_READ_BOUND_S", "PageAnswers", "bounded"]
+__all__ = ["MAX_PAGE_DIALS", "PAGE_READ_BOUND_S", "PageAnswers", "bounded"]
 
 PAGE_READ_BOUND_S: Final = 5.0
 """How long one page read waits for the store: a library update holds the store thread about a
 second, a database host that went away far longer, and a page waiting past this is told busy."""
+
+MAX_PAGE_DIALS: Final = 4
+"""How many plays and steps the page may have under way at once: each may keep asking stations on
+the internet for seconds, and one host in the house's network must not be able to pile them up."""
 
 
 async def bounded[T](awaitable: Awaitable[T], *, seconds: float = PAGE_READ_BOUND_S) -> T:
@@ -81,6 +92,95 @@ class PageAnswers(KeyReading):
 
     async def remove_favourite(self, favourite: Favourite) -> None:
         await bounded(self.store.remove_favourite(favourite))
+
+    async def play(self, number: str) -> PlayAnswer | None:
+        return await self._asked_by_the_page(lambda: self._play(self._a_dial(None, number)), number=number)
+
+    async def step(self, steps: int) -> PlayAnswer:
+        return await self._asked_by_the_page(lambda: self._step_the_house(steps), number=self._channel or "")
+
+    async def _asked_by_the_page[T](self, ask: Callable[[], Coroutine[Any, Any, T]], *, number: str) -> T | PlayAnswer:
+        """Run ``ask`` as a task of its own and wait for it, a bounded while; it goes on if nobody waits.
+
+        A browser that goes away, or an asking that takes longer than the bound, ends the waiting
+        and not the dial: the person did tap. Only the service's stop ends the task, with the
+        channel starts it is kept among.
+        """
+        if len(self._page_dials) >= MAX_PAGE_DIALS:
+            raise DialsBusyError("too many plays and steps under way from the page")
+        task = asyncio.create_task(ask())
+        for held in (self._starting, self._page_dials):
+            held.add(task)
+            task.add_done_callback(held.discard)
+        try:
+            done, _ = await asyncio.wait({task}, timeout=self._page_dial_bound_s())
+        except asyncio.CancelledError:
+            task.add_done_callback(self._say_if_a_page_dial_failed)
+            raise
+        if not done:
+            task.add_done_callback(self._say_if_a_page_dial_failed)
+            return PlayAnswer(outcome=PlayOutcome.STILL_ASKING, number=number, name=None)
+        if task.cancelled():
+            raise DialsStoppedError("the service is stopping")
+        return task.result()
+
+    def _page_dial_bound_s(self) -> float:
+        """The longest a play may take while everything it waits for keeps its own bound."""
+        stations = self.options.library_fallback_tries + 1
+        return self.options.library_no_audio_s * stations + PAGE_READ_BOUND_S
+
+    def _say_if_a_page_dial_failed(self, task: asyncio.Task[object]) -> None:
+        """One line for a dial that raised after its request had gone; before that, the request says it."""
+        if not task.cancelled() and (failure := task.exception()) is not None:
+            self.log("page", f"page: a play nobody waited for failed: {type(failure).__name__}: {failure}")
+
+    async def _play(self, dial: Dial) -> PlayAnswer | None:
+        """One number from the page: resolved, asked for audio when it is the library's, and booked.
+
+        The ticket was taken at the tap, before anything here waits, so the later of two taps wins
+        however long either takes. Whether the house is on is read from the switch ROW, never from
+        what the service has acted on: that follows up to ``switch.poll_s`` later, and Off and then
+        Play inside it would book the station and then go silent.
+        """
+        dial = replace(dial, switch_on=not await bounded(self.switch.is_on()))
+        if reserved_for_the_library(dial.number):
+            pick = await self._picked_for_the_page(dial)
+            return None if pick is None else await self._hear_and_book(dial, pick)
+        channel = self._channels.by_number(dial.number)
+        return None if channel is None else await self._dialled_house_number(dial, channel)
+
+    async def _picked_for_the_page(self, dial: Dial) -> LibraryPick | None:
+        """The station a library number names, marked as the zone's latest wish; None, unsaid, for none.
+
+        Not ``_library_number_named``: that says in the log what a dialled number did not find, and
+        the page says it to the person. A line per request would let one host fill the log.
+        """
+        pick = await bounded(self.store.resolve_library(dial.number, order=self.options.shelf_order))
+        if pick is not None:
+            self._a_number_named(dial.ticket, audience=dial.audience, heading_for=pick.permanent)
+        return pick
+
+    async def _step_the_house(self, steps: int) -> PlayAnswer:
+        """One step from the page, taken from where the step before it is heading.
+
+        A library station is heading-for only once its number was resolved, so the lock is held to
+        there and no further: the asking runs outside it, or five quick taps would each wait out
+        the station before. A house number is booked under it, which waits on no station.
+        """
+        async with self._page_steps:
+            if not await bounded(self.switch.is_on()):
+                return PlayAnswer(outcome=PlayOutcome.SWITCHED_OFF, number=self._channel or "", name=None)
+            led_to = await self._where_a_step_leads(None, steps)
+            if isinstance(led_to, PlayAnswer):
+                return led_to
+            dial = self._a_dial(None, led_to)
+            channel = self._channels.by_number(led_to)
+            if channel is not None:
+                return await self._dialled_house_number(dial, channel)
+            pick = await self._picked_for_the_page(dial)
+        if pick is None:
+            return PlayAnswer(outcome=PlayOutcome.NOWHERE, number=self._channel or "", name=None)
+        return await self._hear_and_book(dial, pick)
 
     async def _what_is_on(self) -> NowOn:
         """The number the house is on, its name, and for a library station the station and its shelf.

@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from ..domain.alarm import Alarm, AlarmBook, AlarmDay
-    from ..domain.browse import PageStatus, SearchHit, ShelfFilter, ShelfPage, ShelfSummary
+    from ..domain.browse import PageStatus, PlayAnswer, SearchHit, ShelfFilter, ShelfPage, ShelfSummary
     from ..domain.channellist import Channel, ChannelList
     from ..domain.enums import ChannelEnd
     from ..domain.events import SpeakerEvent
@@ -739,7 +739,7 @@ StationSource = Callable[[str, int], "Awaitable[StationRequest]"]
 
 
 class HouseFace(Protocol):
-    """What the web page may ask of the house: reads, and its own favourites. Nothing audible.
+    """What the web page may ask of the house: reads, its own favourites, and what a person hears.
 
     How many rows an answer holds is the house's choice (``PAGE_ROWS``, ``SEARCH_ROWS``), never the
     caller's. ``shelf_page``'s ``after`` reaches the store as given, so the caller bounds it to
@@ -754,6 +754,22 @@ class HouseFace(Protocol):
     async def favourites(self) -> tuple[FavouriteRow, ...]: ...
     async def add_favourite(self, favourite: Favourite) -> None: ...
     async def remove_favourite(self, favourite: Favourite) -> None: ...
+
+    async def play(self, number: str) -> PlayAnswer | None:
+        """Put the house on ``number``, switching it on when it is off; None when nothing has that number.
+
+        The answer comes once the number is booked, or after a bound as ``still_asking`` while the
+        asking goes on. A caller that stops waiting ends nothing. Raises ``DialsBusyError`` when
+        too many plays and steps are under way, ``DialsStoppedError`` when the service stops first.
+        """
+        ...
+
+    async def step(self, steps: int) -> PlayAnswer:
+        """Next (``1``) or previous (``-1``), as a speaker's step keys mean it where the house is now.
+
+        It never switches the house on, and it shares ``play``'s bounds and refusals.
+        """
+        ...
 
 
 PAGE_STOP_BOUND_S: Final = 3.0

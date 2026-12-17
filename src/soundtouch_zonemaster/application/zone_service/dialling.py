@@ -59,13 +59,15 @@ class Dial:
     ``device_id`` is the box it was pressed at, and None for the house's web page, which is no box:
     it is never out of multiroom and nothing is taken in for it. ``ticket`` is the count the number
     completed at and ``audience`` who it plays for (``ServiceState._audience_of``); the two decide
-    which of two numbers still being asked is the later wish.
+    which of two numbers still being asked is the later wish. ``switch_on`` says that the house was
+    off when the page asked, so booking the number turns it on; a key never does.
     """
 
     device_id: str | None
     number: str
     ticket: int
     audience: str | None
+    switch_on: bool = False
 
 
 class Dialling(PreferenceBook):
@@ -416,10 +418,25 @@ class Dialling(PreferenceBook):
         return Dial(device_id=device_id, number=number, ticket=self._dials_asked, audience=self._audience_of(device_id))
 
     async def _dialled_house_number(self, dial: Dial, channel: Channel) -> PlayAnswer:
-        """A number of the house's own list: nothing is asked of its station, so it is booked at once."""
+        """A number of the house's own list: nothing is asked of its station, so it is booked at once.
+
+        A key's number is always the latest here, because nothing waits between its ticket and
+        this. The page's is not: it reads the switch row in between, and a number completed at a
+        box meanwhile is the later wish.
+        """
+        if self._overtaken(dial):
+            return PlayAnswer(outcome=PlayOutcome.OVERTAKEN, number=dial.number, name=channel.name)
         self._a_number_named(dial.ticket, audience=dial.audience, heading_for=None)
         self.log("dial", f"{self._who(dial.device_id)} dialled {dial.number}: {channel.name}")
         return await self._book_and_start(dial, channel)
+
+    def _overtaken(self, dial: Dial) -> bool:
+        """Whether a later number for the same audience named a channel already; said once when it did."""
+        if self._dial_named_at.get(dial.audience, 0) <= dial.ticket:
+            return False
+        said = f"{self._who(dial.device_id)} dialled {dial.number}"
+        self.log("dial", f"{said}: a later number came first; not playing it")
+        return True
 
     def _dial_the_library_soon(self, dial: Dial) -> None:
         """Resolve, ask and book a library number WITHOUT making the next number wait for it.
@@ -444,17 +461,22 @@ class Dialling(PreferenceBook):
         The station is asked before it is booked, so two things can have happened while it was
         asked, and either one means it is not booked: a later number for the same audience that
         names a channel completed (the later wish), or the switch went off (off is hands-off, and
-        nothing pressed is booked for the next switch-on).
+        nothing pressed is booked for the next switch-on). A key asks what the service has acted on
+        (``_ignored_while_off``); the page asks the switch row, because it is told the row's word and
+        the service follows it up to ``switch.poll_s`` later.
         """
         name, said = pick.station.name, f"{self._who(dial.device_id)} dialled {dial.number}"
         try:
             channel = await self._a_station_that_gives_audio(pick, said=said, otherwise="leaving the zone as it was")
             if channel is None:
                 return PlayAnswer(outcome=PlayOutcome.NO_AUDIO, number=dial.number, name=name)
-            if self._dial_named_at.get(dial.audience, 0) > dial.ticket:
-                self.log("dial", f"{said}: a later number came first; not playing it")
+            # Read before the tickets are compared, so that nothing waits between that and the booking.
+            row_went_off = dial.device_id is None and not dial.switch_on and not await self.switch.is_on()
+            if self._overtaken(dial):
                 return PlayAnswer(outcome=PlayOutcome.OVERTAKEN, number=dial.number, name=name)
-            if dial.device_id is not None and self._ignored_while_off(dial.device_id, f"the number {dial.number}"):
+            if row_went_off or (
+                dial.device_id is not None and self._ignored_while_off(dial.device_id, f"the number {dial.number}")
+            ):
                 return PlayAnswer(outcome=PlayOutcome.SWITCHED_OFF, number=dial.number, name=name)
             booked = await self._book_and_start(dial, channel)
             # A retired station's own number names the first of its shelf now, which is another
@@ -477,7 +499,16 @@ class Dialling(PreferenceBook):
             self._start_the_channel_soon(master, channel)
         somebody_hears_it = bool(self.master is not None and self.master.slaves) or bool(self._who_belongs())
         outcome = PlayOutcome.PLAYING if somebody_hears_it else PlayOutcome.WAITING
-        return PlayAnswer(outcome=outcome, number=channel.number, name=channel.name)
+        # Last, once the number is saved: a house that comes on must not come on without it.
+        switched_on = dial.switch_on and await self._switched_on_by_the_page()
+        return PlayAnswer(outcome=outcome, number=channel.number, name=channel.name, switched_on=switched_on)
+
+    async def _switched_on_by_the_page(self) -> bool:
+        """Write the switch row on; say whether it moved. The service acts on the row at its next poll."""
+        switched = await self.store.set_switch(on=True)
+        if switched:
+            self.log("switch", "the page switched the house on")
+        return switched
 
     async def _book_the_dialled_number(self, dial: Dial, channel: Channel) -> ZoneMasterPort | None:
         """Everything a completed number changes here, under the lock and waiting on no server but one.
@@ -513,8 +544,9 @@ class Dialling(PreferenceBook):
             if master is None:
                 # The switch is on but no pass has built the zone yet - it has only just come on,
                 # or a port is busy - so there is nothing to switch. The number is booked above,
-                # and the pass that builds the zone starts it. (With the switch OFF a number never
-                # gets here: _ignored_while_off drops it first.)
+                # and the pass that builds the zone starts it. (With the switch OFF a pressed number
+                # never gets here: _ignored_while_off drops it first. One from the web page does,
+                # and switches the house on right after this.)
                 return None
             if not master.slaves:
                 # The same reason one line up, for the case that actually happens: a box WAKING

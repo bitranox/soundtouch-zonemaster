@@ -316,6 +316,13 @@ class ServiceState:
         only because asyncio keeps a weak reference to a task, so one nobody holds can be
         collected while it is still fetching.
         """
+        self._page_dials: set[asyncio.Task[object]] = set()
+        """The plays and steps the web page has under way, counted so that it can only have a few."""
+        self._page_steps = asyncio.Lock()
+        """Held while a step from the web page finds out where it leads, so that the next one starts there.
+
+        The keys need none: the one dialling loop reads them in turn. Two requests of the page run
+        side by side, and both would step from the station the house is still on."""
 
     def _no_zone_held_yet(self, options: ServiceOptions) -> None:
         """No master yet, and the one resolver every master of this run and every ``/select`` share.

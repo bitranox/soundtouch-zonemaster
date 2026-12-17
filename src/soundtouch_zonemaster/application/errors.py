@@ -14,6 +14,8 @@ names the outcome and never the code.
 """
 
 __all__ = [
+    "DialsBusyError",
+    "DialsStoppedError",
     "LibraryFetchError",
     "MpdError",
     "MpdRefusalError",
@@ -103,6 +105,18 @@ class StoreMissingError(StoreError):
     empty one at whatever path was typed, which is the last thing a view should leave behind. The
     store verbs refuse on it instead, because only the service creates the house database.
     """
+
+
+class DialsBusyError(RuntimeError):
+    """The web page already has as many plays and steps under way as the house takes at once.
+
+    Its own type because nothing failed: the person is told to try again in a moment, and no line
+    is written for it.
+    """
+
+
+class DialsStoppedError(RuntimeError):
+    """The service was stopped while a play or a step from the web page was under way; nothing was booked."""
 
 
 class PageServerError(RuntimeError):

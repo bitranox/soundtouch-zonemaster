@@ -19,6 +19,8 @@ from soundtouch_zonemaster.domain.browse import (
     Facet,
     NowOn,
     PageStatus,
+    PlayAnswer,
+    PlayOutcome,
     SearchHit,
     ShelfFilter,
     ShelfPage,
@@ -60,6 +62,8 @@ class FakeHouse:
     search_gate: asyncio.Event | None = None
     fail_with: BaseException | None = None
     channels: tuple[Channel, ...] = ()
+    played: PlayAnswer | None = None
+    """What a play answers; None, as the house answers a number nothing has."""
 
     async def page_status(self) -> PageStatus:
         self._ask("status")
@@ -104,6 +108,14 @@ class FakeHouse:
     async def remove_favourite(self, favourite: Favourite) -> None:
         if favourite in self.favourites_kept:
             self.favourites_kept.remove(favourite)
+
+    async def play(self, number: str) -> PlayAnswer | None:
+        self._ask(f"play {number}")
+        return self.played
+
+    async def step(self, steps: int) -> PlayAnswer:
+        self._ask(f"step {steps:+d}")
+        return PlayAnswer(outcome=PlayOutcome.NOWHERE, number="12", name="Twelve")
 
     def _ask(self, what: str) -> None:
         self.asked.append(what)
