@@ -17,12 +17,12 @@ which is this class's state.
 import asyncio
 import contextlib
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from ...domain import zonexml
-from ...domain.browse import PlayOutcome
+from ...domain.browse import PlayOutcome, SpeakerPower, SpeakerRefusal, SpeakerRefusedError, power_of
 from ...domain.channellist import reserved_for_the_library
-from ...domain.enums import ChannelEnd, ChannelKind
+from ...domain.enums import BoxKey, ChannelEnd, ChannelKind
 from ...domain.logfn import ERROR_KIND
 from ...domain.mpd import entry_after
 from ...domain.playorder import directory_jump, play_order
@@ -36,9 +36,17 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from ...domain.channellist import Channel
+    from ...domain.speakers import Speaker
     from ..ports import MpdControlPort, ZoneMasterPort
 
-__all__ = ["ZoneReconcile"]
+__all__ = ["POWER_ON_CHECK_S", "ZoneReconcile"]
+
+POWER_ON_CHECK_S: Final = 8.0
+"""How long a box the page switched on may still read STANDBY before the log says it did not come on.
+
+A box woken by its POWER key names its own station in well under a second when it works; the
+eight seconds leave room for a slow network and still put the line beside the request it is about.
+"""
 
 MPD_TIMEOUT_S = 5.0
 """How long MPD is given to take a channel before the pass gives up on it and plays anyway.
@@ -923,6 +931,75 @@ class ZoneReconcile(VolumeGuard):
         await going.dissolve()
         await going.stop()
         self._standing_down = None
+
+    async def _switch_one(self, speaker: Speaker, *, on: bool, asked_by: str) -> bool:
+        """Switch one box on or off for the web page; whether anything changed.
+
+        A box that has named no source yet is refused: the page cannot know which way it would go.
+        """
+        power = power_of(self.policy.last_source(speaker.device_id))
+        if power is SpeakerPower.UNKNOWN:
+            raise SpeakerRefusedError(SpeakerRefusal.UNKNOWN, speaker.device_id)
+        changed = await (self._switch_on(speaker, power) if on else self._switch_off(speaker, power))
+        word = "on" if on else "off"
+        self.log(
+            "page", f"page: {asked_by} switched {speaker.name} {word}" + ("" if changed else f": it was {word} already")
+        )
+        if on and changed:
+            self._watch_it_come_on(speaker, asked_by)
+        return changed
+
+    async def _switch_on(self, speaker: Speaker, power: SpeakerPower) -> bool:
+        """A box in standby is woken by its own POWER key and joins multiroom, the house on with it.
+
+        It is woken the way a person's press wakes it, and noted as woken at once: the box names its
+        own station a moment later, and the pass takes it in on either. A box that is out of
+        multiroom comes back in, as one switched on by hand does. A box already on is left as it is.
+        """
+        if power is SpeakerPower.ON:
+            return False
+        device_id = speaker.device_id
+        if device_id in self._out_of_multiroom:
+            self._out_of_multiroom.discard(device_id)
+            self._queue_the_state()
+        if not await self.switch.is_on():
+            await self.store.set_switch(on=True)
+            self.log("switch", "the page switched the house on, for a speaker it switched on")
+        await self.ports.press_key(speaker.ip, BoxKey.POWER)
+        self.policy.woke(device_id, at=time.time())
+        self._wanted.set()
+        return True
+
+    async def _switch_off(self, speaker: Speaker, power: SpeakerPower) -> bool:
+        """A box in the zone is released, which puts it in standby; any other box that is on gets its POWER key.
+
+        The release is what the zone already sends a box it lets go, and the box answers it by going
+        to standby. It is held out from here, or the next pass would take it straight back in.
+        """
+        if power is SpeakerPower.STANDBY:
+            return False
+        async with self._lock:
+            address = self._joined.pop(speaker.device_id, None)
+            master = self.master
+            if address is not None and master is not None:
+                self.policy.switched_off(speaker.device_id)
+                await master.release(address)
+                self.log("zone", f"{speaker.name} was switched off from the page; released it")
+                return True
+        await self.ports.press_key(speaker.ip, BoxKey.POWER)
+        return True
+
+    def _watch_it_come_on(self, speaker: Speaker, asked_by: str) -> None:
+        """Say once if a box the page switched on is still in standby ``POWER_ON_CHECK_S`` later."""
+
+        async def check() -> None:
+            await asyncio.sleep(POWER_ON_CHECK_S)
+            if self.policy.is_asleep(speaker.device_id):
+                self.log("page", f"page: {speaker.name} did not come on after {asked_by} switched it on")
+
+        task = asyncio.create_task(check(), name=f"power on {speaker.device_id}")
+        self._starting.add(task)
+        task.add_done_callback(self._starting.discard)
 
 
 def _what_it_plays(channel: Channel) -> str:

@@ -26,6 +26,8 @@ from ...domain.browse import (
     PlayAnswer,
     PlayOutcome,
     SpeakerPower,
+    SpeakerRefusal,
+    SpeakerRefusedError,
     power_of,
     speaker_lines,
 )
@@ -180,6 +182,22 @@ class PageAnswers(KeyReading):
         if changed:
             self.log("switch", f"the page switched the house {'on' if on else 'off'}")
         return changed
+
+    async def speaker_power(self, device_id: str, *, on: bool, asked_by: str) -> bool:
+        """Switch one box on or off; whether that changed anything. One try, bounded like a read."""
+        speaker = self._speaker_for_the_page(device_id)
+        return await bounded(self._switch_one(speaker, on=on, asked_by=asked_by))
+
+    def _speaker_for_the_page(self, device_id: str) -> Speaker:
+        """The box the page names, or the refusal that says why the house sends it nothing."""
+        if device_id in self._held_aside:
+            raise SpeakerRefusedError(SpeakerRefusal.PROTECTED, device_id)
+        speaker = self._speakers.get(device_id)
+        if speaker is None:
+            raise SpeakerRefusedError(SpeakerRefusal.NO_SUCH_SPEAKER, device_id)
+        if self._is_protected(speaker):
+            raise SpeakerRefusedError(SpeakerRefusal.PROTECTED, device_id)
+        return speaker
 
     def turn(self, step: int) -> bool:
         """Refused when nobody is in multiroom. A speaker that is off is owed only a step somebody can hear."""

@@ -80,7 +80,13 @@ from soundtouch_zonemaster.application.zone_service.page import MAX_PAGE_DIALS, 
 from soundtouch_zonemaster.application.zone_service.service import ZoneService
 from soundtouch_zonemaster.application.zone_service.zone import STAND_DOWN_SAVE_S
 from soundtouch_zonemaster.composition import build_production, hold_the_zone, open_house_store
-from soundtouch_zonemaster.domain.browse import PlayAnswer, PlayOutcome, SpeakerPower
+from soundtouch_zonemaster.domain.browse import (
+    PlayAnswer,
+    PlayOutcome,
+    SpeakerPower,
+    SpeakerRefusal,
+    SpeakerRefusedError,
+)
 from soundtouch_zonemaster.domain.channellist import Channel, ChannelList, reserved_for_the_library
 from soundtouch_zonemaster.domain.dialling import WINDOW_DEFAULT_S, WINDOW_FLOOR_S
 from soundtouch_zonemaster.domain.enums import ChannelEnd, ChannelKind, FrameKind, KeyName, KeyState, SourceName
@@ -8807,6 +8813,81 @@ async def test_the_page_lists_each_box_on_or_in_standby_with_its_level_and_the_c
         None,
     )
     assert world.console.requests == [], "listed, and still sent nothing"
+
+
+PEER = "192.0.2.7"
+"""The browser a page request came from, as the web adapter hands it to the service."""
+
+
+async def test_a_speaker_switched_off_from_the_page_leaves_the_zone_and_is_not_taken_back(
+    world: World, tmp_path: Path
+) -> None:
+    """Held out at once: a box the release did not reach still reads as playing our stream."""
+    options = _options(world, tmp_path)
+    world.studio.refuse = frozenset({"POST /removeZoneSlave"})
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _both_wake(world)
+        assert await service.speaker_power(STUDIO_ID, on=False, asked_by=PEER)
+        await eventually(lambda: STUDIO_IP not in _slaves(service), "the studio left the zone")
+        await asyncio.sleep(10 * options.registry_poll_s)  # passes that would take it back in
+        assert len(joins(world.studio)) == 1, "nothing took it back in"
+        assert STUDIO_IP not in _slaves(service)
+        assert HALLWAY_IP in _slaves(service), "the other box plays on"
+        assert not await service.speaker_power(STUDIO_ID, on=False, asked_by=PEER), "off already"
+    assert any(f"page: {PEER} switched Bose Studio off" in line for line in logs)
+
+
+async def test_a_speaker_switched_on_from_the_page_wakes_on_its_key_and_switches_the_house_on(
+    world: World, tmp_path: Path
+) -> None:
+    options = _options(world, tmp_path)
+    _flip(options, on=False)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "the studio answered that it is in standby")
+        assert await service.speaker_power(STUDIO_ID, on=True, asked_by=PEER)
+        await eventually(lambda: len(joins(world.studio)) == 1, "it came on and was taken into the zone")
+        assert world.studio.bodies_for("/key") == [
+            '<key state="press" sender="Gabbo">POWER</key>',
+            '<key state="release" sender="Gabbo">POWER</key>',
+        ]
+        assert _is_on(options), "the house was off, and is on now"
+        assert world.hallway.bodies_for("/key") == [], "nobody else was touched"
+    assert not any("did not come on" in line for line in logs)
+
+
+async def test_a_speaker_that_does_not_come_on_is_said_once_with_who_asked(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    world.studio.power_key_works = False
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "the studio answered that it is in standby")
+        assert await service.speaker_power(STUDIO_ID, on=True, asked_by=PEER)
+        await eventually(
+            lambda: any("did not come on" in line for line in logs), "the line about the box", timeout=15.0
+        )
+    said = [line for line in logs if "did not come on" in line]
+    assert len(said) == 1
+    assert f"Bose Studio did not come on after {PEER} switched it on" in said[0]
+
+
+async def test_the_page_is_refused_a_speaker_it_may_not_or_cannot_switch(world: World, tmp_path: Path) -> None:
+    """No such box, the console nobody allowed, and a box that has named no source yet."""
+    options = _options(world, tmp_path)
+    world.hallway.refuse = frozenset({"/now_playing"})
+    async with _running(options, []) as service:
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "the registry was read")
+        for device_id, refusal in [
+            ("AABBCC0000FF", SpeakerRefusal.NO_SUCH_SPEAKER),
+            (CONSOLE_ID, SpeakerRefusal.PROTECTED),
+            (HALLWAY_ID, SpeakerRefusal.UNKNOWN),
+        ]:
+            with pytest.raises(SpeakerRefusedError) as refused:
+                await service.speaker_power(device_id, on=True, asked_by=PEER)
+            assert refused.value.refusal is refusal
+    assert world.console.requests == []
+    assert world.hallway.bodies_for("/key") == []
 
 
 async def test_the_page_switches_the_house_off_and_on_and_says_whether_it_changed(world: World, tmp_path: Path) -> None:
