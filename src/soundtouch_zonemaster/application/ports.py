@@ -810,8 +810,10 @@ class HouseFace(Protocol):
         """Put one speaker in multiroom or on its own; whether that changed anything. Refused as above."""
         ...
 
-    def speaker_turn(self, device_id: str, step: int) -> None:
-        """Move one speaker by ``step``; refused as above, and as off while it is in standby."""
+    def speaker_turn(self, device_id: str, step: int, *, asked_by: str) -> None:
+        """Move one speaker by ``step``; refused as above, and as off while it is in standby.
+
+        ``asked_by`` is the browser's address, for the log, as for the other two."""
         ...
 
 

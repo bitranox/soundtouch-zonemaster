@@ -193,12 +193,12 @@ class PageAnswers(KeyReading):
         speaker = self._speaker_for_the_page(device_id)
         return await bounded(self._put_in_mode(speaker, mode=mode, asked_by=asked_by))
 
-    def speaker_turn(self, device_id: str, step: int) -> None:
+    def speaker_turn(self, device_id: str, step: int, *, asked_by: str) -> None:
         """Turn one box up or down; refused while it is off or has named no source yet."""
         speaker = self._speaker_for_the_page(device_id)
         if self._power_known(speaker) is SpeakerPower.STANDBY:
             raise SpeakerRefusedError(SpeakerRefusal.OFF, device_id)
-        self._one_box_stepped(device_id, step)
+        self._one_box_stepped(device_id, step, asked_by=asked_by)
 
     def _speaker_for_the_page(self, device_id: str) -> Speaker:
         """The box the page names, or the refusal that says why the house sends it nothing."""

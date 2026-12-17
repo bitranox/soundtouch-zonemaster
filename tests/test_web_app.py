@@ -157,8 +157,8 @@ class FakeHouse:
         self._speaker(f"mode {device_id} {mode.value} {asked_by}", device_id)
         return False
 
-    def speaker_turn(self, device_id: str, step: int) -> None:
-        self._speaker(f"speaker turn {device_id} {step:+d}", device_id)
+    def speaker_turn(self, device_id: str, step: int, *, asked_by: str) -> None:
+        self._speaker(f"speaker turn {device_id} {step:+d} {asked_by}", device_id)
 
     def _speaker(self, what: str, device_id: str) -> None:
         self._ask(what)
@@ -482,7 +482,7 @@ async def test_each_speaker_control_reaches_the_house_with_the_id_and_who_asked(
     assert house.asked == [
         f"power AABBCC0000A1 True {INSIDE[0]}",
         f"mode AABBCC0000A1 alone {INSIDE[0]}",
-        "speaker turn AABBCC0000A1 -3",
+        f"speaker turn AABBCC0000A1 -3 {INSIDE[0]}",
     ]
 
 

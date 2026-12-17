@@ -212,7 +212,7 @@ class _Routes:
     async def speaker_volume(self, request: Request) -> Response:
         device_id = device_id_or_refuse(str(request.path_params["id"]))
         asked = body_or_refuse(VolumeBody, await request.body())
-        self._house.speaker_turn(device_id, asked.step)
+        self._house.speaker_turn(device_id, asked.step, asked_by=_peer(request))
         return Response(status_code=204, headers=_NO_STORE)
 
 
