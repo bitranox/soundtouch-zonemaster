@@ -9018,7 +9018,12 @@ async def test_one_speaker_turned_from_the_page_moves_alone_in_or_out_of_the_zon
         await eventually(lambda: world.studio.volumes[-1] == 34, "the studio went up by four")
 
         assert await service.speaker_mode(STUDIO_ID, mode=SpeakerMode.ALONE, asked_by=PEER)
-        await eventually(lambda: world.studio.echoes == 1, "the studio plays on its own")
+        # Waited on what the SERVICE heard: the double counts its echo once it has sent the frame,
+        # and the service, still holding the release's standby until it reads it, refuses the step.
+        await eventually(
+            lambda: world.studio.echoes == 1 and not service.policy.is_asleep(STUDIO_ID),
+            "the studio plays on its own, and the service heard it",
+        )
         service.speaker_turn(STUDIO_ID, -6, asked_by=PEER)
         await eventually(lambda: world.studio.volumes[-1] == 28, "on its own, it moves too")
         assert len(world.hallway.volumes) == hallway_writes, "the hallway was never written"
