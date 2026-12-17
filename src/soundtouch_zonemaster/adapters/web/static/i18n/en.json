@@ -122,6 +122,8 @@
   "stations.subOne": "{shelf} stations from {country}",
   "step.asking": "Changing the station ...",
   "step.houseOff": "The house is off. Nothing was changed.",
+  "step.nobody": "No speaker is in multiroom. Nothing was changed.",
+  "step.notReady": "The music player is not ready. Nothing was changed.",
   "step.nowhere": "There is no other station to change to.",
   "step.stepped": "Another track of {name}.",
   "step.stillAsking": "The next station has not answered yet. It plays as soon as it does.",

@@ -226,6 +226,8 @@ const scenarios = {
       playing: played("playing"),
       stepped: played("stepped", { name: "Book" }),
       nowhere: played("nowhere", { name: null }),
+      nobody: played("nobody", { name: "Book" }),
+      not_ready: played("not_ready", { name: "Book" }),
       switched_off: played("switched_off", { name: null }),
       still_asking: played("still_asking", { name: null }),
     };

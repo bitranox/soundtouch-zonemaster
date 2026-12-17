@@ -74,6 +74,8 @@ function outcomeText(answer, tapped) {
     still_asking: () => (name === null ? t("step.stillAsking") : t("play.stillAsking", { name })),
     stepped: () => t("step.stepped", { name }),
     nowhere: () => t("step.nowhere"),
+    nobody: () => t("step.nobody"),
+    not_ready: () => t("step.notReady"),
   };
   return [answer.switched_on ? t("play.switchedOn") : null, texts[answer.outcome]()].filter(Boolean).join(" ");
 }

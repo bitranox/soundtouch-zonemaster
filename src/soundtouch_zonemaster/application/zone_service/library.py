@@ -174,10 +174,22 @@ class LibraryBook(ChannelBook):
         if ticket < self._dial_named_at.get(audience, 0):
             return
         self._dial_named_at[audience] = ticket
+        if audience is None:
+            self._stop_page_askings(before=ticket)
         if heading_for is None:
             self._heading_for.pop(audience, None)
         else:
             self._heading_for[audience] = heading_for
+
+    def _stop_page_askings(self, *, before: int) -> None:
+        """End the asking of every play and step of the page a later wish has overtaken or ended.
+
+        At once rather than when its stations have answered: it can only end in "overtaken", and
+        until then it fetches from the internet and holds one of the page's few places.
+        """
+        for ticket, asking in self._page_askings.items():
+            if ticket < before:
+                asking.cancel()
 
     async def _a_station_that_gives_audio(self, pick: LibraryPick, *, said: str, otherwise: str) -> Channel | None:
         """``pick``'s station when it gives audio, else the next of its shelf that does; None when none does.

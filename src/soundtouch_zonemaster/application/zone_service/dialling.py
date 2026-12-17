@@ -424,8 +424,8 @@ class Dialling(PreferenceBook):
         this. The page's is not: it reads the switch row in between, and a number completed at a
         box meanwhile is the later wish.
         """
-        if self._overtaken(dial):
-            return PlayAnswer(outcome=PlayOutcome.OVERTAKEN, number=dial.number, name=channel.name)
+        if (ended := self._ended(dial)) is not None:
+            return PlayAnswer(outcome=ended, number=dial.number, name=channel.name)
         self._a_number_named(dial.ticket, audience=dial.audience, heading_for=None)
         self.log("dial", f"{self._who(dial.device_id)} dialled {dial.number}: {channel.name}")
         return await self._book_and_start(dial, channel)
@@ -434,9 +434,28 @@ class Dialling(PreferenceBook):
         """Whether a later number for the same audience named a channel already; said once when it did."""
         if self._dial_named_at.get(dial.audience, 0) <= dial.ticket:
             return False
-        said = f"{self._who(dial.device_id)} dialled {dial.number}"
-        self.log("dial", f"{said}: a later number came first; not playing it")
+        # A step of the page has no number until it knows where it leads.
+        did = f"dialled {dial.number}" if dial.number else "stepped"
+        self.log("dial", f"{self._who(dial.device_id)} {did}: a later number came first; not playing it")
         return True
+
+    def _switched_off_since(self, dial: Dial) -> bool:
+        """Whether the page's Off came after this play or step of the page; a number from a speaker is never its."""
+        return dial.device_id is None and dial.ticket < self._page_off_at
+
+    def _ended(self, dial: Dial) -> PlayOutcome | None:
+        """What ended a dial before it was booked, or None while it still stands.
+
+        Asked after every wait on the way to the booking. The page's Off goes before a later
+        number: the person who tapped Off is told of that.
+        """
+        if self._switched_off_since(dial):
+            return PlayOutcome.SWITCHED_OFF
+        return PlayOutcome.OVERTAKEN if self._overtaken(dial) else None
+
+    def _ended_for_the_page(self, dial: Dial) -> PlayOutcome | None:
+        """The same at a wait only the page's dials are ended at; a key's number goes on past it."""
+        return self._ended(dial) if dial.device_id is None else None
 
     def _dial_the_library_soon(self, dial: Dial) -> None:
         """Resolve, ask and book a library number WITHOUT making the next number wait for it.
@@ -465,15 +484,15 @@ class Dialling(PreferenceBook):
         (``_ignored_while_off``); the page asks the switch row, because it is told the row's word and
         the service follows it up to ``switch.poll_s`` later.
         """
-        name, said = pick.station.name, f"{self._who(dial.device_id)} dialled {dial.number}"
+        name = pick.station.name
         try:
-            channel = await self._a_station_that_gives_audio(pick, said=said, otherwise="leaving the zone as it was")
-            if channel is None:
-                return PlayAnswer(outcome=PlayOutcome.NO_AUDIO, number=dial.number, name=name)
+            channel = await self._heard(dial, pick)
+            if isinstance(channel, PlayOutcome):
+                return PlayAnswer(outcome=channel, number=dial.number, name=name)
             # Read before the tickets are compared, so that nothing waits between that and the booking.
             row_went_off = dial.device_id is None and not dial.switch_on and not await self.switch.is_on()
-            if self._overtaken(dial):
-                return PlayAnswer(outcome=PlayOutcome.OVERTAKEN, number=dial.number, name=name)
+            if (ended := self._ended(dial)) is not None:
+                return PlayAnswer(outcome=ended, number=dial.number, name=name)
             if row_went_off or (
                 dial.device_id is not None and self._ignored_while_off(dial.device_id, f"the number {dial.number}")
             ):
@@ -487,9 +506,40 @@ class Dialling(PreferenceBook):
             if self._dial_named_at.get(dial.audience) == dial.ticket:
                 self._heading_for.pop(dial.audience, None)
 
+    async def _heard(self, dial: Dial, pick: LibraryPick) -> Channel | PlayOutcome:
+        """The station that gives audio for ``dial``, or what came of it without one.
+
+        A key's asking runs to its end. The page's is a task of its own, so that a later wish can
+        end it (``_stop_page_askings``) while nothing but the asking is ended; it is kept with the
+        channel starts as well, so that the service's stop waits for it.
+        """
+        if (ended := self._ended_for_the_page(dial)) is not None:
+            return ended
+        asking = self._a_station_that_gives_audio(
+            pick, said=f"{self._who(dial.device_id)} dialled {dial.number}", otherwise="leaving the zone as it was"
+        )
+        if dial.device_id is not None:
+            return await asking or PlayOutcome.NO_AUDIO
+        task = asyncio.create_task(asking)
+        self._page_askings[dial.ticket] = task
+        self._starting.add(task)
+        task.add_done_callback(self._starting.discard)
+        try:
+            # Gathered, so that its failure is read here even when the dial was ended meanwhile.
+            (heard,) = await asyncio.gather(task, return_exceptions=True)
+        finally:
+            del self._page_askings[dial.ticket]
+        if (ended := self._ended_for_the_page(dial)) is not None:
+            return ended
+        if isinstance(heard, BaseException):
+            raise heard
+        return heard or PlayOutcome.NO_AUDIO
+
     async def _book_and_start(self, dial: Dial, channel: Channel) -> PlayAnswer:
         """Book a completed number, and start its channel when the zone is not on it already."""
         master = await self._book_the_dialled_number(dial, channel)
+        if isinstance(master, PlayOutcome):
+            return PlayAnswer(outcome=master, number=dial.number, name=channel.name)
         if master is not None:
             # OUTSIDE the lock, and dispatched rather than awaited. Holding the pass lock across
             # a station start makes press N wait for press N-1, which is the one thing
@@ -510,7 +560,7 @@ class Dialling(PreferenceBook):
             self.log("switch", "the page switched the house on")
         return switched
 
-    async def _book_the_dialled_number(self, dial: Dial, channel: Channel) -> ZoneMasterPort | None:
+    async def _book_the_dialled_number(self, dial: Dial, channel: Channel) -> ZoneMasterPort | PlayOutcome | None:
         """Everything a completed number changes here, under the lock and waiting on no server but one.
 
         The one is the box's own: a box out of multiroom dials for itself, and the ``/select`` that
@@ -521,8 +571,15 @@ class Dialling(PreferenceBook):
         the box is out of multiroom and dials only for itself, nobody is holding the house, the
         zone is empty, or the zone is already on that channel. Split out so that the lock covers
         the bookkeeping and nothing else: the start that follows waits on somebody else's server.
+
+        A play or step of the page also waits for the lock and for the save, and what ends it there
+        is returned instead. One ended by the page's Off during the save is put back, so the house
+        comes back on as it was switched off; nothing else writes the number under this lock.
         """
         async with self._lock:
+            if (ended := self._ended_for_the_page(dial)) is not None:
+                return ended
+            was_on = (self._channel, self._library_channel)
             if dial.device_id is not None and dial.device_id in self._out_of_multiroom:
                 await self._dialled_on_its_own(dial.device_id, channel)
                 return None
@@ -540,44 +597,52 @@ class Dialling(PreferenceBook):
             # dialled would wait for some unrelated event to bring a pass around.
             self._wanted.set()
             await saved
-            master = self.master
-            if master is None:
-                # The switch is on but no pass has built the zone yet - it has only just come on,
-                # or a port is busy - so there is nothing to switch. The number is booked above,
-                # and the pass that builds the zone starts it. (With the switch OFF a pressed number
-                # never gets here: _ignored_while_off drops it first. One from the web page does,
-                # and switches the house on right after this.)
-                return None
-            if not master.slaves:
-                # The same reason one line up, for the case that actually happens: a box WAKING
-                # dials before any pass has taken it in, so the zone is still empty. Starting the
-                # station here breaks the rule _play_the_channel states - a zone nobody is in must
-                # not pull a radio station - and the pass then stops it again as "nothing left in
-                # the zone". Measured in the flat 2026-09-08 02:09: one channel fetched three
-                # times in 3.7 s when two boxes were switched on three seconds apart. The churn is
-                # audible through _may_choose_the_channel, which lets a waking box pick the
-                # channel only while master.station is None: every stop reopened that door, so the
-                # second box's wake was read as a channel change too, and the box already in the
-                # zone was stopped on one stream and re-buffered onto the next. The number is
-                # remembered above, and _take_in starts it once, when there is somebody to hear it.
-                return None
-            if master.station is not None and self._on_air == channel.number:
-                # Dialling the channel that is already playing is not a change. Without this, an
-                # awake box pressing the preset it is already listening to restarts the stream and
-                # stumbles every room in the house.
-                #
-                # By NUMBER, and that is the whole rule rather than a tidier spelling of the
-                # same one. This compared the station's URL against the channel's until
-                # 2026-09-21, and every MPD channel names the same ``httpd`` output - so it
-                # read a move from one audiobook to the next as the same channel pressed twice
-                # and did nothing, while still writing the new number into the house state in
-                # the store. Eleven dials in the flat that night: every MPD-to-MPD one refused,
-                # and the only way through was a radio channel in between. The CHANNEL's number,
-                # not the dialled one: a library station plays under its permanent number, so
-                # its short rank and its own number are one channel.
-                self.log("dial", f"{self._who(dial.device_id)} dialled {dial.number}: already playing it")
-                return None
-            return master
+            if self._switched_off_since(dial):
+                self._now_on(was_on[0], heard=was_on[1])
+                await self._write_the_state()
+                return PlayOutcome.SWITCHED_OFF
+            return self._master_to_start(dial, channel)
+
+    def _master_to_start(self, dial: Dial, channel: Channel) -> ZoneMasterPort | None:
+        """The master a booked channel still has to be started on, or None when there is nothing to start."""
+        master = self.master
+        if master is None:
+            # The switch is on but no pass has built the zone yet - it has only just come on,
+            # or a port is busy - so there is nothing to switch. The number is booked above,
+            # and the pass that builds the zone starts it. (With the switch OFF a pressed number
+            # never gets here: _ignored_while_off drops it first. One from the web page does,
+            # and switches the house on right after this.)
+            return None
+        if not master.slaves:
+            # The same reason one line up, for the case that actually happens: a box WAKING
+            # dials before any pass has taken it in, so the zone is still empty. Starting the
+            # station here breaks the rule _play_the_channel states - a zone nobody is in must
+            # not pull a radio station - and the pass then stops it again as "nothing left in
+            # the zone". Measured in the flat 2026-09-08 02:09: one channel fetched three
+            # times in 3.7 s when two boxes were switched on three seconds apart. The churn is
+            # audible through _may_choose_the_channel, which lets a waking box pick the
+            # channel only while master.station is None: every stop reopened that door, so the
+            # second box's wake was read as a channel change too, and the box already in the
+            # zone was stopped on one stream and re-buffered onto the next. The number is
+            # remembered above, and _take_in starts it once, when there is somebody to hear it.
+            return None
+        if master.station is not None and self._on_air == channel.number:
+            # Dialling the channel that is already playing is not a change. Without this, an
+            # awake box pressing the preset it is already listening to restarts the stream and
+            # stumbles every room in the house.
+            #
+            # By NUMBER, and that is the whole rule rather than a tidier spelling of the
+            # same one. This compared the station's URL against the channel's until
+            # 2026-09-21, and every MPD channel names the same ``httpd`` output - so it
+            # read a move from one audiobook to the next as the same channel pressed twice
+            # and did nothing, while still writing the new number into the house state in
+            # the store. Eleven dials in the flat that night: every MPD-to-MPD one refused,
+            # and the only way through was a radio channel in between. The CHANNEL's number,
+            # not the dialled one: a library station plays under its permanent number, so
+            # its short rank and its own number are one channel.
+            self.log("dial", f"{self._who(dial.device_id)} dialled {dial.number}: already playing it")
+            return None
+        return master
 
     def _take_in_the_box_that_dialled(self, device_id: str) -> None:
         """A box that dialled belongs in the zone from now, awake or asleep.
@@ -700,12 +765,15 @@ class Dialling(PreferenceBook):
         if isinstance(led_to, str):
             await self._dialled_number(device_id, led_to)
 
-    async def _where_a_step_leads(self, device_id: str | None, steps: int, *, held: bool = False) -> str | PlayAnswer:
+    async def _where_a_step_leads(
+        self, device_id: str | None, steps: int, *, held: bool = False, dial: Dial | None = None
+    ) -> str | PlayAnswer:
         """The number a step asks for, which is then dialled like any other; or what came of it when it asks for none.
 
         Nothing is booked here, so a caller may mark the number before anything else reads where
         the house is going. Two steps ask for no number: the one that moved inside an MPD channel,
-        which has happened when this returns, and the one with nowhere to go.
+        which has happened when this returns, and the one with nowhere to go. ``dial`` is the page's
+        step, whose place among the wishes was taken at the tap.
         """
         # From what is PLAYING rather than from what was dialled: nothing has been dialled on a
         # fresh start, and the zone is on the lowest channel there is rather than on nothing.
@@ -714,7 +782,7 @@ class Dialling(PreferenceBook):
         if shelf_from is not None:
             return await self._step_the_shelf(device_id, shelf_from, steps)
         if playing is not None and playing.kind is ChannelKind.MPD:
-            return await self._step_inside(device_id, playing, steps, by_directory=held)
+            return await self._step_inside(device_id, playing, steps, by_directory=held, dial=dial)
         rotation = self._channels.rotation_numbers()
         moved = self._channels.step(playing.number if playing is not None else None, steps)
         if moved is None or len(rotation) < MIN_CHANNELS_TO_STEP:
@@ -764,7 +832,7 @@ class Dialling(PreferenceBook):
         return moved.permanent
 
     async def _step_inside(
-        self, device_id: str | None, channel: Channel, steps: int, *, by_directory: bool
+        self, device_id: str | None, channel: Channel, steps: int, *, by_directory: bool, dial: Dial | None
     ) -> PlayAnswer:
         """Page through the files of the MPD channel the zone is on, without changing the channel.
 
@@ -775,12 +843,25 @@ class Dialling(PreferenceBook):
         Nothing about the ZONE changes - no station, no document, no speaker is sent anything -
         so this costs the rooms nothing at all. That is the whole reason the key can mean this
         here: a channel step costs every room 3.5 to 4 s of silence, and a file step costs none.
+
+        The page's step (``dial``) may find that nobody is there to hear it, or that a later wish
+        came first while it waited for the lock. Both are asked under the lock and before MPD is
+        told anything: a file stepped past in an empty flat is a place in the book lost unheard.
         """
         unit = "directory" if by_directory else "file"
-        self.log("dial", f"{self._who(device_id)} stepped {steps:+d} {unit} inside {channel.number}: {channel.name}")
+        said = f"{self._who(device_id)} stepped {steps:+d} {unit} inside {channel.number}: {channel.name}"
+        if dial is None:
+            self.log("dial", said)
         async with self._lock:
-            moved = await self._step_inside_the_channel(channel, steps, by_directory=by_directory)
-        outcome = PlayOutcome.STEPPED if moved else PlayOutcome.NOWHERE
+            if dial is not None:
+                # The zone's members, not the noted levels: a box switched off in its fade-in leaves its note.
+                ended = self._ended(dial) or (None if self._joined else PlayOutcome.NOBODY)
+                if ended is not None:
+                    return PlayAnswer(outcome=ended, number=channel.number, name=channel.name)
+                self.log("dial", said)
+            outcome = await self._step_inside_the_channel(
+                channel, steps, by_directory=by_directory, only_to_another=dial is not None
+            )
         return PlayAnswer(outcome=outcome, number=channel.number, name=channel.name)
 
     async def _dialled_on_its_own(self, device_id: str, channel: Channel) -> None:

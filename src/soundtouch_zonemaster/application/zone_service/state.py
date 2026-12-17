@@ -323,6 +323,19 @@ class ServiceState:
 
         The keys need none: the one dialling loop reads them in turn. Two requests of the page run
         side by side, and both would step from the station the house is still on."""
+        self._page_askings: dict[int, asyncio.Task[Channel | None]] = {}
+        """The stations being asked for a play or step of the page, by its ticket.
+
+        Kept apart from :attr:`_page_dials` because only the ASKING may be ended by a later wish: a
+        number already being booked is finished, or the zone could be left half moved."""
+        self._page_off_at: int = 0
+        """The ticket of the page's latest Off, 0 before one: every play or step of the page under it is ended.
+
+        A count and not the switch row, because an Off tapped while the house is off changes no row,
+        and a play waiting since before it would switch the house on."""
+        self._stopping: bool = False
+        """Set once the service's stop has begun: a play or step the page starts after the clean-up
+        of the channel starts would be ended by nobody."""
 
     def _no_zone_held_yet(self, options: ServiceOptions) -> None:
         """No master yet, and the one resolver every master of this run and every ``/select`` share.

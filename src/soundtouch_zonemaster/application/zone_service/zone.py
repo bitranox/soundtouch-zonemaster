@@ -20,6 +20,7 @@ import time
 from typing import TYPE_CHECKING
 
 from ...domain import zonexml
+from ...domain.browse import PlayOutcome
 from ...domain.channellist import reserved_for_the_library
 from ...domain.enums import ChannelEnd, ChannelKind
 from ...domain.logfn import ERROR_KIND
@@ -718,8 +719,10 @@ class ZoneReconcile(VolumeGuard):
             place = place.found_in(files)
         return place.resumed(rewind_s=self._preferences.rewind_s) if place is not None else None
 
-    async def _step_inside_the_channel(self, channel: Channel, steps: int, *, by_directory: bool = False) -> bool:
-        """Move by whole files INSIDE an MPD channel, which is what next and previous mean there; say whether it did.
+    async def _step_inside_the_channel(
+        self, channel: Channel, steps: int, *, by_directory: bool = False, only_to_another: bool = False
+    ) -> PlayOutcome:
+        """Move by whole files INSIDE an MPD channel, which is what next and previous mean there; say how it went.
 
         Called with the pass's lock held, exactly like :meth:`_put_mpd_on`, because both speak on
         the one connection this service keeps and two coroutines writing to it would interleave
@@ -738,10 +741,13 @@ class ZoneReconcile(VolumeGuard):
         ``by_directory`` is a HELD key (OPEN-WORK rank 11, decisions D, G, H): the first file of the
         next directory, or of this one when previous is held from inside it. It reads the queue's
         paths, so it works on a stored playlist the same as on a directory channel.
+
+        ``only_to_another`` is the web page: a channel with one entry wraps onto the entry playing,
+        and the page says there is nothing to step to where a key starts that entry over.
         """
         if self._mpd_channel is None:
             self.log("mpd", f"channel {channel.number}: nothing has reached mpd yet, so there is no file to step")
-            return False
+            return PlayOutcome.NOT_READY
         try:
             async with asyncio.timeout(MPD_TIMEOUT_S):
                 mpd = self._the_mpd_connection()
@@ -752,12 +758,14 @@ class ZoneReconcile(VolumeGuard):
                     target = entry_after(current=status.song, length=status.playlist_length, steps=steps)
                 if target is None:
                     self.log("mpd", f"channel {channel.number}: mpd holds no queue, so there is no file to step to")
-                    return False
+                    return PlayOutcome.NOT_READY
+                if only_to_another and target == status.song:
+                    return PlayOutcome.NOWHERE
                 await mpd.play_at(target)
         except (MpdError, OSError) as exc:
             await self._mpd_would_not(f"channel {channel.number}", exc)
-            return False
-        return True
+            return PlayOutcome.NOT_READY
+        return PlayOutcome.STEPPED
 
     async def _remember_where_mpd_is(self, *, save_within_s: float | None = None) -> None:
         """Write down how far into its channel MPD has got, before the house leaves it.

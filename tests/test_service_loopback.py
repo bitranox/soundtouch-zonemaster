@@ -7824,16 +7824,21 @@ async def test_a_number_nothing_has_answers_none_and_writes_no_line(world: World
 async def test_a_fifth_play_at_once_is_refused_and_a_finished_one_makes_room(world: World, tmp_path: Path) -> None:
     options = _options(world, tmp_path)
     with serve_stations() as stations:
-        stations.late_s = 1.0
-        _with_library(options, tmp_path, _rock(stations, "/late-mp3"))
-        async with _running(options, [], ports=_library_ports()) as service:
+        _with_library(options, tmp_path, _rock(stations, "/mp3"))
+        async with _running_on_a_slow_store(options, [], stall_s=0.0) as (service, store):
             await _both_wake(world)
-            four = [asyncio.create_task(service.play("2111")) for _ in range(4)]
-            await eventually(lambda: "/late-mp3" in stations.asked, "the station is being asked")
-            with pytest.raises(DialsBusyError):
-                await service.play("2111")
-            with pytest.raises(DialsBusyError):
-                await service.step(1)
+            # Held at the switch row, where no later play has overtaken them yet: those still count.
+            gate = store.gates["is_on"] = threading.Event()
+            reads = len(store.named("is_on"))
+            try:
+                four = [asyncio.create_task(service.play("2111")) for _ in range(4)]
+                await eventually(lambda: len(store.named("is_on")) > reads, "the first reads the switch row")
+                with pytest.raises(DialsBusyError):
+                    await service.play("2111")
+                with pytest.raises(DialsBusyError):
+                    await service.step(1)
+            finally:
+                gate.set()
             await asyncio.gather(*four)
             assert await service.play("2166") is None, "there is room again"
 
@@ -7972,6 +7977,258 @@ async def test_a_step_on_a_house_switched_off_changes_nothing(world: World, tmp_
 
 
 # The web page's house switch and house volume.
+
+
+# What ends a play or a step of the page after it was tapped: an Off, a later number, the service's own stop.
+
+
+def _three_channels(world: World, options: ServiceOptions) -> None:
+    """A list of the house's own channels 1, 2 and 3, each with an address of its own."""
+    channels = tuple(
+        Channel(number=n, name=f"C{n}", kind=ChannelKind.RADIO, url=f"{world.station_url}?c={n}") for n in "123"
+    )
+    _save_channels(options, ChannelList(channels=channels))
+
+
+async def test_an_off_ends_a_play_still_asking_although_the_house_is_off_already(world: World, tmp_path: Path) -> None:
+    """The play would switch the house on, and no switch row can tell it of an Off that changed nothing."""
+    options = _options(world, tmp_path)
+    _flip(options, on=False)
+    logs: list[str] = []
+    with serve_stations() as stations:
+        stations.late_s = 2.0
+        _with_library(options, tmp_path, _rock(stations, "/late-mp3"))
+        async with _running(options, logs, ports=_library_ports()) as service:
+            await eventually(lambda: any("registry" in line for line in logs), "the service started")
+            playing = asyncio.create_task(service.play("2111"))
+            await eventually(lambda: "/late-mp3" in stations.asked, "the station is being asked")
+            tapped_at = time.monotonic()
+            assert await service.switch_house(on=False) is False, "the control: it was off already"
+            assert await playing == PlayAnswer(outcome=PlayOutcome.SWITCHED_OFF, number="2111", name="Station 1")
+            assert time.monotonic() - tapped_at < 1.0, "the station is not asked to its end"
+            assert not _is_on(options)
+    assert _state_of(options).channel != "2111"
+
+
+async def test_an_off_ends_the_plays_before_it_wherever_they_wait(world: World, tmp_path: Path) -> None:
+    """One number is being saved and one waits behind it: neither is booked, and neither switches the house on."""
+    options = _options(world, tmp_path)
+    _three_channels(world, options)
+    _flip(options, on=False)
+    logs: list[str] = []
+    async with _running_on_a_slow_store(options, logs, stall_s=0.0) as (service, store):
+        await eventually(lambda: any("registry" in line for line in logs), "the service started")
+        gate = store.gates["save_state"] = threading.Event()
+        saves, reads = len(store.named("save_state")), len(store.named("is_on"))
+        try:
+            # Together, so that both have read the switch row before the save holds up the store's one thread.
+            earlier, later = asyncio.create_task(service.play("2")), asyncio.create_task(service.play("3"))
+            await eventually(lambda: len(store.named("save_state")) > saves, "2 is being saved")
+            await asyncio.sleep(0.1)
+            off = asyncio.create_task(service.switch_house(on=False))
+            await asyncio.sleep(0.1)
+        finally:
+            gate.set()
+        await off
+        outcomes = [answer.outcome for answer in await asyncio.gather(earlier, later) if answer is not None]
+        assert outcomes == [PlayOutcome.SWITCHED_OFF, PlayOutcome.SWITCHED_OFF]
+        assert len(store.named("is_on")) > reads + 1, "the control: both plays read the switch row"
+        assert "2" in {state.channel for state in store.saved}, "the control: 2 was being saved"
+        assert "3" not in {state.channel for state in store.saved}, "the one that waited was never booked"
+        assert not _is_on(options)
+    assert _state_of(options).channel not in {"2", "3"}, "the house comes back on as it was switched off"
+
+
+async def test_a_play_after_an_off_wins_over_the_play_the_off_ended(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    _one_and_twelve(world, options)
+    with serve_stations() as stations:
+        stations.late_s = 2.0
+        _with_library(options, tmp_path, _rock(stations, "/late-mp3"))
+        async with _running(options, [], ports=_library_ports()) as service:
+            await _both_wake(world)
+            ended = asyncio.create_task(service.play("2111"))
+            await eventually(lambda: "/late-mp3" in stations.asked, "the station is being asked")
+            assert await service.switch_house(on=False)
+            answer = await service.play("12")
+            assert answer is not None
+            assert answer.switched_on, "the later wish switches the house on again"
+            assert (await ended) == PlayAnswer(outcome=PlayOutcome.SWITCHED_OFF, number="2111", name="Station 1")
+            assert _is_on(options)
+    assert _state_of(options).channel == "12"
+
+
+async def test_an_off_from_the_page_leaves_a_number_dialled_at_a_speaker_alone(world: World, tmp_path: Path) -> None:
+    """A key asks what the service has acted on, as it always did; only the page's own taps are ended."""
+    options = replace(_options(world, tmp_path, dial_window_s=0.5), switch_poll_s=POLL_NEVER_S)
+    with serve_stations() as stations:
+        stations.late_s = 1.0
+        _with_library(options, tmp_path, _rock(stations, "/late-mp3"))
+        async with _running(options, [], ports=_library_ports()) as service:
+            await _both_wake(world)
+            await _dial(world, "2111")
+            await eventually(lambda: "/late-mp3" in stations.asked, "the station is being asked")
+            assert await service.switch_house(on=False)
+            await eventually(lambda: _station_url(service) == stations.url("/late-mp3"), "the key's number plays")
+
+
+async def test_a_step_is_overtaken_by_a_number_dialled_after_its_tap(world: World, tmp_path: Path) -> None:
+    """The step was tapped first and waited for the switch row: it may not land on top of the later number."""
+    options = replace(_options(world, tmp_path, dial_window_s=0.5), switch_poll_s=POLL_NEVER_S)
+    _three_channels(world, options)
+    logs: list[str] = []
+    async with _running_on_a_slow_store(options, logs, stall_s=0.0) as (service, store):
+        await _both_wake(world)
+        gate = store.gates["is_on"] = threading.Event()
+        reads = len(store.named("is_on"))
+        try:
+            step = asyncio.create_task(service.step(1))
+            await eventually(lambda: len(store.named("is_on")) > reads, "the step is reading the switch row")
+            await _dial(world, "3")
+            await eventually(lambda: any("Studio dialled 3: C3" in line for line in logs), "3 was dialled")
+        finally:
+            gate.set()
+        assert (await step).outcome is PlayOutcome.OVERTAKEN
+        await eventually(lambda: _station_url(service) == f"{world.station_url}?c=3", "the zone moved to 3")
+    assert _state_of(options).channel == "3"
+
+
+async def test_an_overtaken_step_does_not_move_the_music_player(world: World, tmp_path: Path) -> None:
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = replace(_radio_and_mpd(world, tmp_path, fake), switch_poll_s=POLL_NEVER_S)
+        logs: list[str] = []
+        async with _running_on_a_slow_store(options, logs, stall_s=0.0) as (service, store):
+            await _on_the_mpd_channel(world, service)
+            gate = store.gates["is_on"] = threading.Event()
+            reads, asked = len(store.named("is_on")), len(fake.seen)
+            try:
+                step = asyncio.create_task(service.step(1))
+                await eventually(lambda: len(store.named("is_on")) > reads, "the step is reading the switch row")
+                dialled = len([line for line in logs if "Studio dialled 12: Hoerbuecher" in line])
+                await _dial(world, "12")
+                await eventually(
+                    lambda: len([line for line in logs if "Studio dialled 12: Hoerbuecher" in line]) > dialled,
+                    "12 was dialled again",
+                )
+            finally:
+                gate.set()
+            assert (await step).outcome is PlayOutcome.OVERTAKEN
+            assert "play 3" not in fake.seen[asked:]
+
+
+async def test_five_stations_tapped_in_a_row_ask_the_fifth_and_stop_asking_the_four(
+    world: World, tmp_path: Path
+) -> None:
+    options = replace(_options(world, tmp_path), library_no_audio_s=20.0)
+    with serve_stations() as stations:
+        stations.late_s = 15.0
+        _with_library(options, tmp_path, _rock(stations, *["/late-mp3"] * 4, "/aac"))
+        async with _running(options, [], ports=_library_ports()) as service:
+            await _both_wake(world)
+            started = time.monotonic()
+            silent: list[asyncio.Task[PlayAnswer | None]] = []
+            for n in range(1, 5):
+                silent.append(asyncio.create_task(service.play(f"2111{n}")))
+                await eventually(lambda n=n: stations.asked.count("/late-mp3") == n, f"station {n} is being asked")
+            fifth = await service.play("21115")
+            assert fifth == PlayAnswer(outcome=PlayOutcome.PLAYING, number="21115", name="Station 5")
+            outcomes = [answer.outcome for answer in await asyncio.gather(*silent) if answer is not None]
+            assert outcomes == [PlayOutcome.OVERTAKEN] * 4
+            assert time.monotonic() - started < 5.0, "none of the four was asked to its end"
+
+
+async def test_a_number_dialled_at_a_speaker_stops_the_page_s_asking_at_once(world: World, tmp_path: Path) -> None:
+    options = replace(_options(world, tmp_path, dial_window_s=0.5), library_no_audio_s=20.0)
+    _one_and_twelve(world, options)
+    with serve_stations() as stations:
+        stations.late_s = 15.0
+        _with_library(options, tmp_path, _rock(stations, "/late-mp3"))
+        async with _running(options, [], ports=_library_ports()) as service:
+            await _both_wake(world)
+            playing = asyncio.create_task(service.play("2111"))
+            await eventually(lambda: "/late-mp3" in stations.asked, "the station is being asked")
+            await _dial(world, "12")
+            answer = await asyncio.wait_for(playing, timeout=5.0)
+            assert answer == PlayAnswer(outcome=PlayOutcome.OVERTAKEN, number="2111", name="Station 1")
+            await eventually(lambda: _station_url(service) == f"{world.station_url}?c=12", "the zone moved to 12")
+
+
+async def test_a_step_inside_a_music_channel_nobody_hears_leaves_the_music_player_alone(
+    world: World, tmp_path: Path
+) -> None:
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _radio_and_mpd(world, tmp_path, fake)
+        async with _running(options, []) as service:
+            await _on_the_mpd_channel(world, service)
+            for box, device_id in ((world.studio, STUDIO_ID), (world.hallway, HALLWAY_ID)):
+                await box.notify(now_playing_frame(device_id=device_id, source=SourceName.STANDBY))
+            await eventually(lambda: service.master is not None and not service.master.slaves, "the zone is empty")
+            asked = len(fake.seen)
+            assert await service.step(1) == PlayAnswer(outcome=PlayOutcome.NOBODY, number="12", name="Hoerbuecher")
+            assert not [line for line in fake.seen[asked:] if line.startswith("play ")]
+
+
+@pytest.mark.parametrize(
+    ("status", "refused", "outcome"),
+    [
+        pytest.param(["state: stop", "playlistlength: 0"], None, PlayOutcome.NOT_READY, id="nothing-is-loaded"),
+        pytest.param(None, "status", PlayOutcome.NOT_READY, id="it-does-not-answer"),
+        pytest.param(["state: play", "song: 0", "playlistlength: 1"], None, PlayOutcome.NOWHERE, id="one-entry"),
+        pytest.param(["state: stop", "playlistlength: 1"], None, PlayOutcome.STEPPED, id="one-entry-that-ran-out"),
+    ],
+)
+async def test_what_a_step_inside_a_music_channel_answers(
+    world: World, tmp_path: Path, status: list[str] | None, refused: str | None, outcome: PlayOutcome
+) -> None:
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _radio_and_mpd(world, tmp_path, fake)
+        async with _running(options, []) as service:
+            await _on_the_mpd_channel(world, service)
+            if status is not None:
+                fake.status_lines = status
+            if refused is not None:
+                fake.refuse[refused] = "not now"
+            asked = len(fake.seen)
+            assert await service.step(1) == PlayAnswer(outcome=outcome, number="12", name="Hoerbuecher")
+            played = [line for line in fake.seen[asked:] if line.startswith("play ")]
+            assert played == (["play 0"] if outcome is PlayOutcome.STEPPED else [])
+            fake.refuse.clear()
+
+
+async def test_a_key_in_an_mpd_channel_with_one_file_still_starts_that_file_over(world: World, tmp_path: Path) -> None:
+    """Only the page is told that there is nothing else to step to; a key keeps what it does."""
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _radio_and_mpd(world, tmp_path, fake)
+        async with _running(options, []) as service:
+            await _on_the_mpd_channel(world, service)
+            fake.status_lines = ["state: play", "song: 0", "playlistlength: 1"]
+            asked = len(fake.seen)
+            await _tap_key(STUDIO_IP, KeyName.NEXT_TRACK)
+            await eventually(lambda: "play 0" in fake.seen[asked:], "mpd was asked for its one file")
+
+
+async def test_a_play_or_step_that_arrives_once_the_stop_has_begun_is_refused(world: World, tmp_path: Path) -> None:
+    """The page is let go last, so a request can land while the house is already being stood down."""
+    page = _PageSlowToStop()
+    options = replace(_options(world, tmp_path), web_allowed_subnets=("127.0.0.0/8",))
+    _one_and_twelve(world, options)
+    ports = replace(build_production().zone_ports, open_page_server=page)
+    service = ZoneService(options, log=recording_into([]), ports=ports)
+    task = asyncio.create_task(service.run())
+    try:
+        await asyncio.wait_for(page.serving.wait(), timeout=10)
+        await _both_wake(world)
+        task.cancel()
+        await eventually(lambda: len(dissolves(world.studio)) == 1, "the stand-down dissolved the zone")
+        assert not page.stopped, "the control: the page still answers"
+        with pytest.raises(DialsStoppedError):
+            await service.play("12")
+        with pytest.raises(DialsStoppedError):
+            await service.step(1)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+    assert _state_of(options).channel != "12"
 
 
 async def test_the_page_switches_the_house_off_and_on_and_says_whether_it_changed(world: World, tmp_path: Path) -> None:

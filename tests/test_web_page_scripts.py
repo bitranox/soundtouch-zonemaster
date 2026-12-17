@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from soundtouch_zonemaster.adapters.web.static import STATIC_ROOT
+from soundtouch_zonemaster.domain.browse import PlayOutcome
 
 NODE = shutil.which("node")
 RUNNER = Path(__file__).parent / "web_js" / "run_page.mjs"
@@ -135,6 +136,12 @@ def test_every_answer_to_a_play_has_its_words(tmp_path: Path) -> None:
     }
 
 
+def test_no_outcome_is_left_without_words(tmp_path: Path) -> None:
+    """An outcome the page does not know throws in the middle of a tap, and the person reads nothing."""
+    said = set(_run(tmp_path / "play", "playTexts")) | set(_run(tmp_path / "step", "steps")["texts"])
+    assert {outcome.value for outcome in PlayOutcome} - said == set()
+
+
 def test_of_two_stations_tapped_only_the_later_one_is_spoken_of(tmp_path: Path) -> None:
     shown = _run(tmp_path, "playTwo")
     assert shown == {"busy": ["false", "true"], "between": "Asking Wahl ...", "after": "Playing Second"}
@@ -166,12 +173,14 @@ def test_every_button_of_what_plays_stops_the_house(tmp_path: Path) -> None:
 def test_previous_and_next_ask_for_a_step_and_say_where_it_led(tmp_path: Path) -> None:
     shown = _run(tmp_path, "steps")
     assert shown["labels"] == ["Previous station", "Next station"]
-    assert shown["asked"] == [["/api/v1/step", steps] for steps in (1, 1, -1, 1, 1)]
+    assert shown["asked"] == [["/api/v1/step", steps] for steps in (1, 1, -1, 1, 1, 1, 1)]
     assert shown["texts"] == {
         "asking": "Changing the station ...",
         "playing": "Playing Wahl",
         "stepped": "Another track of Book.",
         "nowhere": "There is no other station to change to.",
+        "nobody": "No speaker is in multiroom. Nothing was changed.",
+        "not_ready": "The music player is not ready. Nothing was changed.",
         "switched_off": "The house is off. Nothing was changed.",
         "still_asking": "The next station has not answered yet. It plays as soon as it does.",
     }

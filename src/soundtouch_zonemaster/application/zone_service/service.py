@@ -75,6 +75,9 @@ class ZoneService(PageAnswers):
             ]
             await asyncio.gather(*workers)
         finally:
+            # First, before anything waits: the page answers until the very end, and a play it
+            # started behind the clean-up below would be ended by nobody.
+            self._stopping = True
             for worker in workers:
                 worker.cancel()
             if page is not None:
