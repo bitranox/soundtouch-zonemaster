@@ -367,6 +367,23 @@ class FakeSpeaker:
             await self._server.wait_closed()
             self._server = None
 
+    async def cut_the_channel(self) -> None:
+        """Only the notification channel goes, as it does on a real box for minutes at a time.
+
+        The box itself goes on: it answers its HTTP face, plays, and is turned by hand - which
+        nobody hears about, because it reports a change once and keeps none for later.
+        """
+        assert self._notify is not None, f"{self.host}: no notification channel to cut"
+        self._notify.close()
+        await self._notify.wait_closed()
+        self._notify = None
+
+    async def mend_the_channel(self, *, timeout: float = 5.0) -> None:
+        """The channel can be opened again, and somebody has opened it."""
+        assert self.notify_port is not None, f"{self.host}: has no notification channel"
+        self._notify = await serve(self._watch, self.host, self.notify_port, subprotocols=[SUBPROTOCOL])
+        await self._watcher(timeout)
+
     async def notify(self, frame: str, *, timeout: float = 5.0) -> None:
         """Send one frame to whoever is watching, waiting for a watcher rather than racing it.
 

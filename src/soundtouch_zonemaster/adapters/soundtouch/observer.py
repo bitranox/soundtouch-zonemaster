@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 import websockets
 
 from ...application.options import ChannelPolicy
+from ...domain.enums import ChannelNotice
 from ...domain.events import SpeakerEvent
 from . import xmlmodels
 from .xmlread import attribute_anywhere, child_tag, element_anywhere, parse
@@ -32,6 +33,7 @@ from .xmlread import attribute_anywhere, child_tag, element_anywhere, parse
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from ...application.ports import ChannelNoticed
     from ...domain.logfn import LogFn
     from .xmlread import Element
 
@@ -137,6 +139,10 @@ def parse_now_playing(speaker: str, device_id: str, document: str, received_at: 
     )
 
 
+def _tell_nobody(device_id: str, notice: ChannelNotice) -> None:
+    """For a watch whose frames are all anybody wants of it."""
+
+
 class SpeakerObserver:
     """One speaker's notification channel, held open for as long as the observer runs.
 
@@ -163,18 +169,23 @@ class SpeakerObserver:
         self.policy = policy if policy is not None else ChannelPolicy()
         self._attempt = 0
 
-    async def run(self) -> None:
-        """Watch until cancelled. Nothing short of cancellation ends this."""
+    async def run(self, noticed: ChannelNoticed | None = None) -> None:
+        """Watch until cancelled. Nothing short of cancellation ends this.
+
+        ``noticed`` is told as the channel opens and as it is lost, between the frames: a box
+        reports a change once, so what it would have said in a gap is never heard.
+        """
+        tell = noticed if noticed is not None else _tell_nobody
         while True:
             try:
-                await self._one_connection()
+                await self._one_connection(tell)
             except asyncio.CancelledError:
                 raise
             except Exception as exc:  # noqa: BLE001 - any failure here is a retry, never the end
                 self.log("observer", f"{self.device_id}: {type(exc).__name__}: {exc}")
                 await self._wait_before_retrying()
 
-    async def _one_connection(self) -> None:
+    async def _one_connection(self, tell: ChannelNoticed) -> None:
         """Resolve the address, hold the channel, and put every frame on the queue."""
         address = await self.address_of(self.device_id)
         if address is None:
@@ -186,10 +197,14 @@ class SpeakerObserver:
         async with websockets.connect(url, subprotocols=[SUBPROTOCOL]) as channel:
             self._attempt = 0
             self.log("observer", f"{self.device_id}: watching {url}")
-            while True:
-                frame = await channel.recv()
-                text = frame.decode("utf-8", "replace") if isinstance(frame, bytes) else frame
-                await self.events.put(parse_frame(address, text, time.time()))
+            tell(self.device_id, ChannelNotice.OPEN)
+            try:
+                while True:
+                    frame = await channel.recv()
+                    text = frame.decode("utf-8", "replace") if isinstance(frame, bytes) else frame
+                    await self.events.put(parse_frame(address, text, time.time()))
+            finally:
+                tell(self.device_id, ChannelNotice.LOST)
 
     async def _wait_before_retrying(self) -> None:
         delay = self.policy.backoff_s[min(self._attempt, len(self.policy.backoff_s) - 1)]

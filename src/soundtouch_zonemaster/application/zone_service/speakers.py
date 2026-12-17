@@ -16,6 +16,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from ...domain.enums import SourceName
+from ...domain.events import SpeakerEvent
 from ...domain.logfn import ERROR_KIND
 from ..errors import RegistryError
 from .library import LibraryBook
@@ -23,7 +24,7 @@ from .library import LibraryBook
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from ...domain.events import SpeakerEvent
+    from ...domain.enums import ChannelNotice
     from ...domain.speakers import Speaker
 
 __all__ = ["SpeakerBook"]
@@ -175,7 +176,21 @@ class SpeakerBook(LibraryBook):
             log=self.log,
             policy=self.options.channel_policy,
         )
-        self._observers[device_id] = asyncio.create_task(observer.run())
+        self._house_volume.channel_lost(device_id)
+        self._observers[device_id] = asyncio.create_task(observer.run(self._channel_noticed))
+
+    def _channel_noticed(self, device_id: str, notice: ChannelNotice) -> None:
+        """Into the stream of the frames, so that one read before the channel went is taken before this is."""
+        speaker = self._speakers.get(device_id)
+        self.events.put_nowait(
+            SpeakerEvent(
+                received_at=time.time(),
+                speaker=speaker.ip if speaker is not None else "",
+                device_id=device_id,
+                kind=notice,
+                frame="",
+            )
+        )
 
     async def _address_of(self, device_id: str) -> str | None:
         """Where a box is right now, or ``None`` while the registry does not list it."""

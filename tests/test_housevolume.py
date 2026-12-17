@@ -8,6 +8,8 @@ step, each from its own level, which keeps a quiet room quiet. The clock is pass
 call, so each edge of the window is asserted exactly.
 """
 
+import pytest
+
 from soundtouch_zonemaster.domain.housevolume import (
     MAX_VOLUME,
     OPEN_S,
@@ -200,6 +202,40 @@ def test_closing_a_window_that_is_not_open_is_not_an_error() -> None:
     house.reported(ROOM1, 11, at=0.0)
 
     assert house.reported(ROOM1, 12, at=0.5) is None
+
+
+def test_a_level_from_before_the_channel_was_lost_is_not_known_any_more() -> None:
+    house = HouseVolume()
+    house.reported(ROOM1, 40, at=0.0)
+    house.channel_lost(ROOM1)
+    assert house.level_of(ROOM1) is None, "a hand may have turned it, and nobody would have heard"
+
+    house.channel_open(ROOM1)
+    assert house.level_of(ROOM1) is None, "and an open channel does not say what it missed"
+
+    house.open(ROOM1, at=10.0)
+    assert house.reported(ROOM1, 12, at=10.5) is None, "nothing to measure the first report from"
+    assert house.reported(ROOM1, 14, at=11.0) == +2
+
+
+@pytest.mark.parametrize(
+    "heard", ["all the while", "not when it was sent", "not when it was answered", "not between", "at no time"]
+)
+def test_a_level_we_set_is_known_only_when_the_box_was_heard_all_the_while(heard: str) -> None:
+    house = HouseVolume()
+    house.channel_open(ROOM1)
+    if heard in {"not when it was sent", "at no time"}:
+        house.channel_lost(ROOM1)
+    house.writing(ROOM1, 30, at=1.0)
+    if heard == "not when it was sent":
+        house.channel_open(ROOM1)
+    if heard in {"not when it was answered", "not between"}:
+        house.channel_lost(ROOM1)
+    if heard == "not between":
+        house.channel_open(ROOM1)
+    house.wrote(ROOM1, 30)
+
+    assert house.level_of(ROOM1) == (30 if heard == "all the while" else None)
 
 
 def test_a_report_of_the_same_level_is_no_step() -> None:

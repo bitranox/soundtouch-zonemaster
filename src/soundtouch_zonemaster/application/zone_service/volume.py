@@ -353,9 +353,20 @@ class VolumeGuard(SpeakerBook):
         if device_id in self._muted:
             going, queued = self._muted[device_id], 0
         else:
-            going = self._house_targets.get(device_id, self._house_volume.level_of(device_id))
+            going = self._level_it_is_put_at(device_id)
             queued = self._house_steps.get(device_id, 0)
         return going is None or stepped(going, queued + step) != stepped(going, queued)
+
+    def _level_it_is_put_at(self, device_id: str) -> int | None:
+        """The level this box is at once the write that is out has landed; nothing when nobody can know.
+
+        What we wrote holds only for as long as the box was heard since: a hand that turned it while
+        its channel was down said so to nobody.
+        """
+        target = self._house_targets.get(device_id)
+        if target is not None and self._house_volume.heard_since_our_write(device_id):
+            return target
+        return self._house_volume.level_of(device_id)
 
     def _write_the_house_steps(self, device_id: str) -> None:
         """Start the one writer for this box, unless it is already running and will take the step."""
@@ -370,17 +381,17 @@ class VolumeGuard(SpeakerBook):
         """Write this box's queued steps, each from where the last one left it.
 
         The first step starts from the level the box last reported or was set to, or from a read
-        when neither has happened; every step after that starts from what THIS task wrote, because a report of
-        our own write can still be on its way while the next step is taken. A box that does not
-        answer drops what it had queued and says so: the next turn of the knob is the retry.
+        when neither was heard; every step after that starts from what THIS task wrote, because a report of
+        our own write can still be on its way while the next step is taken. A box whose channel was
+        down is read instead, however far this task had got. A box that does not answer drops what
+        it had queued and says so: the next turn of the knob is the retry.
         """
-        written: int | None = None
         try:
             while step := self._house_steps.pop(device_id, 0):
                 speaker = self._speakers.get(device_id)
                 if speaker is None:
                     return
-                base = written if written is not None else self._house_volume.level_of(device_id)
+                base = self._level_it_is_put_at(device_id)
                 if base is None:
                     base = await self.ports.read_volume(speaker.ip)
                 if base < 0:

@@ -196,7 +196,9 @@ page; the page cannot tell them apart.
   missing.
 - **Volume** moves every speaker in multiroom by `web.volume_step` from its own level, so a quiet
   room stays the quiet one. The number shown is the mean of those speakers, "-" while none is in
-  multiroom, and then the buttons say that nobody would hear it. A speaker that is off takes the
+  multiroom, and then the buttons say that nobody would hear it. A speaker whose connection to the
+  service was interrupted is left out of the number until it reports its volume or the next step has
+  asked it ("-" when no other speaker is left). A speaker that is off takes the
   change when it next joins, unless nobody could hear it: pressed on with every speaker in multiroom
   at 0 or at 100, the buttons change nothing for the others either.
 

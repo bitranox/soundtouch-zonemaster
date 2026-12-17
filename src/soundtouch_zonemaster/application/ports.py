@@ -38,7 +38,7 @@ if TYPE_CHECKING:
     from ..domain.alarm import Alarm, AlarmBook, AlarmDay
     from ..domain.browse import PageStatus, PlayAnswer, SearchHit, ShelfFilter, ShelfPage, ShelfSummary
     from ..domain.channellist import Channel, ChannelList
-    from ..domain.enums import ChannelEnd
+    from ..domain.enums import ChannelEnd, ChannelNotice
     from ..domain.events import SpeakerEvent
     from ..domain.favourites import Favourite, FavouriteRow
     from ..domain.library import LibraryDeadlines, LibraryPick, LibraryReport, LibraryStatus, Shelf, ShelfOrder
@@ -56,6 +56,7 @@ __all__ = [
     "PAGE_STOP_BOUND_S",
     "AddressOf",
     "AskNowPlaying",
+    "ChannelNoticed",
     "FetchSpeakers",
     "HouseFace",
     "HouseStore",
@@ -392,10 +393,14 @@ that moved to a new lease without anybody restarting anything.
 """
 
 
+ChannelNoticed = Callable[[str, "ChannelNotice"], None]
+"""Told of a box's notification channel as it opens and as it is lost, in order with its frames."""
+
+
 class SpeakerWatch(Protocol):
     """One box's notification channel, held open and reconnected for as long as it runs."""
 
-    async def run(self) -> None: ...
+    async def run(self, noticed: ChannelNoticed) -> None: ...
 
 
 class WatchSpeaker(Protocol):

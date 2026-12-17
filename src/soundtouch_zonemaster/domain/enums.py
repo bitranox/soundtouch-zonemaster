@@ -180,6 +180,17 @@ class FrameKind(StrEnum):
     USER_ACTIVITY_UPDATE = "userActivityUpdate"
 
 
+class ChannelNotice(StrEnum):
+    """What became of a speaker's notification channel, in the one stream its frames are read from.
+
+    The kind of an event this service makes itself. The space keeps it apart from every frame: a
+    frame's kind is the name of an XML element, which cannot hold one.
+    """
+
+    OPEN = "channel open"
+    LOST = "channel lost"
+
+
 class KeyName(StrEnum):
     """The keys a slave forwards that carry no ContentItem, measured 2026-09-06.
 

@@ -9,7 +9,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
 ## Related Files
 
 ### Domain Layer
-- `src/soundtouch_zonemaster/domain/enums.py`  -  Every fixed wire value the master sends or matches, as a StrEnum
+- `src/soundtouch_zonemaster/domain/enums.py`  -  Every fixed wire value the master sends or matches, as a StrEnum, and the service's own word for a notification channel (`ChannelNotice`)
 - `src/soundtouch_zonemaster/domain/events.py`  -  One record for both ways a speaker speaks: a frame, or a key it forwarded
 - `src/soundtouch_zonemaster/domain/speakers.py`  -  Speaker, ProtectedSpeaker, first_protected (the never_touch check)
 - `src/soundtouch_zonemaster/domain/device_id.py`  -  A speaker's device id: the one place it is checked and folded to upper case
@@ -22,7 +22,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
 - `src/soundtouch_zonemaster/domain/timeline.py`  -  Where the zone is in a stream: a straight line in frames from t0
 - `src/soundtouch_zonemaster/domain/presses.py`  -  Which selections a person made, and which are our own station change echoed
 - `src/soundtouch_zonemaster/domain/longpress.py`  -  How long each key was held: a thumb held is the rotation, tapped twice is multiroom
-- `src/soundtouch_zonemaster/domain/housevolume.py`  -  A thumb tapped once then volume: which report steps the house, and what a box is owed; the web page's volume step and its bound, and the one level shown for several boxes
+- `src/soundtouch_zonemaster/domain/housevolume.py`  -  A thumb tapped once then volume: which report steps the house, and what a box is owed; the web page's volume step and its bound, and the one level shown for several boxes; a level is forgotten when the box's channel was down
 - `src/soundtouch_zonemaster/domain/alarm.py`  -  The alarms: when the house wakes whom, onto which channel, and how loud (stored by the house store; the service does not act on one yet)
 - `src/soundtouch_zonemaster/domain/membership.py`  -  Who belongs in the zone, decided from what the speakers said
 - `src/soundtouch_zonemaster/domain/channellist.py`  -  The house's channels: the dialable numbers, the ladder, the list rule, and which numbers belong to the station library
@@ -103,7 +103,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
   - `source.py`  -  Station URL resolution, the fetch loop, the bounded ring buffer
   - `probe.py`  -  Whether a library station gives audio now, asked before the zone is switched to it: at most 64 KiB, a confirmed MP3 or AAC frame, within `library.no_audio_s`
   - `orion.py`  -  OrionBase, the LocationResolver: completes a relative Orion location (`/station?data=...`) from the service's BMX registry, one resolver per service run, read in the background as the service starts and shared by the master's fetch (which waits for the registry, else takes the fallback path) and every document a speaker is sent (absolute only against a base the registry already named, never waiting, never the fallback; before that the relative form goes out, which speakers are proven to resolve in a STORED preset and not yet measured in a `/select`)
-  - `observer.py`  -  One WebSocket per speaker: what a box says while NOT in the zone
+  - `observer.py`  -  One WebSocket per speaker: what a box says while NOT in the zone, and when its channel opens and is lost
   - `clock.py`  -  The UDP 40005 sync server (BOSE901); one record per client, evicted on silence
   - `ipc.py`  -  The length-prefixed IPC envelope both TCP channels speak (MAX_FRAME_BYTES)
   - `reports.py`  -  The trackData a slave sends with every state report

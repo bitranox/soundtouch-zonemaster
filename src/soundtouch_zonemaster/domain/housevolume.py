@@ -115,6 +115,32 @@ class HouseVolume:
         self._levels: dict[str, int] = {}
         self._open_until: dict[str, float] = {}
         self._own_writes: dict[str, _OwnWrites] = {}
+        self._unheard: set[str] = set()
+        """Boxes whose notification channel is down: what becomes of their level, nobody tells us."""
+        self._unheard_since_write: set[str] = set()
+        """Boxes that could not be heard at some moment since our last write to them was sent."""
+
+    def channel_lost(self, device_id: str) -> None:
+        """Nobody hears this box now, and a hand may turn it: its level is not known any more.
+
+        It stays unknown until the box reports one or is written with its channel up. Our own writes
+        stay remembered: a report of one can still come once the channel is back.
+        """
+        self._unheard.add(device_id)
+        self._forget_the_level(device_id)
+
+    def channel_open(self, device_id: str) -> None:
+        """This box is heard again, from here on: what it did until now it does not say again."""
+        self._unheard.discard(device_id)
+        self._forget_the_level(device_id)
+
+    def heard_since_our_write(self, device_id: str) -> bool:
+        """Whether a hand that turned this box after our last write would have been heard."""
+        return device_id not in self._unheard_since_write
+
+    def _forget_the_level(self, device_id: str) -> None:
+        self._unheard_since_write.add(device_id)
+        self._levels.pop(device_id, None)
 
     def open(self, device_id: str, *, at: float) -> None:
         """A thumb was tapped once at this box: its next reports step the house."""
@@ -130,7 +156,7 @@ class HouseVolume:
         self._open_until.pop(device_id, None)
 
     def level_of(self, device_id: str) -> int | None:
-        """The level a box last reported or was set to, or nothing while neither has happened."""
+        """The level a box last reported or was set to, or nothing while neither was heard."""
         return self._levels.get(device_id)
 
     def writing(self, device_id: str, level: int, *, at: float) -> None:
@@ -145,10 +171,16 @@ class HouseVolume:
             own = self._own_writes[device_id] = _OwnWrites()
         own.levels.append(level)
         own.last_at = at
+        if device_id not in self._unheard:
+            self._unheard_since_write.discard(device_id)
 
     def wrote(self, device_id: str, level: int) -> None:
-        """We set this box, and it took it: its own report of that level is then no change."""
-        self._levels[device_id] = level
+        """We set this box, and it took it: its own report of that level is then no change.
+
+        Known only when the box could be heard all the while: else a hand may have turned it since.
+        """
+        if self.heard_since_our_write(device_id):
+            self._levels[device_id] = level
 
     def reported(self, device_id: str, level: int, *, at: float) -> int | None:
         """Write down a box's level, and answer the house step when it is one.

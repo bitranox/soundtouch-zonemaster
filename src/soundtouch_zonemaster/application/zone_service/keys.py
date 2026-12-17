@@ -14,7 +14,7 @@ only while nothing is playing.
 from typing import TYPE_CHECKING
 
 from ...domain.calibration import GESTURE_KEYS
-from ...domain.enums import FrameKind, KeyState
+from ...domain.enums import ChannelNotice, FrameKind, KeyState
 from ...domain.presses import AskedAtTheFrame
 from .dialling import ROTATION_OF, STEP_OF, Dialling
 
@@ -38,6 +38,8 @@ class KeyReading(Dialling):
         """
         while True:
             event = self._named(await self.events.get())
+            if self._a_channel_notice(event):
+                continue
             self._a_selection_or_its_confirmation(event)
             self._a_volume_report(event)
             if event.key is not None:
@@ -50,6 +52,16 @@ class KeyReading(Dialling):
             self._a_frame_named_a_source(event)
             self.policy.observe(event)
             self._wanted.set()
+
+    def _a_channel_notice(self, event: SpeakerEvent) -> bool:
+        """Whether this is no frame but word of the box's channel: its level is then not known any more."""
+        if event.kind == ChannelNotice.LOST:
+            self._house_volume.channel_lost(event.device_id)
+        elif event.kind == ChannelNotice.OPEN:
+            self._house_volume.channel_open(event.device_id)
+        else:
+            return False
+        return True
 
     def _a_selection_or_its_confirmation(self, event: SpeakerEvent) -> None:
         """A box named a preset, or said that a person touched it. Only the pair is a press.

@@ -26,6 +26,7 @@ from soundtouch_zonemaster.application.options import ChannelPolicy
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Sequence
 
+    from soundtouch_zonemaster.domain.enums import ChannelNotice
     from soundtouch_zonemaster.domain.events import SpeakerEvent
 
 HOST = "127.0.0.1"
@@ -194,6 +195,36 @@ async def test_the_stream_survives_the_speaker_dropping_the_channel() -> None:
         assert first.kind == "nowSelectionUpdated"
         assert second.kind == "volumeUpdated"
         assert channel.connections >= 2
+
+
+async def test_the_channel_is_said_to_open_and_to_be_lost_in_order_with_its_frames() -> None:
+    """A box reports a change once, so whoever keeps what it said has to know where the gaps were."""
+    channel = FakeNotificationChannel([[VOLUME], [VOLUME]], close_after_script=True)
+    await channel.start()
+    events: asyncio.Queue[SpeakerEvent] = asyncio.Queue()
+    said: asyncio.Queue[str] = asyncio.Queue()
+
+    def noticed(device_id: str, notice: ChannelNotice) -> None:
+        while not events.empty():
+            said.put_nowait(events.get_nowait().kind)
+        said.put_nowait(f"{device_id} {notice}")
+
+    observer = SpeakerObserver(
+        DEVICE,
+        address_of=lambda _device_id: asyncio.sleep(0, result=HOST),
+        events=events,
+        log=lambda _kind, _text: None,
+        policy=ChannelPolicy(port=channel.port, backoff_s=FAST_BACKOFF),
+    )
+    task = asyncio.create_task(observer.run(noticed))
+    try:
+        first = [await asyncio.wait_for(said.get(), 5.0) for _ in range(6)]
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await channel.stop()
+
+    assert first == [f"{DEVICE} channel open", "volumeUpdated", f"{DEVICE} channel lost"] * 2
 
 
 async def test_the_address_is_looked_up_again_on_every_reconnect() -> None:

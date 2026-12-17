@@ -8826,6 +8826,190 @@ async def test_five_quick_steps_after_a_thumb_arrive_as_five(world: World, tmp_p
         assert world.hallway.volume == 30
 
 
+async def _joined_at(world: World, options: ServiceOptions, studio: int, hallway: int) -> None:
+    """Both in multiroom at these levels, and quiet: no fade, write or report is still to come."""
+    world.studio.volume, world.hallway.volume = studio, hallway
+    await _both_wake(world)
+    await eventually(
+        lambda: _faded_back(world.studio, studio) and _faded_back(world.hallway, hallway), "both joins faded back up"
+    )
+    await eventually(
+        lambda: _box_is_quiet(options, world.studio) and _box_is_quiet(options, world.hallway), "and both are quiet"
+    )
+
+
+async def _the_page_shows(service: ZoneService, volume: int | None, *, within_s: float = 5.0) -> None:
+    """The status is asked again until it says this: what a box said or stopped saying is read a moment later."""
+    deadline = time.monotonic() + within_s
+    while (shown := (await service.page_status()).volume) != volume:
+        assert time.monotonic() < deadline, f"the page shows {shown}, not {volume}"
+        await asyncio.sleep(0.02)
+
+
+async def _cut_off(service: ZoneService, logs: list[str], box: FakeSpeaker) -> None:
+    """The box's channel is gone, and the service has read that: until then nothing can tell it."""
+    said = len(logs)
+    await box.cut_the_channel()
+    await eventually(
+        lambda: any(box.device_id in line and "Closed" in line for line in logs[said:]) and service.events.empty(),
+        "the observer said its channel closed, and the reader took what it had",
+    )
+
+
+def _asked_its_volume(box: FakeSpeaker) -> int:
+    return sum(1 for method, path, _body in box.requests if (method, path) == ("GET", "/volume"))
+
+
+@pytest.mark.parametrize("back", [True, False], ids=["the channel is back", "the channel is still down"])
+async def test_a_step_never_starts_from_a_level_the_box_left_while_nobody_listened(
+    world: World, tmp_path: Path, *, back: bool
+) -> None:
+    """Turned from 40 to 10 by hand in the gap: the step goes to 12, and no write goes near 42."""
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _joined_at(world, options, 40, 20)
+        await _cut_off(service, logs, world.studio)
+        world.studio.volume = 10
+        if back:
+            await world.studio.mend_the_channel()
+        assert service.turn(2)
+        await eventually(lambda: not _a_house_volume_write_is_running(), "the writes are over")
+        assert world.studio.volumes[-1] == 12
+        assert world.hallway.volumes[-1] == 22
+
+
+@pytest.mark.parametrize("back", [True, False], ids=["the channel is back", "the channel is still down"])
+async def test_a_level_written_while_nobody_listened_is_no_starting_point_either(
+    world: World, tmp_path: Path, *, back: bool
+) -> None:
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _joined_at(world, options, 40, 20)
+        await _cut_off(service, logs, world.studio)
+        assert service.turn(2)
+        await eventually(lambda: world.studio.volume == 42, "written without a channel")
+        await eventually(lambda: not _a_house_volume_write_is_running(), "and the write has returned")
+        world.studio.volume = 10
+        if back:
+            await world.studio.mend_the_channel()
+        assert service.turn(2)
+        await eventually(lambda: not _a_house_volume_write_is_running(), "the writes are over")
+        assert world.studio.volumes[-2:] == [42, 12]
+
+
+async def test_a_step_behind_a_write_that_outlived_the_channel_starts_from_where_the_box_is(
+    world: World, tmp_path: Path
+) -> None:
+    """The box took 42 and has not answered when its channel goes, comes back and reports a hand's 10."""
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _joined_at(world, options, 40, 20)
+        answer = world.studio.held["/volume"] = asyncio.Event()
+        assert service.turn(2)
+        await eventually(lambda: world.studio.volume == 42, "the write is out")
+        await _cut_off(service, logs, world.studio)
+        await world.studio.mend_the_channel()
+        await world.studio.turn_the_knob(10)
+        assert service.turn(2)
+        answer.set()
+        await eventually(lambda: not _a_house_volume_write_is_running(), "the writes are over")
+        assert world.studio.volumes[-2:] == [42, 12]
+
+
+async def test_the_status_s_volume_leaves_out_a_box_nobody_has_heard_since_its_channel_went(
+    world: World, tmp_path: Path
+) -> None:
+    """The hallway alone until the studio has said where it is: an open channel by itself says nothing."""
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _joined_at(world, options, 40, 20)
+        await _the_page_shows(service, 30)
+        await _cut_off(service, logs, world.studio)
+        world.studio.volume = 10
+        await _the_page_shows(service, 20)
+        await world.studio.mend_the_channel()
+        assert (await service.page_status()).volume == 20
+        await world.studio.turn_the_knob(12)
+        await _the_page_shows(service, 16)
+
+
+async def test_a_thumb_s_first_report_after_the_channel_was_down_steps_nobody(world: World, tmp_path: Path) -> None:
+    """From 40 to 10 unheard, then a thumb and one tap up: 12 is where it starts, not 28 down."""
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _joined_at(world, options, 40, 20)
+        await _cut_off(service, logs, world.studio)
+        world.studio.volume = 10
+        await world.studio.mend_the_channel()
+        await _tap_key(STUDIO_IP, KeyName.THUMBS_UP)
+        await world.studio.turn_the_knob(12)
+        await world.studio.turn_the_knob(14)
+        await eventually(lambda: world.hallway.volumes[-1] == 22, "the second report is the first step")
+        assert world.hallway.volumes[-2:] == [20, 22], "and nothing was written before it"
+
+
+async def test_a_level_written_before_a_box_was_ever_heard_is_no_starting_point(world: World, tmp_path: Path) -> None:
+    """A box is taken in on its answer to what it is playing, before its channel has ever opened."""
+    options = _options(world, tmp_path)
+    world.studio.volume = 40
+    world.studio.now_playing = now_playing_document(device_id=STUDIO_ID, source=RADIO, owner=MASTER_ID)
+    await world.studio.cut_the_channel()
+    async with _running(options, []) as service:
+        await eventually(lambda: _faded_back(world.studio, 40), "the join faded back up")
+        await eventually(lambda: _box_is_quiet(options, world.studio), "and the studio is quiet")
+        world.studio.volume = 10
+        assert service.turn(2)
+        await eventually(lambda: not _a_house_volume_write_is_running(), "the writes are over")
+        assert world.studio.volumes[-1] == 12
+
+
+async def test_a_box_that_is_heard_again_is_read_once_and_then_believed(world: World, tmp_path: Path) -> None:
+    """The gap costs one question, at the first step after it, and no tap after that asks again.
+
+    The box's own reports of these writes are still on their way: what we wrote is what is known.
+    """
+    world.studio.report_on_volume = False
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _joined_at(world, options, 40, 20)
+        await _cut_off(service, logs, world.studio)
+        world.studio.volume = 10
+        said = len(logs)
+        await world.studio.mend_the_channel()
+        await eventually(
+            lambda: any(f"{STUDIO_ID}: watching" in line for line in logs[said:]) and service.events.empty(),
+            "the service hears the box again",
+        )
+        asked = _asked_its_volume(world.studio)
+        for level in (12, 14, 16):
+            assert service.turn(2)
+            await eventually(lambda level=level: world.studio.volume == level, f"up to {level}")
+            await eventually(lambda: not _a_house_volume_write_is_running(), "and the write has returned")
+        assert _asked_its_volume(world.studio) == asked + 1
+
+
+async def test_a_step_on_a_box_whose_channel_is_up_reads_nothing(world: World, tmp_path: Path) -> None:
+    """The control: what the house writes and hears is enough, so no tap costs a question."""
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _joined_at(world, options, 40, 20)
+        asked = _asked_its_volume(world.studio)
+        for level in (42, 44, 46):
+            assert service.turn(2)
+            await eventually(lambda level=level: world.studio.volume == level, f"up to {level}")
+        await world.studio.turn_the_knob(30)
+        assert service.turn(2)
+        await eventually(lambda: world.studio.volume == 32, "and from a level a hand set")
+        assert _asked_its_volume(world.studio) == asked
+
+
 async def test_the_status_s_volume_is_the_mean_of_the_boxes_in_multiroom(world: World, tmp_path: Path) -> None:
     options = replace(_options(world, tmp_path), web_volume_step=3)
     world.hallway.volume = 19

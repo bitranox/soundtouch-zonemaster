@@ -139,6 +139,7 @@ if TYPE_CHECKING:
     from soundtouch_zonemaster.application.options import ChannelPolicy
     from soundtouch_zonemaster.application.ports import (
         AddressOf,
+        ChannelNoticed,
         HouseFace,
         LocationResolver,
         MpdControlPort,
@@ -801,7 +802,7 @@ class FakeSwitch:
 class FakeWatch:
     """An observer that connects to nothing. The frames here are put on the queue by hand."""
 
-    async def run(self) -> None:
+    async def run(self, noticed: ChannelNoticed) -> None:
         await asyncio.Event().wait()
 
 
