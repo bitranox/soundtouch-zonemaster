@@ -321,6 +321,12 @@ class FakeSpeaker:
         never skips it."""
         self.echoes = 0
         """How many ``/select`` echoes the box has sent, so a test can wait for the last one."""
+        self.echo_held: asyncio.Event | None = None
+        """When set to an Event, a played ``/select`` names its own station only once the test sets it.
+
+        The echo's last frame lands a quarter second after the standby report of a release, and a
+        test that must know the service read BOTH, in that order, holds the second until it has
+        seen the first."""
         self.power_key_works = True
         """Whether a ``/key`` POWER press switches the box on or off, as it does a real box.
 
@@ -569,6 +575,8 @@ class FakeSpeaker:
         await asyncio.sleep(0.057)
         await self._tell_the_watchers(user_activity_frame(device_id=self.device_id))
         await asyncio.sleep(0.2)
+        if self.echo_held is not None:
+            await self.echo_held.wait()
         self.now_playing = now_playing_document(device_id=self.device_id, source=SourceName.LOCAL_INTERNET_RADIO)
         await self._tell_the_watchers(
             now_playing_frame(device_id=self.device_id, source=SourceName.LOCAL_INTERNET_RADIO)

@@ -83,6 +83,7 @@ from soundtouch_zonemaster.composition import build_production, hold_the_zone, o
 from soundtouch_zonemaster.domain.browse import (
     PlayAnswer,
     PlayOutcome,
+    SpeakerMode,
     SpeakerPower,
     SpeakerRefusal,
     SpeakerRefusedError,
@@ -8870,6 +8871,51 @@ async def test_a_speaker_that_does_not_come_on_is_said_once_with_who_asked(world
     said = [line for line in logs if "did not come on" in line]
     assert len(said) == 1
     assert f"Bose Studio did not come on after {PEER} switched it on" in said[0]
+
+
+async def test_a_speaker_put_on_its_own_from_the_page_leaves_the_zone_and_comes_back_in(
+    world: World, tmp_path: Path
+) -> None:
+    """Alone: released and handed the house channel; multiroom: taken back in, the flag gone."""
+    options = _options(world, tmp_path)
+    world.studio.echo_on_select = True  # it names the station it was handed, as a real box does
+    world.studio.echo_held = asyncio.Event()
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _both_wake(world)
+        assert await service.speaker_mode(STUDIO_ID, mode=SpeakerMode.ALONE, asked_by=PEER)
+        # The release's standby report first, then the station the box names: "already" below is
+        # decided by what the service last HEARD, so it must have heard both, in that order.
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "the service heard the release's standby")
+        world.studio.echo_held.set()
+        await eventually(
+            lambda: world.studio.echoes == 1 and not service.policy.is_asleep(STUDIO_ID),
+            "the studio was handed the channel, and the service heard it play",
+        )
+        assert STUDIO_IP not in _slaves(service)
+        assert STUDIO_ID in out_of_multiroom(options)
+        assert not await service.speaker_mode(STUDIO_ID, mode=SpeakerMode.ALONE, asked_by=PEER), "already"
+
+        assert await service.speaker_mode(STUDIO_ID, mode=SpeakerMode.MULTIROOM, asked_by=PEER)
+        await eventually(lambda: len(joins(world.studio)) == 2, "the studio was taken back in")
+        assert STUDIO_ID not in out_of_multiroom(options)
+        assert world.studio.bodies_for("/key") == [], "a box that was on needs no key"
+    assert any(f"page: {PEER} put Bose Studio on its own" in line for line in logs)
+
+
+async def test_a_speaker_in_standby_put_on_its_own_wakes_on_the_house_channel(world: World, tmp_path: Path) -> None:
+    """The one path no gesture at the box has: the /select that hands it the channel wakes it."""
+    options = _options(world, tmp_path)
+    async with _running(options, []) as service:
+        await _both_wake(world)
+        # Switched off at the box: it leaves the zone and says so.
+        world.studio.zone_master = None
+        world.studio.now_playing = now_playing_document(device_id=STUDIO_ID, source=SourceName.STANDBY)
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=SourceName.STANDBY))
+        await eventually(lambda: STUDIO_IP not in _slaves(service), "the studio went to standby and left")
+        assert await service.speaker_mode(STUDIO_ID, mode=SpeakerMode.ALONE, asked_by=PEER)
+        assert len(world.studio.played) == 1, "handed the channel at once"
+        assert len(joins(world.studio)) == 1, "and not taken back into the zone"
 
 
 async def test_the_page_is_refused_a_speaker_it_may_not_or_cannot_switch(world: World, tmp_path: Path) -> None:

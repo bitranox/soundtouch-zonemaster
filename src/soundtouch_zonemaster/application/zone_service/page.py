@@ -25,6 +25,7 @@ from ...domain.browse import (
     PageStatus,
     PlayAnswer,
     PlayOutcome,
+    SpeakerMode,
     SpeakerPower,
     SpeakerRefusal,
     SpeakerRefusedError,
@@ -187,6 +188,11 @@ class PageAnswers(KeyReading):
         """Switch one box on or off; whether that changed anything. One try, bounded like a read."""
         speaker = self._speaker_for_the_page(device_id)
         return await bounded(self._switch_one(speaker, on=on, asked_by=asked_by))
+
+    async def speaker_mode(self, device_id: str, *, mode: SpeakerMode, asked_by: str) -> bool:
+        """Put one box in multiroom or on its own; whether that changed anything. One bounded try."""
+        speaker = self._speaker_for_the_page(device_id)
+        return await bounded(self._put_in_mode(speaker, mode=mode, asked_by=asked_by))
 
     def _speaker_for_the_page(self, device_id: str) -> Speaker:
         """The box the page names, or the refusal that says why the house sends it nothing."""

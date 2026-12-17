@@ -20,7 +20,7 @@ import time
 from typing import TYPE_CHECKING, Final
 
 from ...domain import zonexml
-from ...domain.browse import PlayOutcome, SpeakerPower, SpeakerRefusal, SpeakerRefusedError, power_of
+from ...domain.browse import PlayOutcome, SpeakerMode, SpeakerPower, SpeakerRefusal, SpeakerRefusedError, power_of
 from ...domain.channellist import reserved_for_the_library
 from ...domain.enums import BoxKey, ChannelEnd, ChannelKind
 from ...domain.logfn import ERROR_KIND
@@ -932,14 +932,16 @@ class ZoneReconcile(VolumeGuard):
         await going.stop()
         self._standing_down = None
 
-    async def _switch_one(self, speaker: Speaker, *, on: bool, asked_by: str) -> bool:
-        """Switch one box on or off for the web page; whether anything changed.
-
-        A box that has named no source yet is refused: the page cannot know which way it would go.
-        """
+    def _power_known(self, speaker: Speaker) -> SpeakerPower:
+        """On or in standby; a box that has named no source yet is refused, as the page cannot tell which."""
         power = power_of(self.policy.last_source(speaker.device_id))
         if power is SpeakerPower.UNKNOWN:
             raise SpeakerRefusedError(SpeakerRefusal.UNKNOWN, speaker.device_id)
+        return power
+
+    async def _switch_one(self, speaker: Speaker, *, on: bool, asked_by: str) -> bool:
+        """Switch one box on or off for the web page; whether anything changed."""
+        power = self._power_known(speaker)
         changed = await (self._switch_on(speaker, power) if on else self._switch_off(speaker, power))
         word = "on" if on else "off"
         self.log(
@@ -958,6 +960,11 @@ class ZoneReconcile(VolumeGuard):
         """
         if power is SpeakerPower.ON:
             return False
+        await self._into_multiroom(speaker, power)
+        return True
+
+    async def _into_multiroom(self, speaker: Speaker, power: SpeakerPower) -> None:
+        """Bring one box into the house's zone: back in if it was out, woken if it sleeps, the house on."""
         device_id = speaker.device_id
         if device_id in self._out_of_multiroom:
             self._out_of_multiroom.discard(device_id)
@@ -965,9 +972,46 @@ class ZoneReconcile(VolumeGuard):
         if not await self.switch.is_on():
             await self.store.set_switch(on=True)
             self.log("switch", "the page switched the house on, for a speaker it switched on")
-        await self.ports.press_key(speaker.ip, BoxKey.POWER)
+        if power is SpeakerPower.STANDBY:
+            await self.ports.press_key(speaker.ip, BoxKey.POWER)
+        # Noted as woken whether it slept or played on its own: a box playing its own stream does
+        # not belong by its source, and the wake is what the next pass takes it in on.
         self.policy.woke(device_id, at=time.time())
         self._wanted.set()
+
+    async def _put_in_mode(self, speaker: Speaker, *, mode: SpeakerMode, asked_by: str) -> bool:
+        """In multiroom or on its own, for the web page; whether anything changed."""
+        power = self._power_known(speaker)
+        if mode is SpeakerMode.MULTIROOM:
+            changed = speaker.device_id not in self._joined
+            if changed:
+                await self._into_multiroom(speaker, power)
+                if power is SpeakerPower.STANDBY:
+                    self._watch_it_come_on(speaker, asked_by)
+        else:
+            changed = await self._on_its_own_for_the_page(speaker, power)
+        where = "in multiroom" if mode is SpeakerMode.MULTIROOM else "on its own"
+        already = "" if changed else ": it was already"
+        self.log("page", f"page: {asked_by} put {speaker.name} {where}{already}")
+        return changed
+
+    async def _on_its_own_for_the_page(self, speaker: Speaker, power: SpeakerPower) -> bool:
+        """Out of multiroom, playing the house's channel alone.
+
+        A box in the zone is let go by the next pass, which releases it and hands it the channel, as
+        a double-tapped thumbs down does. Any other box is handed the channel now: the ``/select``
+        wakes one in standby. A box already out and on is left as it is.
+        """
+        device_id = speaker.device_id
+        if device_id in self._out_of_multiroom and power is SpeakerPower.ON:
+            return False
+        self._out_of_multiroom.add(device_id)
+        self._queue_the_state()
+        if device_id in self._joined:
+            self._wanted.set()
+        else:
+            async with self._lock:
+                await self._on_its_own(device_id, speaker.ip)
         return True
 
     async def _switch_off(self, speaker: Speaker, power: SpeakerPower) -> bool:
