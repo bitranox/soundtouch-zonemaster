@@ -13,7 +13,7 @@ allowed to drop a speaker.
 import asyncio
 import time
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from ...domain.enums import SourceName
 from ...domain.events import SpeakerEvent
@@ -27,7 +27,15 @@ if TYPE_CHECKING:
     from ...domain.enums import ChannelNotice
     from ...domain.speakers import Speaker
 
-__all__ = ["SpeakerBook"]
+__all__ = ["PAGE_ASK_BOUND_S", "SpeakerBook"]
+
+PAGE_ASK_BOUND_S: Final = 2.0
+"""The longest the page waits for a box's answer to "what are you playing" before it presses a key.
+
+Under the page's own bound (``page.PAGE_READ_BOUND_S``, 5 s) and the HTTP timeout behind the
+question (8 s), so a box that does not answer leaves the request time to decide on what the house
+knows and press within that bound. A box on the house's network answers in milliseconds.
+"""
 
 
 class _AskedTogether:
@@ -71,14 +79,16 @@ class SpeakerBook(LibraryBook):
     async def _poll_the_registry(self) -> None:
         """Ask who the speakers are again, for ever: a new box must not need a restart.
 
-        Every poll period, or at once when a console has just been allowed. A box listed for the
-        first time is asked what it is playing here, as every box is at start, so that its first
-        wake reads as one.
+        Every poll period, or at once when a console has just been allowed or a box's channel came
+        back. A box listed for the first time is asked what it is playing here, as every box is at
+        start, so that its first wake reads as one; so is a box whose channel came back, and one
+        that has never answered, so that "unknown" lasts only as long as the box stays silent.
         """
         while True:
             await self._wait_for_the_next_registry_read()
             await self._read_the_registry()
             await self._seed_the_channels()
+            self._ask_again_who_named_nothing_yet()
             await self._ask_the_speakers_what_they_are_playing()
             self._wanted.set()
 
@@ -107,6 +117,72 @@ class SpeakerBook(LibraryBook):
         console the book does not hold yet.
         """
         self._registry_wanted.set()
+
+    def _ask_again_who_named_nothing_yet(self) -> None:
+        """Every box that has named no source yet is asked again in the next round.
+
+        A box that did not answer the start-up question, and has sent no frame since, reads as
+        unknown on the page, and every page button is refused for it. Asking it once per poll is
+        what ends that once the box answers; a box that stays silent costs one bounded HTTP
+        question per poll, and the log says it once (``_ask_what_it_is_playing``).
+        """
+        self._not_asked_yet.update(
+            device_id for device_id in self._speakers if self.policy.last_source(device_id) is None
+        )
+
+    def _channel_back(self, device_id: str) -> None:
+        """A box's channel opened: when it opened before, ask the box what it plays now.
+
+        While the channel was down the box could be switched at its own key, and a box says a
+        change once and keeps none for later, so what the house knows about it is as old as the
+        gap. The question goes into the registry poll's next round, read at once rather than at the
+        poll period, so the one-round-at-a-time rule holds: no second caller asks a round.
+
+        Not a box in the zone: it is heard on its transport channel the whole time, which closes
+        when it leaves the zone, and the page does not toggle it (``_switch_off`` releases it).
+        """
+        if device_id not in self._channel_opened:
+            self._channel_opened.add(device_id)
+            return
+        if device_id in self._speakers and device_id not in self._joined:
+            self._not_asked_yet.add(device_id)
+            self._registry_wanted.set()
+
+    async def _what_it_plays_now(self, speaker: Speaker) -> None:
+        """Ask one box what it plays right before the page acts on its power; the answer is its newest word.
+
+        POWER toggles, so a press decided on a stale reading does the opposite of what was asked:
+        a box switched off at its key while its channel was down still reads on, and the page's
+        "off" would switch it on. Two cases are left as they are. A box in the zone is not toggled
+        by the page (``_switch_off`` releases it). A box the house has just pressed or handed a
+        station to (``is_waking``, ``is_going_off``) may not have acted on that yet, and its answer
+        could undo the house's own press: the house's note wins inside its window.
+
+        Bounded by ``PAGE_ASK_BOUND_S``, under the page's own bound, so a box that does not answer
+        leaves the request time to decide on what is known. Taken like a frame - noted, counted and
+        observed - because it is newer than anything asked before it; and dropped when the box
+        named a source itself while the question was out, as a round's answer is.
+        """
+        device_id = speaker.device_id
+        if device_id in self._joined or self.policy.is_waking(device_id) or self.policy.is_going_off(device_id):
+            return
+        said_before = self._source_frames.get(device_id, 0)
+        try:
+            async with asyncio.timeout(PAGE_ASK_BOUND_S):
+                event = await self.ports.ask_now_playing(speaker.ip, device_id)
+        except TimeoutError:
+            event = None
+        if event is None:
+            self.log("probe", f"{speaker.name} did not answer the page's question; deciding on what is known")
+            return
+        if self._source_frames.get(device_id, 0) != said_before:
+            return
+        self._did_not_answer.discard(device_id)
+        self.log("probe", f"{speaker.name}: {event.source}, asked for the page")
+        self._noted_switched_on(event)
+        self._a_frame_named_a_source(event)
+        self.policy.observe(event)
+        self._wanted.set()
 
     def _heard_from(self, address: str) -> None:
         """A slave reported on its transport channel, so it is there. Liveness, never membership."""
@@ -272,8 +348,11 @@ class SpeakerBook(LibraryBook):
         said_before = self._source_frames.get(speaker.device_id, 0)
         event = await self.ports.ask_now_playing(speaker.ip, speaker.device_id)
         if event is None:
-            self.log("probe", f"{speaker.name} did not answer; what is remembered about it stands")
+            if speaker.device_id not in self._did_not_answer:
+                self._did_not_answer.add(speaker.device_id)
+                self.log("probe", f"{speaker.name} did not answer; what is remembered about it stands")
             return
+        self._did_not_answer.discard(speaker.device_id)
         if self._source_frames.get(speaker.device_id, 0) != said_before:
             self.log(
                 "probe",

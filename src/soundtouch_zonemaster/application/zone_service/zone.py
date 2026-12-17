@@ -963,6 +963,7 @@ class ZoneReconcile(VolumeGuard):
     async def _switch_one(self, speaker: Speaker, *, on: bool, asked_by: str) -> bool:
         """Switch one box on or off for the web page; whether anything changed."""
         async with self._page_lock(speaker.device_id):
+            await self._what_it_plays_now(speaker)
             power = self._power_known(speaker)
             changed = await (self._switch_on(speaker, power) if on else self._switch_off(speaker, power))
         word = "on" if on else "off"
@@ -1008,6 +1009,7 @@ class ZoneReconcile(VolumeGuard):
     async def _put_in_mode(self, speaker: Speaker, *, mode: SpeakerMode, asked_by: str) -> bool:
         """In multiroom or on its own, for the web page; whether anything changed."""
         async with self._page_lock(speaker.device_id):
+            await self._what_it_plays_now(speaker)
             power = self._power_known(speaker)
             if mode is SpeakerMode.MULTIROOM:
                 # A joined box flagged out is still in the zone only until the next pass lets it go:

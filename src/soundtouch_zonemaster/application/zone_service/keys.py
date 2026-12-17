@@ -59,6 +59,7 @@ class KeyReading(Dialling):
             self._house_volume.channel_lost(event.device_id)
         elif event.kind == ChannelNotice.OPEN:
             self._house_volume.channel_open(event.device_id)
+            self._channel_back(event.device_id)
         else:
             return False
         return True

@@ -78,6 +78,7 @@ from soundtouch_zonemaster.application.zone_service.constants import (
 )
 from soundtouch_zonemaster.application.zone_service.page import MAX_PAGE_DIALS, PAGE_READ_BOUND_S
 from soundtouch_zonemaster.application.zone_service.service import ZoneService
+from soundtouch_zonemaster.application.zone_service.speakers import PAGE_ASK_BOUND_S
 from soundtouch_zonemaster.application.zone_service.zone import STAND_DOWN_SAVE_S
 from soundtouch_zonemaster.composition import build_production, hold_the_zone, open_house_store
 from soundtouch_zonemaster.domain.browse import (
@@ -9051,6 +9052,92 @@ async def test_a_speaker_the_page_woke_on_its_own_reads_on_before_it_says_so(wor
         world.studio.echo_held.set()
 
 
+async def test_a_page_off_for_a_speaker_switched_off_at_its_key_unheard_presses_nothing(
+    world: World, tmp_path: Path
+) -> None:
+    """Switched off at its key while its channel was down: the house still reads it on, and POWER toggles.
+
+    The page asks the box before it presses: pressed from the old reading, POWER switched the box
+    ON and the page answered "changed".
+    """
+    options = _options(world, tmp_path)
+    _flip(options, on=False)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _playing_its_own_station(world, service)
+        await _cut_off(service, logs, world.studio)
+        world.studio.now_playing = now_playing_document(device_id=STUDIO_ID, source=SourceName.STANDBY)
+        assert not await service.speaker_power(STUDIO_ID, on=False, asked_by=PEER), "it was off already"
+        assert world.studio.bodies_for("/key") == [], "no press"
+        assert f'source="{SourceName.STANDBY}"' in world.studio.now_playing, "the box stays off"
+
+
+async def test_a_page_on_for_a_speaker_switched_on_at_its_key_unheard_presses_nothing(
+    world: World, tmp_path: Path
+) -> None:
+    """The mirror: switched on while nobody heard, a press from the old standby switched it off."""
+    options = _options(world, tmp_path)
+    _flip(options, on=False)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "the studio answered that it is in standby")
+        await _cut_off(service, logs, world.studio)
+        world.studio.now_playing = now_playing_document(device_id=STUDIO_ID, source=RADIO)
+        assert not await service.speaker_power(STUDIO_ID, on=True, asked_by=PEER), "it was on already"
+        assert world.studio.bodies_for("/key") == [], "no press"
+        assert f'source="{RADIO}"' in world.studio.now_playing, "the box stays on"
+        assert not _is_on(options), "and the house was not switched on for it"
+
+
+async def test_a_speaker_heard_again_is_asked_what_it_plays(world: World, tmp_path: Path) -> None:
+    """A box says a change once: one made while its channel was down is learned by asking it."""
+    options = _options(world, tmp_path)
+    _flip(options, on=False)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _playing_its_own_station(world, service)
+        await _cut_off(service, logs, world.studio)
+        world.studio.now_playing = now_playing_document(device_id=STUDIO_ID, source=SourceName.STANDBY)
+        await world.studio.mend_the_channel()
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "asked once its channel was back")
+        lines = {line.device_id: line for line in (await service.page_status()).speakers}
+        assert lines[STUDIO_ID].power is SpeakerPower.STANDBY
+
+
+async def test_a_speaker_that_missed_the_start_up_question_is_asked_again_until_it_answers(
+    world: World, tmp_path: Path
+) -> None:
+    """Unknown is not for the rest of the run: the box is asked at every registry read, and said once."""
+    options = _options(world, tmp_path)
+    _flip(options, on=False)
+    world.studio.refuse = frozenset({"/now_playing"})
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await eventually(lambda: any("Bose Studio did not answer" in line for line in logs), "asked at the start")
+        await asyncio.sleep(10 * options.registry_poll_s)  # reads that ask it again, and fail again
+        asked = world.studio.paths().count("/now_playing")
+        world.studio.refuse = frozenset()
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "asked again, it answered standby")
+        assert asked > 1, "it was asked again while it did not answer"
+        assert sum("Bose Studio did not answer" in line for line in logs) == 1, "said once, not every read"
+        assert await service.speaker_power(STUDIO_ID, on=True, asked_by=PEER)
+        assert world.studio.bodies_for("/key") == ONE_POWER_PRESS
+
+
+async def test_a_page_request_for_a_speaker_not_heard_from_asks_it_first(world: World, tmp_path: Path) -> None:
+    """Between two registry reads, the page's own question is what makes an unknown box switchable."""
+    options = replace(_options(world, tmp_path), registry_poll_s=30.0)
+    _flip(options, on=False)
+    world.studio.refuse = frozenset({"/now_playing"})
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await eventually(lambda: any("Bose Studio did not answer" in line for line in logs), "asked at the start")
+        world.studio.refuse = frozenset()
+        assert await service.speaker_power(STUDIO_ID, on=True, asked_by=PEER)
+        assert world.studio.bodies_for("/key") == ONE_POWER_PRESS
+        await eventually(lambda: f'source="{RADIO}"' in world.studio.now_playing, "the box came on")
+
+
 async def test_one_speaker_turned_from_the_page_moves_alone_in_or_out_of_the_zone(world: World, tmp_path: Path) -> None:
     """Only that box, from where it is; the other box keeps its level, and nobody is owed a step."""
     options = _options(world, tmp_path)
@@ -9582,3 +9669,8 @@ async def test_a_play_posted_to_the_page_is_heard_on_the_speakers(world: World, 
         assert (answer.status_code, answer.json()["outcome"]) == (200, "playing")
         assert refused.status_code == 403
         await eventually(lambda: _station_url(service) == f"{world.station_url}?c=12", "the zone moved to 12")
+
+
+def test_the_page_asks_a_box_within_the_page_s_own_bound() -> None:
+    """A box that does not answer must leave the page request time to decide and press."""
+    assert PAGE_ASK_BOUND_S < PAGE_READ_BOUND_S

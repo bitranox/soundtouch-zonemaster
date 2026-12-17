@@ -392,6 +392,17 @@ class ServiceState:
         never asked reads its first frame after a wake as "playing its own radio" rather than as the
         wake it is. At start that is every box; after it, a box added to the device list mid-run,
         or a console a preference has just allowed and the registry read then lets in."""
+        self._channel_opened: set[str] = set()
+        """Boxes whose notification channel has opened at least once this run.
+
+        A later OPEN is the channel coming BACK: while it was down the box could be switched at its
+        own key, and it says a change once and keeps none for later. So such a box is asked again
+        (``SpeakerBook._channel_back``); its first OPEN is not, because the start-up question or
+        the round after the registry first listed it asks it anyway."""
+        self._did_not_answer: set[str] = set()
+        """Boxes whose last question "what are you playing" went unanswered.
+
+        Said in the log once, when a box stops answering, not on every poll that asks it again."""
         self._rounds_out = 0
         """How many rounds of "what are you playing" are waiting for answers; the list is not seeded meanwhile.
 
@@ -416,7 +427,8 @@ class ServiceState:
         box was switched on after it answered, and the two together are the wake neither one is
         alone (``SpeakerBook._ask_what_it_is_playing``)."""
         self._registry_wanted = asyncio.Event()
-        """Set when the registry must be read before the next poll: a console has just been allowed.
+        """Set when the registry must be read before the next poll: a console has just been allowed, or a
+        box whose channel came back must be asked what it plays (the round runs after the read).
 
         The registry read is where a console is let into the speaker book, so without this one
         allowed mid-run is not even watched until the poll comes round, 30 s in the house."""
