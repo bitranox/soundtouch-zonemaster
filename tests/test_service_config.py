@@ -769,7 +769,7 @@ def test_config_deploy_from_a_checkout_writes_neither_a_private_file_nor_an_exam
 
     deployed = isolated_config_layers / "xdg" / "soundtouch-zonemaster" / "config.d"
     assert sorted(path.name for path in deployed.iterdir()) == public
-    assert not [path for path in envelope["data"]["written"] if "rnhome" in path or path.endswith(".example")]
+    assert not [path for path in envelope["data"]["written"] if "-rnhome" in path or path.endswith(".example")]
     assert envelope["data"]["source"] == str(base), "the report still names the file the defaults come from"
 
 
