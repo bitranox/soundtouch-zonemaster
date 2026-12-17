@@ -739,6 +739,40 @@ def test_config_deploy_says_in_words_that_it_wrote_nothing(
     assert "--force" in second, "and it says which flag would have changed that"
 
 
+def test_config_deploy_from_a_checkout_writes_neither_a_private_file_nor_an_example(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolated_config_layers: Path,
+    tracked_defaults_only: Path,
+    tmp_path: Path,
+) -> None:
+    """A checkout keeps its own values in gitignored ``-rnhome`` files beside the public defaults,
+    and a tracked ``.example`` of each. ``config-deploy`` run from that checkout must copy the
+    public scope files only: a private file in ``~/.config`` would be read twice and carry one
+    machine's addresses to wherever the layer is copied next, and an example is no setting."""
+    base = tmp_path / "checkout" / tracked_defaults_only.name
+    base.parent.mkdir()
+    shutil.copy2(tracked_defaults_only, base)
+    shutil.copytree(tracked_defaults_only.with_suffix(".d"), base.with_suffix(".d"))
+    scope_dir = base.with_suffix(".d")
+    (scope_dir / "91-zone-rnhome.toml").write_text('[zone]\nbind_ip = "10.9.9.9"\n', encoding="utf-8")
+    examples = sorted(path.name for path in scope_dir.glob("*.example"))
+    assert examples, "the precondition: the tree holds a tracked example to leave out"
+    public = sorted(path.name for path in scope_dir.glob("*.toml") if not path.name.endswith("-rnhome.toml"))
+
+    monkeypatch.setattr(
+        "sys.argv", ["soundtouch-zonemaster-service", "--json-bare", "config-deploy", "--target", "user"]
+    )
+    with defaults_from(base):
+        assert main() == 0
+    envelope = json.loads(capsys.readouterr().out)
+
+    deployed = isolated_config_layers / "xdg" / "soundtouch-zonemaster" / "config.d"
+    assert sorted(path.name for path in deployed.iterdir()) == public
+    assert not [path for path in envelope["data"]["written"] if "rnhome" in path or path.endswith(".example")]
+    assert envelope["data"]["source"] == str(base), "the report still names the file the defaults come from"
+
+
 def test_config_deploy_reports_a_target_it_cannot_write_rather_than_a_traceback(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path
 ) -> None:

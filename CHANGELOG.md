@@ -26,6 +26,9 @@ All notable changes to this project are documented here. The format follows
 - The links in the README now work on the PyPI project page: they name the guide pages, the
   changelog, the licence and the screenshot by their full GitHub address, which PyPI needs
   because it does not resolve a relative link.
+- `config-deploy` run from a development checkout no longer copies the checkout's private
+  `-rnhome` files and the `.example` files beside them into the target layer. An installed wheel
+  ships neither, so only a checkout or editable install was affected.
 - A house volume step is no longer lost when it is made just as a speaker finishes climbing back to
   its volume after joining, or before a speaker has reported the step before it, also when several
   steps follow each other quickly. Both could happen with a tapped thumb and the volume keys too.
