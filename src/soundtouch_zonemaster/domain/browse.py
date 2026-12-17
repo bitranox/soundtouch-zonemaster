@@ -186,12 +186,18 @@ class NowOn:
 
 @dataclass(frozen=True, slots=True)
 class PageStatus:
-    """The page's heartbeat: the library's state, the house switch, what plays, and the boxes."""
+    """The page's heartbeat: the library's state, the house switch, what plays, the boxes and the volume.
+
+    ``volume`` is the mean of the speakers in multiroom, None while none of them has reported a
+    level. ``volume_step`` is how far the page's volume buttons move the house.
+    """
 
     library: LibraryStatus | None
     house_on: bool
     now: NowOn
     speakers: tuple[SpeakerLine, ...]
+    volume: int | None
+    volume_step: int
 
 
 class PlayOutcome(StrEnum):

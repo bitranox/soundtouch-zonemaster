@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Final
 
 from ...domain.browse import PAGE_ROWS, SEARCH_ROWS, NowOn, PageStatus, PlayAnswer, PlayOutcome, speaker_lines
 from ...domain.channellist import reserved_for_the_library
+from ...domain.housevolume import mean_level
 from ..errors import DialsBusyError, DialsStoppedError, PageServerError
 from ..ports import PAGE_STOP_BOUND_S
 from .keys import KeyReading
@@ -69,6 +70,8 @@ class PageAnswers(KeyReading):
             house_on=self._on,
             now=await self._what_is_on(),
             speakers=speaker_lines(names, joined=self._joined.keys(), out_of_multiroom=self._out_of_multiroom),
+            volume=self._volume_in_multiroom(),
+            volume_step=self.options.web_volume_step,
         )
 
     async def shelves(self) -> tuple[ShelfSummary, ...]:
@@ -98,6 +101,35 @@ class PageAnswers(KeyReading):
 
     async def step(self, steps: int) -> PlayAnswer:
         return await self._asked_by_the_page(lambda: self._step_the_house(steps), number=self._channel or "")
+
+    async def switch_house(self, *, on: bool) -> bool:
+        """Only the row, like ``switch on`` and ``switch off`` at the command line: the watch acts on it."""
+        changed = await bounded(self.store.set_switch(on=on))
+        if changed:
+            self.log("switch", f"the page switched the house {'on' if on else 'off'}")
+        return changed
+
+    def turn(self, step: int) -> bool:
+        """A speaker that is off is owed the step, but only when somebody hears it: a thumb asks the same."""
+        if not self._in_multiroom():
+            return False
+        self._house_stepped(None, step)
+        return True
+
+    def _in_multiroom(self) -> tuple[str, ...]:
+        """The speakers a house step moves now: in the zone, or on the way in with their level noted."""
+        return tuple(
+            device_id
+            for device_id in self._speakers
+            if device_id not in self._out_of_multiroom and (device_id in self._joined or device_id in self._muted)
+        )
+
+    def _volume_in_multiroom(self) -> int | None:
+        """The mean of the speakers in multiroom, one that is fading in counted at the level it is going to."""
+        levels = (
+            self._muted.get(device_id, self._house_volume.level_of(device_id)) for device_id in self._in_multiroom()
+        )
+        return mean_level([level for level in levels if level is not None])
 
     async def _asked_by_the_page[T](self, ask: Callable[[], Coroutine[Any, Any, T]], *, number: str) -> T | PlayAnswer:
         """Run ``ask`` as a task of its own and wait for it, a bounded while; it goes on if nobody waits.

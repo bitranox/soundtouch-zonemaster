@@ -23,12 +23,28 @@ timer, does no I/O and logs nothing.
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Collection, Iterable, Mapping
 
-__all__ = ["MAX_VOLUME", "OPEN_S", "RENEW_S", "HouseVolume", "owe", "stepped"]
+__all__ = [
+    "MAX_PAGE_STEP",
+    "MAX_VOLUME",
+    "OPEN_S",
+    "PAGE_STEP",
+    "RENEW_S",
+    "HouseVolume",
+    "mean_level",
+    "owe",
+    "stepped",
+]
 
 MAX_VOLUME = 100
 """The top of a SoundTouch's volume scale, as ``/volume`` reports and accepts it."""
+
+PAGE_STEP = 2
+"""How far one press of the web page's volume buttons moves the house, unless it is configured."""
+
+MAX_PAGE_STEP = 10
+"""The largest step the web page may ask for: a tenth of the scale, so no one press is a shock."""
 
 OPEN_S = 4.0
 """How long after the thumb the first volume report may arrive.
@@ -51,6 +67,11 @@ def stepped(level: int, step: int) -> int:
     return max(0, min(MAX_VOLUME, level + step))
 
 
+def mean_level(levels: Collection[int]) -> int | None:
+    """One level for several boxes, their rounded mean with a half rounded up; nothing for no box."""
+    return (2 * sum(levels) + len(levels)) // (2 * len(levels)) if levels else None
+
+
 def owe(owed: Mapping[str, int], device_ids: Iterable[str], step: int) -> dict[str, int]:
     """The steps each box that could not hear it is owed, with this one added.
 
@@ -66,7 +87,7 @@ def owe(owed: Mapping[str, int], device_ids: Iterable[str], step: int) -> dict[s
 
 
 class HouseVolume:
-    """The last level each box reported, and which box's window is open until when."""
+    """The last level each box is known to be at, and which box's window is open until when."""
 
     def __init__(self) -> None:
         self._levels: dict[str, int] = {}
@@ -77,7 +98,7 @@ class HouseVolume:
         self._open_until[device_id] = at + OPEN_S
 
     def close(self, device_id: str) -> None:
-        """The tap that opened the window became a double tap: the volume keys are the room's again.
+        """The volume keys are the room's again: the tap became a double tap, or the page moved the house.
 
         A single tap opens the window AT ONCE rather than after waiting to see whether a second tap
         follows, because the first volume report lands 0.22 to 0.55 s after the thumb comes up
@@ -86,8 +107,12 @@ class HouseVolume:
         self._open_until.pop(device_id, None)
 
     def level_of(self, device_id: str) -> int | None:
-        """The level a box last reported, or nothing while it has reported none."""
+        """The level a box last reported or was set to, or nothing while neither has happened."""
         return self._levels.get(device_id)
+
+    def wrote(self, device_id: str, level: int) -> None:
+        """We set this box, and it took it: its own report of that level is then no change."""
+        self._levels[device_id] = level
 
     def reported(self, device_id: str, level: int, *, at: float) -> int | None:
         """Write down a box's level, and answer the house step when it is one.

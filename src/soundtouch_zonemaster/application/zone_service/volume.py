@@ -48,12 +48,31 @@ class VolumeGuard(SpeakerBook):
         the touches a join produced confirmed a selection nobody made, and the house dialled it. So
         each write is owed exactly one touch, from the moment it is sent until ``OWN_TOUCH_TAIL_S``
         after it returns, and ``_claimed_as_our_echo`` hands it over when it arrives.
+
+        The level is written down as the box's own once the box has taken it. Its report of it can
+        come later than the next house step, which would then start from the level before this one
+        and write the same level again: two taps heard as one.
         """
         owed = self._owed.owe_touch(speaker.device_id)
         try:
             await self.ports.set_volume(speaker.ip, level)
         finally:
             owed.until = time.time() + OWN_TOUCH_TAIL_S
+        self._house_volume.wrote(speaker.device_id, level)
+
+    async def _write_the_note(self, speaker: Speaker, level: int) -> int:
+        """Put a box at its noted level, and answer the level it was left at.
+
+        Written again for as long as a house step moved the note while the write was out: the
+        caller takes the note out next, and the step was in nothing else. No await may come between
+        this returning and the note being taken out.
+        """
+        while True:
+            await self._write_volume(speaker, level)
+            noted = self._muted.get(speaker.device_id, level)
+            if noted == level:
+                return level
+            level = noted
 
     def _claimed_as_our_echo(self, device_id: str, *, at: float) -> bool:
         """Whether a touch this box reported at ``at`` is the echo a command of ours is owed.
@@ -254,7 +273,7 @@ class VolumeGuard(SpeakerBook):
         """
         level = self._muted.get(speaker.device_id, level)
         try:
-            await self._write_volume(speaker, level)
+            await self._write_the_note(speaker, level)
         except Exception as exc:  # noqa: BLE001 - the next pass is the retry, so this must not raise
             self.log("zone", f"{speaker.name}: volume not put back ({type(exc).__name__}); a later pass will")
             return
@@ -264,8 +283,12 @@ class VolumeGuard(SpeakerBook):
         else:
             self._queue_the_state()
 
-    def _house_stepped(self, source_id: str, step: int) -> None:
+    def _house_stepped(self, source_id: str | None, step: int) -> None:
         """Move every other box by the step a person just made at ``source_id`` (rank 191).
+
+        From the web page (None) there is no box to leave out, and every thumb window is closed
+        first. A level written here comes back as that box's report, and a report from a box whose
+        window is open is read as a step made by hand: the house would move a second time.
 
         Every box the registry lists is one of three things, and each takes the step its own way:
 
@@ -278,6 +301,9 @@ class VolumeGuard(SpeakerBook):
         turned is never written - its own hand already moved it. Nothing here talks to a speaker,
         because it runs on the reader, which must never wait.
         """
+        if source_id is None:
+            for device_id in self._speakers:
+                self._house_volume.close(device_id)
         noted: list[str] = []
         written: list[str] = []
         owed: list[str] = []
@@ -298,7 +324,7 @@ class VolumeGuard(SpeakerBook):
             self._queue_the_state()
         self.log(
             "volume",
-            f"house {step:+d} from {self._name(source_id)}: {self._names(written) or 'nobody'} now"
+            f"house {step:+d} from {self._who(source_id)}: {self._names(written) or 'nobody'} now"
             + (f", {self._names(noted)} as it comes in" if noted else "")
             + (f", {self._names(owed)} when it joins" if owed else ""),
         )
@@ -315,8 +341,8 @@ class VolumeGuard(SpeakerBook):
     async def _house_writes(self, device_id: str) -> None:
         """Write this box's queued steps, each from where the last one left it.
 
-        The first step starts from the level the box last reported, or from a read when it has
-        reported none; every step after that starts from what THIS task wrote, because a report of
+        The first step starts from the level the box last reported or was set to, or from a read
+        when neither has happened; every step after that starts from what THIS task wrote, because a report of
         our own write can still be on its way while the next step is taken. A box that does not
         answer drops what it had queued and says so: the next turn of the knob is the retry.
         """
@@ -388,10 +414,10 @@ class VolumeGuard(SpeakerBook):
             if speaker is None or (fading is not None and not fading.done()):
                 continue
             try:
-                await self._write_volume(speaker, level)
+                put_back = await self._write_the_note(speaker, level)
             except Exception as exc:  # noqa: BLE001 - the next pass tries again
                 self.log("zone", f"{speaker.name}: volume still not put back ({type(exc).__name__})")
                 continue
-            self.log("zone", f"{speaker.name}: volume put back to {level} after a join that did not finish")
+            self.log("zone", f"{speaker.name}: volume put back to {put_back} after a join that did not finish")
             self._muted.pop(device_id, None)
             await self._save_the_state()

@@ -33,15 +33,16 @@ def _web_record(tmp_path: Path, **web: object) -> ServiceOptions:
     )
 
 
-def test_the_web_scope_holds_the_listen_address_the_port_the_subnets_and_the_names() -> None:
+def test_the_web_scope_holds_the_listen_address_the_port_the_subnets_the_names_and_the_volume_step() -> None:
     web = sorted(path for path in SETTINGS if path.startswith("web."))
-    assert web == ["web.allowed_subnets", "web.bind_ip", "web.host_names", "web.port"]
+    assert web == ["web.allowed_subnets", "web.bind_ip", "web.host_names", "web.port", "web.volume_step"]
     names = {field.name for field in dataclasses.fields(ServiceOptions)}
     assert {name for name in names if name.startswith("web_")} == {
         "web_bind_ip",
         "web_port",
         "web_allowed_subnets",
         "web_host_names",
+        "web_volume_step",
     }
 
 
@@ -148,6 +149,27 @@ def test_configured_host_names_reach_the_page_address(isolated_config_layers: Pa
     assert options.page_address.allows_host("zone-box:8400")
     assert options.page_address.allows_host("192.0.2.1:8400")
     assert not options.page_address.allows_host("evil.example")
+
+
+def test_the_volume_step_is_two_until_it_is_configured(isolated_config_layers: Path, tmp_path: Path) -> None:
+    assert _web_record(tmp_path).web_volume_step == 2
+    assert _web_record(tmp_path, volume_step=10).web_volume_step == 10
+
+
+def test_the_volume_step_is_read_from_the_environment(
+    isolated_config_layers: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SOUNDTOUCH_ZONEMASTER___WEB__VOLUME_STEP", "1")
+    assert _web_record(tmp_path).web_volume_step == 1
+
+
+@pytest.mark.parametrize("step", [0, -1, 11])
+def test_a_volume_step_outside_its_bounds_is_refused_by_name(
+    isolated_config_layers: Path, tmp_path: Path, step: int
+) -> None:
+    with pytest.raises(OptionsError, match=rf"^refused: web\.volume_step must be 1 to 10, not {step}$") as caught:
+        _web_record(tmp_path, volume_step=step)
+    assert caught.value.exit_code is ExitCode.REFUSED
 
 
 @pytest.mark.parametrize("names", ["zone-box", ["ZONE-BOX"], ["zone_box"]])

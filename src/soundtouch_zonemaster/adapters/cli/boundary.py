@@ -61,6 +61,7 @@ from ...application.options import (
 from ...application.outcome import ExitCode, OptionsError, device_id_or_refuse, preference_or_refuse, tcp_port_or_refuse
 from ...domain.database_url import carries_a_password
 from ...domain.dialling import WINDOW_DEFAULT_S
+from ...domain.housevolume import PAGE_STEP
 from ...domain.longpress import HOLD_THRESHOLD_DEFAULT_S
 from ...domain.membership import UNREACHABLE_TIMEOUT_S
 from ...domain.preferences import FADE_DEFAULT_S, HousePreferences, PreferenceName
@@ -203,6 +204,7 @@ class ServiceOptionsInput(BaseModel):
     web_port: int = WEB_PORT
     web_allowed_subnets: tuple[str, ...] = ()
     web_host_names: tuple[str, ...] = ()
+    web_volume_step: int = PAGE_STEP
 
     @field_validator("web_allowed_subnets", mode="before")
     @classmethod
@@ -361,6 +363,7 @@ class ServiceOptionsInput(BaseModel):
             web_port=self.web_port,
             web_allowed_subnets=self.web_allowed_subnets,
             web_host_names=self.web_host_names,
+            web_volume_step=self.web_volume_step,
         )
 
 

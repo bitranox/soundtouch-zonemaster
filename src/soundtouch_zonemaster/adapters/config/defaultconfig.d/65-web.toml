@@ -1,4 +1,5 @@
-# The house's web page: browse the station library, find a station, see what the house plays.
+# The house's web page: browse the station library, find a station and play it, switch the house on
+# and off, step through the stations and turn the house's volume.
 #
 # The zone service serves it itself, on the address it binds for the zone (zone.bind_ip), or on
 # bind_ip below, and the port below. It has no login: who may open it is decided by the address a
@@ -58,3 +59,12 @@ allowed_subnets = []
 #   env: SOUNDTOUCH_ZONEMASTER___WEB__HOST_NAMES
 #   The value is a list there too: ["radio.example.org"].
 host_names = []
+
+# How far one press of the page's volume buttons moves every speaker in multiroom (1 to 10, on the
+# speakers' own scale of 0 to 100). Each speaker moves from its own level.
+#
+# Default: 2, a step that is heard without being a shock.
+# When to change it: small speakers, where 2 is hardly heard, or somebody always presses twice.
+# Consequence of getting it wrong: a value outside 1 to 10 is refused at startup by name.
+#   env: SOUNDTOUCH_ZONEMASTER___WEB__VOLUME_STEP
+volume_step = 2

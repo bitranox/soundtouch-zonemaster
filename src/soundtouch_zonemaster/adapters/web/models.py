@@ -147,5 +147,7 @@ def status_json(status: PageStatus, *, languages: tuple[str, ...], now: datetime
             "shelf": None if playing.shelf is None else shelf_json(playing.shelf),
         },
         "speakers": [{"name": line.name, "state": line.state.value} for line in status.speakers],
+        "volume": status.volume,
+        "volume_step": status.volume_step,
         "languages": list(languages),
     }

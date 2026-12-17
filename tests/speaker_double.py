@@ -276,6 +276,12 @@ class FakeSpeaker:
 
         What a person hears of a fade is its pace as much as its levels, and the levels alone cannot
         say whether a climb was spread over its length or written in one burst."""
+        self.report_on_volume = True
+        """Whether a volume write comes back as a ``volumeUpdated``.
+
+        False stands for a report still on its way: a real box's came up to 0.25 s from its touch
+        (2026-09-21), and nothing the service sends next waits for it.
+        """
         self.touch_on_volume = True
         """Whether a volume write comes back as a touch, the way it does on a real box.
 
@@ -445,7 +451,7 @@ class FakeSpeaker:
             await self._tell_the_watchers(now_playing_frame(device_id=self.device_id, source=SourceName.STANDBY))
         if plays is not None and self.echo_on_select:
             await self._echo_the_select()
-        if method == "POST" and path == "/volume":
+        if self.report_on_volume and method == "POST" and path == "/volume":
             # Every level a real box moves to is reported, whoever moved it (measured 2026-09-21 and
             # 2026-09-24). The house-volume rule reads these, and a double that stayed silent would
             # let our own writes look like a box nobody had touched.

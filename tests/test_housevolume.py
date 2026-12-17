@@ -13,6 +13,7 @@ from soundtouch_zonemaster.domain.housevolume import (
     OPEN_S,
     RENEW_S,
     HouseVolume,
+    mean_level,
     owe,
     stepped,
 )
@@ -28,6 +29,13 @@ def test_a_step_moves_a_level_by_that_much() -> None:
 def test_a_step_stops_at_zero_and_at_the_top() -> None:
     assert stepped(3, -5) == 0
     assert stepped(98, +5) == MAX_VOLUME
+
+
+def test_the_mean_level_is_rounded_and_there_is_none_for_no_box() -> None:
+    assert mean_level([]) is None
+    assert mean_level([30, 19]) == 25
+    assert mean_level([30, 20, 20]) == 23
+    assert mean_level([0]) == 0
 
 
 def test_a_report_with_no_window_open_is_no_step() -> None:
@@ -54,6 +62,17 @@ def test_a_first_report_from_a_box_never_heard_is_remembered_but_is_no_step() ->
     assert house.reported(ROOM1, 12, at=0.5) is None
     assert house.level_of(ROOM1) == 12
     assert house.reported(ROOM1, 13, at=0.8) == +1
+
+
+def test_a_level_we_wrote_is_the_one_the_next_report_is_measured_from() -> None:
+    house = HouseVolume()
+    house.reported(ROOM1, 30, at=0.0)
+    house.wrote(ROOM1, 28)
+    assert house.level_of(ROOM1) == 28
+    house.open(ROOM1, at=1.0)
+
+    assert house.reported(ROOM1, 28, at=1.1) is None, "the report of our own write"
+    assert house.reported(ROOM1, 29, at=1.5) == +1
 
 
 def test_the_window_closes_when_nothing_arrives_in_time() -> None:

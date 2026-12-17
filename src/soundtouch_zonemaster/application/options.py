@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
 
 from ..domain.dialling import WINDOW_DEFAULT_S
+from ..domain.housevolume import MAX_PAGE_STEP, PAGE_STEP
 from ..domain.library import MAX_VOTES, UNPACK_RATIO, LibraryDeadlines, ShelfOrder, is_country_code, is_repo_name
 from ..domain.longpress import HOLD_THRESHOLD_DEFAULT_S
 from ..domain.membership import UNREACHABLE_TIMEOUT_S
@@ -293,6 +294,13 @@ def _listen_address_or_refuse(given: str) -> str:
         raise OptionsError(message, exit_code=ExitCode.REFUSED) from None
 
 
+def _volume_step_or_refuse(step: int) -> None:
+    """Refuse a volume step the page could not ask for, by its config key."""
+    if not 1 <= step <= MAX_PAGE_STEP:
+        message = f"refused: web.volume_step must be 1 to {MAX_PAGE_STEP}, not {step}"
+        raise OptionsError(message, exit_code=ExitCode.REFUSED)
+
+
 def _web_or_refuse(options: ServiceOptions) -> tuple[str, ...]:
     """Refuse a web port the zone or MPD uses, then hand back the subnets written canonically."""
     tcp_port_or_refuse(options.web_port, what="the web port")
@@ -476,6 +484,8 @@ class ServiceOptions:
     """The subnets whose hosts may open the page (``domain/webaccess.py``); empty means no page."""
     web_host_names: tuple[str, ...] = ()
     """Names a browser may call the page by besides its address (the ``Host`` header); none by default."""
+    web_volume_step: int = PAGE_STEP
+    """How far one press of the page's volume buttons moves every speaker in multiroom."""
 
     def __post_init__(self) -> None:
         """Refuse a device id that is not one, then every preference outside its bounds.
@@ -497,7 +507,7 @@ class ServiceOptions:
         are checked last; the subnets and names are HELD as their checks write them, the subnets
         in canonical form, so the record compares equal however the configuration spelled them.
         The page's own listen address arrived after those and is checked after them, held the same
-        way (``::0`` is held as ``::``).
+        way (``::0`` is held as ``::``). The volume step came last of all, so it is checked last.
 
         Whether the state file's directory exists is NOT checked here: it is a question
         about the machine rather than about the option set, and it is refused at the CLI
@@ -515,6 +525,7 @@ class ServiceOptions:
         _hold(self, "web_allowed_subnets", _web_or_refuse(self))
         _hold(self, "web_host_names", host_names_or_refuse(self.web_host_names))
         _hold(self, "web_bind_ip", _listen_address_or_refuse(self.web_bind_ip))
+        _volume_step_or_refuse(self.web_volume_step)
 
     @property
     def shelf_order(self) -> ShelfOrder:

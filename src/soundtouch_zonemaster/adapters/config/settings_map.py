@@ -66,6 +66,7 @@ SETTINGS: Mapping[str, str] = {
     "web.port": "web_port",
     "web.allowed_subnets": "web_allowed_subnets",
     "web.host_names": "web_host_names",
+    "web.volume_step": "web_volume_step",
 }
 """Every setting a config file can carry, and the field of the record it fills.
 

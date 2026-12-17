@@ -3238,6 +3238,11 @@ def _faded_back(box: FakeSpeaker, level: int) -> bool:
     return 0 in box.volumes and box.volumes[-1] == level
 
 
+def _a_house_volume_write_is_running() -> bool:
+    """While one runs, the next step starts from what it wrote whatever the box has reported."""
+    return any(task.get_name().startswith("house volume ") for task in asyncio.all_tasks())
+
+
 def owed_volume(options: ServiceOptions) -> dict[str, int]:
     """What the state file says each box is owed, read the way a restart reads it."""
     return _state_of(options).owed_volume
@@ -7963,3 +7968,100 @@ async def test_a_step_on_a_house_switched_off_changes_nothing(world: World, tmp_
         assert answer.outcome is PlayOutcome.SWITCHED_OFF
         assert not _is_on(options)
         assert _station_url(service) == f"{world.station_url}?c=1"
+
+
+# The web page's house switch and house volume.
+
+
+async def test_the_page_switches_the_house_off_and_on_and_says_whether_it_changed(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _both_wake(world)
+        await eventually(lambda: _station_url(service) is not None, "the zone plays")
+        assert await service.switch_house(on=False)
+        await eventually(lambda: service.master is None, "off is the page's Stop: the zone is stood down")
+        assert not await service.switch_house(on=False), "it was off already"
+        assert await service.switch_house(on=True)
+        await eventually(lambda: service.master is not None, "and on builds it again")
+    said = [line for line in logs if "the page switched the house" in line]
+    assert [line.rsplit(" ", 1)[1] for line in said] == ["off", "on"], "one line for each change"
+
+
+async def test_a_volume_step_from_the_page_moves_every_box_in_multiroom_once(world: World, tmp_path: Path) -> None:
+    """With a thumb's window open on one of them: the report of our own write is no step by hand.
+
+    The turn at the end is the barrier: a box's reports are read in order, so a hallway at 25
+    (20, the page's 2, the hand's 3) says that nothing in between moved it.
+    """
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    world.hallway.volume = 20
+    async with _running(options, logs) as service:
+        await _both_wake(world)
+        await eventually(
+            lambda: _faded_back(world.studio, 30) and _faded_back(world.hallway, 20), "both joins faded back up"
+        )
+        await _tap_key(STUDIO_IP, KeyName.THUMBS_UP)
+        assert service.turn(2)
+        await eventually(lambda: (world.studio.volume, world.hallway.volume) == (32, 22), "both moved, each by two")
+        await _tap_key(STUDIO_IP, KeyName.THUMBS_DOWN)  # the other thumb: up again so soon is a double tap
+        await world.studio.turn_the_knob(35)
+        await eventually(lambda: world.hallway.volume == 25, "the hand's three came on top of the page's two")
+        assert world.hallway.volumes[-2:] == [22, 25]
+    assert any("house +2 from the page" in line for line in logs)
+
+
+async def test_a_volume_step_from_the_page_is_owed_to_a_box_that_is_off(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    async with _running(options, []) as service:
+        assert not service.turn(2), "nobody is in multiroom, so nobody would hear it"
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: _faded_back(world.studio, 30), "the studio joined and faded back up")
+        assert owed_volume(options) == {}, "a refused step is owed to nobody"
+        assert service.turn(-2)
+        await eventually(lambda: world.studio.volume == 28, "the studio went down")
+        await eventually(lambda: owed_volume(options) == {HALLWAY_ID: -2}, "the hallway is owed it")
+
+
+async def test_a_step_that_lands_during_a_fade_s_last_write_is_not_lost(world: World, tmp_path: Path) -> None:
+    """The box is at 30 and its answer is still out, so the step can only move the note the fade drops next."""
+    options = _options(world, tmp_path)
+    world.studio.slow["POST /volume"] = 0.15
+    async with _running(options, []) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: _faded_back(world.studio, 30), "the last write of the fade arrived")
+        assert service.turn(-2)
+        await eventually(lambda: world.studio.volume == 28, "the step was written behind it")
+        await eventually(lambda: not _state_of(options).muted, "and the note is gone")
+
+
+async def test_a_second_step_starts_from_the_first_before_the_box_reports_it(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    async with _running(options, []) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: _faded_back(world.studio, 30), "the studio joined and faded back up")
+        await eventually(lambda: not _state_of(options).muted, "the fade is over")
+        world.studio.report_on_volume = False
+        for level in (28, 26):
+            assert service.turn(-2)
+            await eventually(lambda level=level: world.studio.volume == level, f"down to {level}")
+            await eventually(lambda: not _a_house_volume_write_is_running(), "the write has returned")
+
+
+async def test_the_status_s_volume_is_the_mean_of_the_boxes_in_multiroom(world: World, tmp_path: Path) -> None:
+    options = replace(_options(world, tmp_path), web_volume_step=3)
+    world.hallway.volume = 19
+    world.hallway.slow["POST /volume"] = 0.15
+    async with _running(options, []) as service:
+        await eventually(lambda: service.master is not None, "the zone stands, empty")
+        status = await service.page_status()
+        assert (status.volume, status.volume_step) == (None, 3)
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: _faded_back(world.studio, 30), "the studio joined and faded back up")
+        assert (await service.page_status()).volume == 30
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
+        await eventually(lambda: world.hallway.volumes[:1] == [0], "the hallway was turned down to join")
+        assert (await service.page_status()).volume == 25, "it counts with the level it is fading up to"
+        await eventually(lambda: _faded_back(world.hallway, 19), "and it got there")
+        assert (await service.page_status()).volume == 25

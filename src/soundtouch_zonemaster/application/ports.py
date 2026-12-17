@@ -771,6 +771,21 @@ class HouseFace(Protocol):
         """
         ...
 
+    async def switch_house(self, *, on: bool) -> bool:
+        """Switch the house on or off; whether that changed anything.
+
+        Off is the page's Stop as well: every speaker in multiroom goes to standby. The service acts
+        on it at its next look at the switch, so the status follows a moment later.
+        """
+        ...
+
+    def turn(self, step: int) -> bool:
+        """Move every speaker in multiroom by ``step`` from its own level; False when none is in it.
+
+        Not a coroutine: it only queues the writes, so no request ever waits on a speaker.
+        """
+        ...
+
 
 PAGE_STOP_BOUND_S: Final = 3.0
 """How long a cancelled ``PageServer.serve`` may take to return: graceful shutdown gets 2 s of it.
