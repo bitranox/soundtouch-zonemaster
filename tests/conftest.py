@@ -38,6 +38,7 @@ import os
 import shutil
 import socket
 import sys
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -55,9 +56,9 @@ from soundtouch_zonemaster.domain.database_url import masked
 from soundtouch_zonemaster.domain.secret import Secret
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Generator, Iterator
 
-    from sqlalchemy.engine import Engine
+    from sqlalchemy.engine import Connection, Engine
 
 _LAYER_ROOTS = (
     # Linux: the app and host layers hang off /etc, the user layer off $XDG_CONFIG_HOME.
@@ -166,7 +167,8 @@ both are set. CI sets neither, so it runs the store tests on SQLite alone; a loc
 test`` included, also runs them against PostgreSQL whenever the environment or the checkout's
 ``.env`` names one. The URL MUST name a THROWAWAY database: every store test drops the house
 tables in it, both before and after. That database is shared by every checkout that names it, so
-two machines or two sessions must not run the store tests against it at the same time."""
+each case holds it under a session advisory lock (:data:`TEST_DATABASE_LOCK`) and a case in another
+run, worker or checkout waits for it rather than dropping its tables mid-test."""
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -229,11 +231,20 @@ def _backends() -> list[str]:
     return ["sqlite", "postgresql"] if POSTGRES_URL else ["sqlite"]
 
 
+TEST_DATABASE_LOCK = (1515147845, 1413829460)
+"""The session advisory lock a PostgreSQL case holds on the test database: "ZONE", "TEST" as two
+four-byte keys. The two-key form lives in a key space of its own, apart from the single bigint
+the house's writer takes (``house_db.ADVISORY_KEY``), so production code never meets it."""
+
 _POSTGRES_CONNECT_TIMEOUT_S = 5
 """How long one connection attempt to the test server may take before libpq gives up."""
 
+_TEST_DATABASE_WAIT_S = 300
+"""How long a case waits for another run's case to give the test database back before it fails.
+One case holds it for seconds; a wait this long means a holder that is stuck, not busy."""
 
-def _postgres_engine(url: str, *, password: Secret | None = None) -> Engine:
+
+def postgres_engine(url: str, *, password: Secret | None = None) -> Engine:
     """An engine for the test server that gives up after a few seconds on an unreachable host
     instead of waiting out the TCP connect timeout once per test. ``password`` is passed as a
     connect argument when given, so a test that has taken ``PGPASSWORD`` away can still clean up."""
@@ -249,11 +260,54 @@ def _empty_postgres(url: str, *, password: Secret | None = None) -> None:
     Destructive on purpose: the caller-supplied URL must name a throwaway database, because this
     runs before AND after every test that uses it.
     """
-    engine = _postgres_engine(url, password=password)
+    engine = postgres_engine(url, password=password)
     with engine.begin() as connection:
         METADATA.drop_all(connection)
         connection.execute(text("DROP TABLE IF EXISTS alembic_version"))
     engine.dispose()
+
+
+@dataclass(frozen=True)
+class _TestDatabaseHold:
+    """The one connection per test process that takes :data:`TEST_DATABASE_LOCK` for each case.
+
+    Autocommit, so the lock is the only thing it holds between cases, and a session lock rather
+    than a transaction one, so it outlasts the statements the case runs on its own connections.
+    The server drops it when this process dies, so a killed run never leaves the database locked.
+    """
+
+    connection: Connection
+
+    @contextmanager
+    def held(self) -> Generator[None]:
+        keys = {"first": TEST_DATABASE_LOCK[0], "second": TEST_DATABASE_LOCK[1]}
+        try:
+            self.connection.execute(text("SELECT pg_advisory_lock(:first, :second)"), keys)
+        except SQLAlchemyError as exc:
+            pytest.fail(
+                f"{masked(str(POSTGRES_URL))}: another run held the shared PostgreSQL test database "
+                f"for over {_TEST_DATABASE_WAIT_S} s ({type(exc).__name__})"
+            )
+        try:
+            yield
+        finally:
+            self.connection.execute(text("SELECT pg_advisory_unlock(:first, :second)"), keys)
+
+
+@pytest.fixture(scope="session")
+def test_database_hold() -> Iterator[_TestDatabaseHold]:
+    """The lock connection, opened at the first PostgreSQL case and closed with the session."""
+    assert POSTGRES_URL is not None, "only a PostgreSQL case asks for the test database lock"
+    engine = postgres_engine(POSTGRES_URL, password=_POSTGRES_PASSWORD)
+    try:
+        with engine.connect() as connection:
+            autocommit = connection.execution_options(isolation_level="AUTOCOMMIT")
+            autocommit.execute(
+                text("SELECT set_config('lock_timeout', :wait, false)"), {"wait": f"{_TEST_DATABASE_WAIT_S}s"}
+            )
+            yield _TestDatabaseHold(autocommit)
+    finally:
+        engine.dispose()
 
 
 def pytest_runtest_setup(item: pytest.Item) -> None:
@@ -287,7 +341,7 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     """
     if POSTGRES_URL is None or not any(_uses_postgres(item) for item in items):
         return
-    engine = _postgres_engine(POSTGRES_URL)
+    engine = postgres_engine(POSTGRES_URL)
     try:
         with engine.connect():
             pass
@@ -316,9 +370,11 @@ def house_database(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[s
         yield str(tmp_path / "house.sqlite")
         return
     assert POSTGRES_URL is not None, "this fixture only parametrizes postgresql when POSTGRES_URL is set"
-    _empty_postgres(POSTGRES_URL)
-    yield POSTGRES_URL
-    _empty_postgres(POSTGRES_URL)
+    hold: _TestDatabaseHold = request.getfixturevalue("test_database_hold")
+    with hold.held():
+        _empty_postgres(POSTGRES_URL)
+        yield POSTGRES_URL
+        _empty_postgres(POSTGRES_URL)
 
 
 @dataclass(frozen=True)
@@ -330,7 +386,7 @@ class PostgresLogin:
 
 
 @pytest.fixture
-def postgres_login() -> Iterator[PostgresLogin]:
+def postgres_login(request: pytest.FixtureRequest) -> Iterator[PostgresLogin]:
     """The PostgreSQL arm's database, emptied before and after, with the password its ``.env`` gives.
 
     Skipped like every other PostgreSQL case when the arm is not configured, and also when the URL
@@ -342,6 +398,8 @@ def postgres_login() -> Iterator[PostgresLogin]:
         pytest.skip(f"no PostgreSQL arm configured ({POSTGRES_URL_ENV})")
     if _POSTGRES_PASSWORD is None:
         pytest.skip("the PostgreSQL arm's password is known only when its URL comes from the checkout's .env")
-    _empty_postgres(POSTGRES_URL, password=_POSTGRES_PASSWORD)
-    yield PostgresLogin(url=POSTGRES_URL, password=_POSTGRES_PASSWORD)
-    _empty_postgres(POSTGRES_URL, password=_POSTGRES_PASSWORD)
+    hold: _TestDatabaseHold = request.getfixturevalue("test_database_hold")
+    with hold.held():
+        _empty_postgres(POSTGRES_URL, password=_POSTGRES_PASSWORD)
+        yield PostgresLogin(url=POSTGRES_URL, password=_POSTGRES_PASSWORD)
+        _empty_postgres(POSTGRES_URL, password=_POSTGRES_PASSWORD)
