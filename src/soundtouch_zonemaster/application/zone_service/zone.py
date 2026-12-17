@@ -422,6 +422,9 @@ class ZoneReconcile(VolumeGuard):
                 "zone", f"{self._name(device_id)}: {channel.name} could not be started on it ({type(exc).__name__})"
             )
             return
+        # The /select woke a box in standby, and a station that is not one of its presets may bring
+        # no report of its own: counted for the page's reading, never for membership.
+        self.policy.handed_a_station(device_id, at=time.time())
         self.log("zone", f"{self._name(device_id)} is on its own now, playing {channel.name}")
 
     async def _select_on_its_own(self, device_id: str, address: str, channel: Channel) -> None:

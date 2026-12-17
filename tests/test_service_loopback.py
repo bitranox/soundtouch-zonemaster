@@ -9021,6 +9021,36 @@ async def test_a_speaker_in_standby_put_on_its_own_wakes_on_the_house_channel(wo
         assert len(joins(world.studio)) == 1, "and not taken back into the zone"
 
 
+async def test_a_speaker_the_page_woke_on_its_own_reads_on_before_it_says_so(world: World, tmp_path: Path) -> None:
+    """The /select that hands a standby box the channel wakes it; a non-preset station may bring no report.
+
+    Until the box names a source, the page must decide from the house's own hand-over: its level
+    can be moved, and switching it off presses POWER once - read as standby, that press turned a
+    playing box off and switched the house on. It stays out of the zone either way.
+    """
+    options = _options(world, tmp_path)
+    async with _running(options, []) as service:
+        await _both_wake(world)
+        await eventually(lambda: _faded_back(world.studio, 30), "the studio joined at 30")
+        world.studio.zone_master = None
+        world.studio.now_playing = now_playing_document(device_id=STUDIO_ID, source=SourceName.STANDBY)
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=SourceName.STANDBY))
+        await eventually(lambda: STUDIO_IP not in _slaves(service), "the studio went to standby and left")
+        world.studio.echo_held = asyncio.Event()  # the box names no station of its own yet
+        assert await service.speaker_mode(STUDIO_ID, mode=SpeakerMode.ALONE, asked_by=PEER)
+        assert len(world.studio.played) == 1, "handed the channel"
+        assert service.policy.is_asleep(STUDIO_ID), "the box has said nothing since"
+
+        level = world.studio.volume
+        service.speaker_turn(STUDIO_ID, 2, asked_by=PEER)
+        await eventually(lambda: world.studio.volumes[-1:] == [level + 2], "its level moved")
+        assert await service.speaker_power(STUDIO_ID, on=False, asked_by=PEER)
+        assert world.studio.bodies_for("/key") == ONE_POWER_PRESS, "the box was on: one press switches it off"
+        await asyncio.sleep(10 * options.registry_poll_s)  # passes that would take it in
+        assert len(joins(world.studio)) == 1, "the hand-over took nobody into the zone"
+        world.studio.echo_held.set()
+
+
 async def test_one_speaker_turned_from_the_page_moves_alone_in_or_out_of_the_zone(world: World, tmp_path: Path) -> None:
     """Only that box, from where it is; the other box keeps its level, and nobody is owed a step."""
     options = _options(world, tmp_path)

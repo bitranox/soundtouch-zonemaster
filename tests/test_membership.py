@@ -545,3 +545,33 @@ def test_a_box_pressed_off_during_its_wake_is_no_longer_taken_in() -> None:
     policy.pressed_off(SPEAKER_ID, at=clock.t)
     assert policy.target_members([speaker()]) == frozenset()
     assert not policy.is_waking(SPEAKER_ID)
+
+
+def test_a_box_handed_a_station_reads_as_coming_on_until_it_reports_or_the_window_ends() -> None:
+    """Our own /select wakes a box in standby, and a non-preset station may bring no report of its own."""
+    clock = FakeClock()
+    policy = _policy(clock)
+    policy.observe(playing(SourceName.STANDBY, SPEAKER_ID, at=clock.t))
+    policy.handed_a_station(SPEAKER_ID, at=clock.t)
+    clock.advance(WAKE_WINDOW_S)
+    assert policy.is_waking(SPEAKER_ID)
+    clock.advance(0.01)
+    assert not policy.is_waking(SPEAKER_ID), "a /select nobody answered stops counting"
+
+    policy.handed_a_station(SPEAKER_ID, at=clock.t)
+    policy.observe(playing(SourceName.STANDBY, SPEAKER_ID, at=clock.t))
+    assert not policy.is_waking(SPEAKER_ID), "a box that says standby after the /select is asleep"
+
+    policy.handed_a_station(SPEAKER_ID, at=clock.t)
+    policy.pressed_off(SPEAKER_ID, at=clock.t)
+    assert not policy.is_waking(SPEAKER_ID), "the house switched it off again"
+
+
+def test_a_box_handed_a_station_is_not_taken_into_the_zone_for_it() -> None:
+    """Only the page's reading counts it: a box handed the channel ALONE must not belong by it."""
+    clock = FakeClock()
+    policy = _policy(clock)
+    policy.observe(playing(SourceName.STANDBY, SPEAKER_ID, at=clock.t))
+    policy.handed_a_station(SPEAKER_ID, at=clock.t)
+    assert policy.is_waking(SPEAKER_ID), "the control: the hand-over is counted"
+    assert policy.target_members([speaker()]) == frozenset()

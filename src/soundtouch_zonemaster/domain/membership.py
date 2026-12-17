@@ -90,6 +90,14 @@ class _Heard:
     Set by :meth:`Membership.pressed_off` and cleared by the next source the box names, whatever it
     is: that report says what the press did.
     """
+    handed_at: float | None = None
+    """When the house last handed this box a station with a ``/select`` of its own, or ``None``.
+
+    That ``/select`` wakes the box, and a station that is not one of its presets may bring no report
+    of its own. It answers :meth:`is_waking` only - the page's reading - and never who belongs: a box
+    handed the channel ALONE is out of multiroom, and counting it as a wake would take it in. Cleared
+    by the next source the box names, and by the house switching it off.
+    """
     let_go: bool = False
     """The house dissolved its zone under this box, which has not said since what became of it."""
 
@@ -125,6 +133,7 @@ class Membership:
         if event.source is None:
             return
         heard.pressed_off_at = None
+        heard.handed_at = None
         if event.source == SourceName.LOCAL_INTERNET_RADIO:
             # Internet radio is the one source that may BEGIN a wake and the one that may not end
             # one. It begins it because that is what a box switched on names first, its own last
@@ -185,11 +194,28 @@ class Membership:
         if heard is not None:
             heard.pressed_off_at = at
             heard.woke_at = None
+            heard.handed_at = None
+
+    def handed_a_station(self, device_id: str, *, at: float) -> None:
+        """The house's ``/select`` woke this box onto a station, and the box has not said so yet.
+
+        The page decides on what this box reads, and a box woken onto a selection that is not one
+        of its presets may name no source of its own at all (measured 2026-09-20: a box woken onto
+        such a selection named none for hours). So :meth:`is_waking` answers it for :data:`WAKE_WINDOW_S`, the
+        window a press is given. It is NOT a wake: membership never reads it, so a box handed the
+        channel on its own stays out of the zone.
+        """
+        heard = self._heard.get(device_id)
+        if heard is not None:
+            heard.handed_at = at
 
     def is_waking(self, device_id: str) -> bool:
-        """Whether this box still reads STANDBY while a wake noted for it is live: it is coming on."""
+        """Whether this box still reads STANDBY while a wake or a hand-over noted for it is live: it is coming on."""
         heard = self._heard.get(device_id)
-        return heard is not None and heard.source == SourceName.STANDBY and self._still_waking(heard)
+        if heard is None or heard.source != SourceName.STANDBY:
+            return False
+        handed = heard.handed_at is not None and self.now() - heard.handed_at <= self.wake_window_s
+        return handed or self._still_waking(heard)
 
     def is_going_off(self, device_id: str) -> bool:
         """Whether this box names a source other than STANDBY while the house's press to switch it off is recent."""
@@ -248,6 +274,7 @@ class Membership:
             heard.source = SourceName.STANDBY
             heard.stream_owner = None
             heard.woke_at = None
+            heard.handed_at = None
             heard.remembered = False
 
     def restore(self, device_ids: Iterable[str], *, at: float) -> None:
