@@ -4,8 +4,9 @@ import { add, el, replace } from "../dom.js";
 import { icon } from "../icons.js";
 import { ago, plural, t } from "../i18n.js";
 import { header, heart, mount, sayError, statusLine } from "../chrome.js";
-import { lastStatus, loadFavourites, loadShelves, loadStatus, shelfName } from "../house.js";
+import { lastStatus, loadFavourites, loadShelves, loadStatus, shelfName, zonePlays } from "../house.js";
 import { soon } from "./overlay.js";
+import { playStopButton } from "./play.js";
 
 let shown = null; // the Main screen's regions while it is on screen
 
@@ -49,12 +50,6 @@ function houseLine(status) {
   return plural("main.inGroupN", status.speakers.filter((one) => one.state === "in_multiroom").length);
 }
 
-/** Whether the zone is audible: the house is on and at least one box is in multiroom. A box on its
- * own plays its own channel, never the zone's, so it does not count. */
-export function zonePlays(status) {
-  return status.house_on && status.speakers.some((one) => one.state === "in_multiroom");
-}
-
 function nowLabel(status) {
   if (!status.house_on) return t("main.stopped");
   return t(zonePlays(status) ? "main.nowPlaying" : "main.selected");
@@ -82,7 +77,7 @@ function transport() {
     "div",
     { class: "transport" },
     soon({ class: "step", "aria-label": t("main.prev") }, icon("prev")),
-    soon({ class: "play-stop", "aria-label": t("main.playStop") }, icon("stop"), icon("play")),
+    playStopButton(),
     soon({ class: "step", "aria-label": t("main.next") }, icon("next")),
   );
 }

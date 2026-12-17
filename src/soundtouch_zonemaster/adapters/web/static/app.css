@@ -1101,14 +1101,44 @@ body:not(.zone-plays) .play-stop .icon-stop {
   height: 26px;
 }
 
+.play:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
 .is-playing .play {
   background: var(--amber);
   color: var(--amber-ink);
 }
 
+/* The house is asking the station: the button is busy until the page has the answer. */
+.play[aria-busy="true"],
+.play-stop[aria-busy="true"] {
+  cursor: progress;
+  animation: asking 900ms ease-in-out infinite alternate;
+}
+
+@keyframes asking {
+  to {
+    opacity: 0.4;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .play[aria-busy="true"],
+  .play-stop[aria-busy="true"] {
+    opacity: 0.6;
+    animation: none;
+  }
+}
+
 .row-actions {
   display: flex;
   gap: 8px;
+}
+
+.row-actions:empty {
+  display: none;
 }
 
 .stop-button {

@@ -1,4 +1,4 @@
-import { loadStatus } from "./house.js";
+import { loadStatus, wireRefresh } from "./house.js";
 import { startI18n } from "./i18n.js";
 import { route, startRouter, show } from "./router.js";
 import { wireToast } from "./toast.js";
@@ -21,6 +21,7 @@ async function start() {
   }
   await startI18n(languages);
   wireToast();
+  wireRefresh(refreshStatus);
   const screens = [["main", renderMain], ["browse", renderBrowse], ["shelf", renderShelf], ["search", renderSearch], ["favourites", renderFavourites], ["own", renderOwn], ["speakers", renderSpeakers]];
   for (const [name, render] of screens) route(name, render);
   document.addEventListener("languagechange", () => {

@@ -7,10 +7,12 @@ export class ApiError extends Error {
   }
 }
 
-async function call(method, path, signal) {
+async function call(method, path, { signal, body: sent } = {}) {
+  const headers = { Accept: "application/json" };
+  if (sent !== undefined) headers["Content-Type"] = "application/json";
   let answer;
   try {
-    answer = await fetch(path, { method, headers: { Accept: "application/json" }, cache: "no-store", signal });
+    answer = await fetch(path, { method, headers, cache: "no-store", signal, body: sent === undefined ? undefined : JSON.stringify(sent) });
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new ApiError("unavailable", 0);
@@ -42,12 +44,12 @@ async function search(q) {
   try {
     let body;
     try {
-      body = await call("GET", path, mine.signal);
+      body = await call("GET", path, { signal: mine.signal });
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 429) throw error;
       await new Promise((resolve) => setTimeout(resolve, SEARCH_RETRY_MS));
       if (mine.signal.aborted) return null;
-      body = await call("GET", path, mine.signal);
+      body = await call("GET", path, { signal: mine.signal });
     }
     return mine.signal.aborted ? null : body;
   } catch (error) {
@@ -64,6 +66,7 @@ export const api = {
   search,
   channels: () => call("GET", "/api/v1/channels"),
   favourites: () => call("GET", "/api/v1/favourites"),
+  play: (number) => call("POST", "/api/v1/play", { body: { number } }),
   star: (station, kind, key) => call("PUT", `/api/v1/favourites/${enc(station)}/${enc(kind)}/${enc(key)}`),
   unstar: (station, kind, key) => call("DELETE", `/api/v1/favourites/${enc(station)}/${enc(kind)}/${enc(key)}`),
 };

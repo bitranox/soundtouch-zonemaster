@@ -3,7 +3,7 @@
 import { add, el, replace } from "../dom.js";
 import { t } from "../i18n.js";
 import { backHeader, mount, sayError, statusLine } from "../chrome.js";
-import { knownShelves, lastStatus, loadFavourites, shelfName } from "../house.js";
+import { knownShelves, loadFavourites, shelfName } from "../house.js";
 import { switcher } from "./own.js";
 import { stationRow } from "./shelf.js";
 
@@ -22,9 +22,8 @@ export async function renderFavourites() {
     return;
   }
   if (!view.alive()) return;
-  const on = lastStatus()?.now.station;
   replace(rows, favourites.length ? favourites.map((row) => stationRow({
-    station: row.station, name: row.name || t("own.gone"), shelf: row.shelf, playing: row.station === on, rank: row.number, dimmed: !row.active,
+    station: row.station, name: row.name || t("own.gone"), shelf: row.shelf, number: row.number, rank: row.number, dimmed: !row.active,
     meta: [t("own.library"), shelfName(row.shelf)].filter(Boolean).join(SEP),
   }, line)) : el("p", { class: "muted empty" }, t("own.none")));
 }

@@ -27,8 +27,26 @@ SHELVES: dict[str, object] = {
 }
 ANSWERS: dict[str, object] = {
     "/api/v1/shelves": SHELVES,
-    "/api/v1/favourites": {"favourites": []},
-    "/api/v1/channels": {"channels": []},
+    "/api/v1/favourites": {
+        "favourites": [
+            {
+                "station": "s9",
+                "shelf": {"kind": "style", "key": "11"},
+                "number": None,
+                "name": "Gone",
+                "active": False,
+            },
+        ]
+    },
+    "/api/v1/channels": {"channels": [{"number": "12", "name": "Twelve", "kind": "radio"}]},
+    "/api/v1/shelves/style/11": {
+        "shelf": {"kind": "style", "key": "11", "number": "211", "name": "Pop", "stations": 1},
+        "only": None,
+        "total": 1,
+        "facets": [],
+        "rows": [{"number": "21117", "short": "2111", "station": "s2", "name": "Wahl", "country": "AT"}],
+        "next_after": None,
+    },
     "/api/v1/search": {
         "hits": [
             {
@@ -90,6 +108,44 @@ def test_only_a_language_the_person_picked_is_kept_for_the_next_visit(tmp_path: 
     assert shown["unanswered"] == {"shown": "en", "kept": "de"}, "the fallback overwrote the choice"
     assert shown["recovered"] == {"shown": "de", "kept": "de"}
     assert shown["picked"] == {"shown": "ru", "kept": "ru"}, "the chip's choice is kept"
+
+
+def test_a_tap_on_play_asks_for_the_number_shown_and_says_what_came_of_it(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "playHit")
+    assert shown["asked"] == [["POST", "/api/v1/play", "application/json", {"number": "31211"}]], "one tap, one play"
+    assert shown["before"] == {"label": "Play Wahl", "busy": "false"}
+    assert shown["asking"] == {"label": "Play Wahl", "busy": "true", "toast": "Asking Wahl ..."}
+    assert shown["after"] == {"label": "Playing Wahl", "busy": "false", "toast": "Playing Wahl", "row": True}
+    assert shown["later"] == [5000, 3000], "the notice goes after 5 s, and the status is read once more after 3 s"
+
+
+def test_every_answer_to_a_play_has_its_words(tmp_path: Path) -> None:
+    assert _run(tmp_path, "playTexts") == {
+        "playing": "Playing Wahl",
+        "instead": "No sound from the station you chose. Playing Second.",
+        "waiting": "Wahl plays as soon as a speaker is switched on.",
+        "switchedOn": "The house is switched on. Wahl plays as soon as a speaker is switched on.",
+        "no_audio": "Wahl gives no sound right now. Nothing was changed.",
+        "overtaken": "Another station was chosen in the meantime.",
+        "switched_off": "The house was switched off in the meantime.",
+        "still_asking": "Still asking Wahl. It plays as soon as it answers.",
+        "no_such_number": "No station has this number any more.",
+        "busy": "The house is busy. Try again in a moment.",
+    }
+
+
+def test_of_two_stations_tapped_only_the_later_one_is_spoken_of(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "playTwo")
+    assert shown == {"busy": ["false", "true"], "between": "Asking Wahl ...", "after": "Playing Second"}
+
+
+def test_every_play_button_asks_for_the_station_it_names(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "playEverywhere")
+    assert shown["numbers"] == ["12", "21117", "12"], "own, shelf (not its rank), main; the gone favourite asks none"
+    assert shown["playing"] == {
+        "asked": 0,
+        "toast": "Not integrated yetThis button works once the feature is built.",
+    }, "a button of what plays already would mean stop"
 
 
 def test_the_now_card_says_playing_only_while_a_box_is_in_multiroom(tmp_path: Path) -> None:

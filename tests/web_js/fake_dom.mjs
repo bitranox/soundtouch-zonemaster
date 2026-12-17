@@ -1,7 +1,7 @@
 // The smallest document the page's own scripts run against under node: elements and text nodes
 // with parents, attributes, listeners and textContent, the page's fixed regions (#app, #tabs,
-// #rail, #toast), and the browser globals the scripts touch. It is no browser: it holds only what
-// the scripts the tests import actually call, so a script that starts using more fails loudly here.
+// #rail, #aside, #toast), and the browser globals the scripts touch. It is no browser: it holds only
+// what the scripts the tests import actually call, so a script that starts using more fails loudly here.
 
 export class FakeNode {
   constructor(tag) {
@@ -72,7 +72,9 @@ export class FakeNode {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
 
+  // A disabled button gets no click, as in a browser.
   click() {
+    if (this.getAttribute("disabled") !== null) return;
     for (const listener of this.listeners.get("click") ?? []) listener({ target: this });
   }
 
@@ -131,12 +133,20 @@ function region(id) {
   return node;
 }
 
-// Installs the document and the browser globals; ``fetch`` answers from ``answer(path)``.
+// An answer that refuses: what ``answer`` returns for a request the house turns down.
+export class Refusal {
+  constructor(status, code) {
+    this.status = status;
+    this.code = code;
+  }
+}
+
+// Installs the document and the browser globals; ``fetch`` answers from ``answer(path, options)``.
 export function installDom(answer) {
   const root = new FakeNode("html");
   const body = new FakeNode("body");
   root.append(body);
-  const regions = Object.fromEntries(["app", "tabs", "rail", "toast"].map((id) => [id, region(id)]));
+  const regions = Object.fromEntries(["app", "tabs", "rail", "aside", "toast"].map((id) => [id, region(id)]));
   body.append(...Object.values(regions));
   const events = new FakeNode("#document-events");
   globalThis.Node = FakeNode;
@@ -152,6 +162,7 @@ export function installDom(answer) {
   };
   globalThis.window = globalThis;
   globalThis.scrollTo = () => {};
+  globalThis.addEventListener = () => {};
   globalThis.requestAnimationFrame = (frame) => setTimeout(frame, 0);
   globalThis.history = { replaceState: () => {} };
   globalThis.location = { hash: "" };
@@ -160,9 +171,10 @@ export function installDom(answer) {
     configurable: true,
     value: { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, String(value)) },
   });
-  globalThis.fetch = async (path) => {
-    const body = await answer(path);
+  globalThis.fetch = async (path, options = {}) => {
+    const body = await answer(path, options);
     if (body === undefined) return { ok: false, status: 404, json: async () => ({ error: "not_found" }) };
+    if (body instanceof Refusal) return { ok: false, status: body.status, json: async () => ({ error: body.code }) };
     return { ok: true, status: 200, json: async () => body };
   };
   return regions;

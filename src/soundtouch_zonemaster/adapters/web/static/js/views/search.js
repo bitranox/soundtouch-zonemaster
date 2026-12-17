@@ -5,7 +5,7 @@ import { add, el, replace } from "../dom.js";
 import { icon } from "../icons.js";
 import { countryName, t } from "../i18n.js";
 import { backHeader, mount, sayError, statusLine } from "../chrome.js";
-import { knownShelves, lastStatus, loadFavourites, shelfName } from "../house.js";
+import { knownShelves, loadFavourites, shelfName } from "../house.js";
 import { stationRow } from "./shelf.js";
 
 const WAIT_MS = 250;
@@ -52,10 +52,9 @@ async function showHits(q, { view, hits, line }) {
   if (body === null || !view.alive()) return;
   line.textContent = "";
   if (!body.hits.length) return replace(hits, el("p", { class: "muted empty" }, t("search.none")));
-  const on = lastStatus()?.now.station;
   // A country shelf's name already is the country's name, so its hits do not say it twice.
   replace(hits, body.hits.map((hit) => stationRow({
-    station: hit.station, name: hit.name, shelf: hit.shelf, playing: hit.station === on,
+    station: hit.station, name: hit.name, shelf: hit.shelf, number: hit.number,
     meta: [shelfName(hit.shelf), hit.shelf.kind === "country" ? "" : countryName(hit.country), t("dial.number", { number: hit.number })].filter(Boolean).join(SEP),
   }, line)));
 }

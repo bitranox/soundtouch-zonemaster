@@ -7,8 +7,9 @@ import { icon } from "../icons.js";
 import { countryName, plural, t } from "../i18n.js";
 import { backHeader, heart, mount, sayError, statusLine } from "../chrome.js";
 import { go } from "../router.js";
-import { knownShelves, lastStatus, loadFavourites, styleName, topSix } from "../house.js";
+import { follow, knownShelves, lastStatus, loadFavourites, styleName, topSix, zonePlays } from "../house.js";
 import { soon } from "./overlay.js";
+import { playButton } from "./play.js";
 
 const SEP = " \u00b7 ";
 
@@ -111,11 +112,10 @@ function playOn() {
 }
 
 function appendRows(page, target) {
-  const on = lastStatus()?.now.station;
   const start = target.rows.childElementCount;
   if (!page.rows.length && !start) target.rows.append(el("p", { class: "muted empty" }, t("shelf.empty")));
   target.rows.append(...page.rows.map((row, index) => stationRow({
-    station: row.station, name: row.name, shelf: target.shelf, playing: row.station === on, rank: String(start + index + 1), stop: target.shelf.kind === "style",
+    station: row.station, name: row.name, shelf: target.shelf, number: row.number, rank: String(start + index + 1), stop: target.shelf.kind === "style",
     meta: [target.shelf.kind === "style" ? countryName(row.country) : "", t("dial.number", { number: row.short ?? row.number })].filter(Boolean).join(SEP),
   }, target.line)));
   replace(target.more, page.next_after === null ? null : el("button", { type: "button", class: "more-button", onclick: () => more(page, target) }, t("shelf.more")));
@@ -131,19 +131,24 @@ async function more(page, target) {
 }
 
 // One station row, the same on a shelf, in search and in favourites: rank, name, meta, heart, play.
-export function stationRow({ station, name, shelf, playing, rank = null, meta = "", dimmed = false, stop = false }, line) {
+// ``number`` is the station's own, never its rank in the top six: a rank goes to another station
+// when the library is updated, and an open page would play that one under this name.
+export function stationRow({ station, name, shelf, number, rank = null, meta = "", dimmed = false, stop = false }, line) {
+  const plays = (now) => now.station === station;
   const row = el(
     "div",
     { class: "row-main" },
     rank === null ? null : el("span", { class: "rank" }, rank),
     el("span", { class: "row-text" }, el("span", { class: "row-name" }, name), el("span", { class: "row-meta" }, meta)),
     heart(station, shelf, name, line),
-    soon({ class: "play", "aria-label": t(playing ? "play.playing" : "play.label", { name }) }, icon(playing ? "bars" : "play")),
+    playButton({ number, name, plays }),
   );
-  return el(
-    "div",
-    { class: ["row-station", playing ? "is-playing" : "", dimmed ? "is-dimmed" : ""].filter(Boolean).join(" ") },
-    row,
-    playing && stop ? el("div", { class: "row-actions" }, soon({ class: "stop-button" }, t("stations.stop"))) : null,
-  );
+  const actions = el("div", { class: "row-actions" });
+  const card = el("div", { class: dimmed ? "row-station is-dimmed" : "row-station" }, row, stop ? actions : null);
+  follow(card, (status) => {
+    const playing = zonePlays(status) && plays(status.now);
+    card.classList.toggle("is-playing", playing);
+    replace(actions, playing ? soon({ class: "stop-button" }, t("stations.stop")) : null);
+  });
+  return card;
 }

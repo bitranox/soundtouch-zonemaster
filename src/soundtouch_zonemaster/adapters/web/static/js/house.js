@@ -1,11 +1,15 @@
-// What the page knows about the house between requests: the last status, the shelf tiles, and the
-// favourite stations as a Set of "station/kind/key" texts that every heart on the screen reads.
+// What the page knows about the house between requests: the last status and who on the page follows
+// it, the shelf tiles, and the favourite stations as a Set of "station/kind/key" texts that every
+// heart on the screen reads.
 import { api } from "./api.js";
 import { countryName } from "./i18n.js";
 
 let status = null;
 let shelves = null;
 const favourites = new Set();
+const followers = new Set(); // each {node, paint}, until its node has left the page
+let refresh = async () => {}; // reads the status and paints the page; given once, by main.js
+let looks = []; // the timers of the status reads still to come
 
 export function favouriteKey(station, shelf) {
   return `${station}/${shelf.kind}/${shelf.key}`;
@@ -17,7 +21,40 @@ export function lastStatus() {
 
 export async function loadStatus() {
   status = await api.status();
+  repaint();
   return status;
+}
+
+/** Whether the zone is audible: the house is on and at least one box is in multiroom. A box on its
+ * own plays its own channel, never the zone's, so it does not count. Nothing plays before the first
+ * status was read. */
+export function zonePlays(status) {
+  return Boolean(status?.house_on) && status.speakers.some((one) => one.state === "in_multiroom");
+}
+
+// Paint ``node`` from the last status now, and again after every status read while it is on the
+// page: what a row or a button shows and does depends on what plays, and that changes under it.
+export function follow(node, paint) {
+  paint(status);
+  followers.add({ node, paint });
+}
+
+export function repaint() {
+  for (const follower of followers) {
+    if (follower.node.isConnected) follower.paint(status);
+    else followers.delete(follower);
+  }
+}
+
+export function wireRefresh(read) {
+  refresh = read;
+}
+
+// Read the status again after each of ``delays`` (ms): the house answers a tap before its speakers
+// have followed it. A later tap's reads replace the ones an earlier tap still had to come.
+export function lookAgain(...delays) {
+  for (const timer of looks) clearTimeout(timer);
+  looks = delays.map((ms) => setTimeout(() => refresh(), ms));
 }
 
 export async function loadShelves() {

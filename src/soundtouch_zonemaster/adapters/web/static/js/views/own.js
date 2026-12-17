@@ -2,11 +2,10 @@
 // house's own channel list, and the library stations somebody starred.
 import { api } from "../api.js";
 import { add, el, replace } from "../dom.js";
-import { icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { backHeader, mount, sayError, statusLine } from "../chrome.js";
-import { lastStatus } from "../house.js";
-import { soon } from "./overlay.js";
+import { follow, zonePlays } from "../house.js";
+import { playButton } from "./play.js";
 
 export function switcher(active) {
   const half = (name, href, label) => el("a", { class: "segment", href, "aria-current": active === name ? "page" : false }, label);
@@ -26,20 +25,22 @@ export async function renderOwn() {
     return;
   }
   if (!view.alive()) return;
-  const on = lastStatus()?.now.number;
-  replace(rows, body.channels.length ? body.channels.map((channel) => channelRow(channel, channel.number === on)) : el("p", { class: "muted empty" }, t("own.none")));
+  replace(rows, body.channels.length ? body.channels.map(channelRow) : el("p", { class: "muted empty" }, t("own.none")));
 }
 
-function channelRow(channel, playing) {
-  return el(
+function channelRow(channel) {
+  const plays = (now) => now.number === channel.number;
+  const card = el(
     "div",
-    { class: playing ? "row-station is-playing" : "row-station" },
+    { class: "row-station" },
     el(
       "div",
       { class: "row-main" },
       el("span", { class: "rank wide" }, channel.number),
       el("span", { class: "row-text" }, el("span", { class: "row-name" }, channel.name), el("span", { class: "row-meta" }, t(channel.kind === "mpd" ? "own.music" : "own.radio"))),
-      soon({ class: "play", "aria-label": t(playing ? "play.playing" : "play.label", { name: channel.name }) }, icon(playing ? "bars" : "play")),
+      playButton({ number: channel.number, name: channel.name, plays }),
     ),
   );
+  follow(card, (status) => card.classList.toggle("is-playing", zonePlays(status) && plays(status.now)));
+  return card;
 }
