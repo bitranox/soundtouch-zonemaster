@@ -140,7 +140,7 @@ export function stationRow({ station, name, shelf, number, rank = null, meta = "
     { class: "row-main" },
     rank === null ? null : el("span", { class: "rank" }, rank),
     el("span", { class: "row-text" }, el("span", { class: "row-name" }, name), el("span", { class: "row-meta" }, meta)),
-    heart(station, shelf, name, line),
+    heart(() => ({ station, shelf, name }), line),
     playButton({ number, name, plays }),
   );
   const actions = el("div", { class: "row-actions" });

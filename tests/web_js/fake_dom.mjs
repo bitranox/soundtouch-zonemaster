@@ -91,6 +91,17 @@ export class FakeNode {
     for (const listener of this.listeners.get("click") ?? []) listener({ target: this });
   }
 
+  // A browser takes the keyboard away from a button it disables, and gives it no press.
+  get disabled() {
+    return this.attributes.has("disabled");
+  }
+
+  set disabled(on) {
+    if (!on) return this.removeAttribute("disabled");
+    this.setAttribute("disabled", "");
+    this.loseFocus();
+  }
+
   // A form field's value starts as its "value" attribute, as a browser's does.
   get value() {
     return this.typed ?? this.getAttribute("value") ?? "";

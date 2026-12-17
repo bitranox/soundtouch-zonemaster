@@ -187,6 +187,57 @@ def test_a_button_the_finger_or_the_keyboard_is_on_stays_across_a_status_read(tm
     assert shown["head"] == ["The house is off", "false"]
 
 
+ADD, REMOVE = "Add to favorites: {}", "Remove from favorites: {}"
+
+
+def test_the_heart_beside_the_playing_station_stays_across_a_status_read(tmp_path: Path) -> None:
+    """The main screen's and the column's: one button each, which acts on the station that is on now."""
+    shown = _run(tmp_path, "heartHeld")
+    assert shown["same"] == {"kept": [True, True], "hearts": [[ADD.format("Wahl"), "false", "false"]] * 2}
+    assert shown["other"] == {"kept": [True, True], "hearts": [[ADD.format("Third"), "false", "false"]] * 2}
+    assert shown["asked"] == [["PUT", "/api/v1/favourites/s3/style/11"]]
+    assert shown["focus"] is True
+    assert shown["none"] == [True, True], "an own channel is no library station, so it has no heart"
+
+
+def test_a_saved_star_shows_in_every_heart_though_a_status_read_came_before_its_answer(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "starSaved")
+    assert shown["onItsWay"] == [[ADD.format("Wahl"), "false", "true"]] * 2, "nothing is shown as saved before it is"
+    assert shown["asked"] == 1, "a press while the first is on its way would ask for the same star again"
+    assert shown["focus"] is True
+    assert shown["saved"] == [[REMOVE.format("Wahl"), "true", "false"]] * 2
+
+
+def test_a_star_answered_late_marks_its_own_station_and_no_other(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "starOvertaken")
+    assert shown["other"] == [[ADD.format("Third"), "false", "false"]] * 2
+    assert shown["again"] == [REMOVE.format("Wahl"), "true", "false"]
+    refusal = "The house is not answering right now."
+    assert shown["refused"] == [[REMOVE.format("Wahl"), "true", "false"], refusal], "a refused change changes nothing"
+
+
+def test_a_star_set_in_a_row_shows_beside_the_playing_station_too(tmp_path: Path) -> None:
+    assert _run(tmp_path, "starInARow") == [[REMOVE.format("Wahl"), "true", "false"]] * 2
+
+
+def test_what_belongs_to_a_speaker_stays_across_a_status_read_that_moves_it(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "speakersHeld")
+    assert shown["tiles"] == [True] * 2, "each speaker's tile on the main screen"
+    assert shown["rows"] == [True] * 8, "quieter, louder, multiroom and power in the right-hand column"
+    assert shown["cards"] == [True] * 11, "the language chip and the five buttons of each card"
+    out, inside = "Not in multiroom", "In multiroom"
+    assert shown["shown"] == {
+        "tiles": [out, inside],
+        "dots": ["state-dot state-not_in_multiroom", "state-dot state-in_multiroom"],
+        "rows": [["speaker-row state-not_in_multiroom", out], ["speaker-row state-in_multiroom", inside]],
+        "groups": ["Room1 into multiroom", "Room2 out of multiroom"],
+        "cards": [["speaker-card state-not_in_multiroom", out], ["speaker-card state-in_multiroom", inside]],
+        "pairs": ["false", "false", "true", "false"],
+        "summary": "1 in multiroom",
+    }
+    assert shown["gone"] == [1, 1], "a speaker the house no longer names goes"
+
+
 def test_the_right_hand_column_follows_the_language_chosen_on_the_page(tmp_path: Path) -> None:
     shown = _run(tmp_path, "columnLanguage")
     assert shown["english"] == ["House volume", "Speakers"]

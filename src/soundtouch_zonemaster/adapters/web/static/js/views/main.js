@@ -8,21 +8,22 @@ import { follow, lastStatus, loadFavourites, loadShelves, loadStatus, shelfName,
 import { houseVolume, powerButton, stepButton } from "./controls.js";
 import { soon } from "./overlay.js";
 import { playStopButton } from "./play.js";
+import { eachSpeaker } from "./speakers.js";
 
-// Both are built once and then only painted: their buttons keep the press and the keyboard's focus
-// they had when the next status arrives. A press is down and up, and a button exchanged in between
-// gets neither.
+// Both are built once and then only painted: whatever a person can press in them keeps the press and
+// the keyboard's focus it had when the next status arrives. A press is down and up, and a button or
+// a link exchanged in between gets neither.
 let shown = null; // the Main screen's regions while it is on screen
 let column = null; // the tablet's right-hand column, with the language it was built in
 
 export async function renderMain() {
   const view = mount("main");
   const house = el("p", { class: "page-sub" });
-  const regions = { now: el("div"), speakers: el("div", { class: "speaker-grid" }), library: el("p", { class: "muted small" }) };
+  const library = el("p", { class: "muted small" });
   const line = statusLine();
-  shown = { view, line, house, ...regions };
+  shown = { view, line, house, library };
   const head = header(t("main.title"), house, powerButton("power"));
-  add(view.root, head, regions.now, transport(), houseVolume(), speakersSection(regions.speakers), regions.library, line);
+  add(view.root, head, nowCard(line), transport(), houseVolume(), speakersSection(eachSpeaker({ class: "speaker-grid" }, speakerTile)), library, line);
   if (lastStatus()) paintMain(lastStatus());
   await Promise.allSettled([loadFavourites(), loadShelves()]);
   await refreshStatus();
@@ -49,13 +50,11 @@ function paintAll(status) {
   document.body.classList.toggle("house-on", status.house_on);
   document.body.classList.toggle("zone-plays", zonePlays(status));
   if (shown?.view.alive()) paintMain(status);
-  paintColumn(status);
+  if (column?.language !== language()) column = buildColumn();
 }
 
 function paintMain(status) {
   shown.house.textContent = houseLine(status);
-  replace(shown.now, nowCard(status, shown.line));
-  replace(shown.speakers, status.speakers.map(speakerTile));
   shown.library.textContent = status.library && status.library.age_s !== null ? t("main.library", { when: ago(status.library.age_s) }) : t("main.noLibrary");
 }
 
@@ -69,21 +68,38 @@ function nowLabel(status) {
   return t(zonePlays(status) ? "main.nowPlaying" : "main.selected");
 }
 
-export function nowCard(status, line) {
-  const now = status.now;
-  const name = now.name ?? t("main.nothing");
-  return el(
+// What the house is on, with the heart of a library station. Nothing is shown before the first status.
+function nowCard(line) {
+  const number = el("span", { class: "dial-number" });
+  const label = el("span", { class: "now-label" });
+  const name = el("span", { class: "now-name" });
+  const meta = el("span", { class: "now-meta" });
+  const card = el(
     "section",
     { class: "now-card" },
-    el("div", { class: "dial-box" }, el("span", { class: "dial-label" }, t("main.dial")), el("span", { class: "dial-number" }, now.number ?? "-")),
-    el(
-      "div",
-      { class: "now-text" },
-      el("span", { class: "now-label" }, nowLabel(status)),
-      el("div", { class: "now-name-row" }, el("span", { class: "now-name" }, name), now.station && now.shelf ? heart(now.station, now.shelf, name, line) : null),
-      el("span", { class: "now-meta" }, now.shelf ? shelfName(now.shelf) : ""),
-    ),
+    el("div", { class: "dial-box" }, el("span", { class: "dial-label" }, t("main.dial")), number),
+    el("div", { class: "now-text" }, label, el("div", { class: "now-name-row" }, name, heart(stationOn, line)), meta),
   );
+  follow(card, (status) => {
+    card.hidden = status === null;
+    if (status === null) return;
+    const now = status.now;
+    number.textContent = now.number ?? "-";
+    label.textContent = nowLabel(status);
+    name.textContent = nameOn(now);
+    meta.textContent = now.shelf ? shelfName(now.shelf) : "";
+  });
+  return card;
+}
+
+function nameOn(now) {
+  return now.name ?? t("main.nothing");
+}
+
+// The library station the house is on, which is all a heart can mark; null for an own channel.
+function stationOn(status) {
+  const now = status?.now;
+  return now?.station && now.shelf ? { station: now.station, shelf: now.shelf, name: nameOn(now) } : null;
 }
 
 function transport() {
@@ -105,45 +121,49 @@ function speakersSection(grid) {
   );
 }
 
-function speakerTile(speaker) {
-  return el(
-    "a",
-    { class: "speaker-tile", href: "#/speakers" },
-    el("span", { class: `state-dot state-${speaker.state}` }),
-    el("span", { class: "speaker-text" }, el("span", { class: "speaker-name" }, speaker.name), el("span", { class: "speaker-state" }, t(`speakers.state.${speaker.state}`))),
-  );
+function speakerTile({ name }) {
+  const dot = el("span");
+  const state = el("span", { class: "speaker-state" });
+  const tile = el("a", { class: "speaker-tile", href: "#/speakers" }, dot, el("span", { class: "speaker-text" }, el("span", { class: "speaker-name" }, name), state));
+  const paint = (speaker) => {
+    dot.className = `state-dot state-${speaker.state}`;
+    state.textContent = t(`speakers.state.${speaker.state}`);
+  };
+  return { node: tile, paint };
 }
 
 // The tablet's right-hand column: hidden by the stylesheet on a phone, and on the Main screen,
-// whose own body already shows all of it.
-function paintColumn(status) {
-  if (column?.language !== language()) column = buildColumn();
-  replace(column.now, nowCard(status, column.line));
-  replace(column.speakers, status.speakers.map(speakerRow));
-}
-
+// whose own body already shows all of it. It is built again only in another language.
 function buildColumn() {
-  const regions = { now: el("div"), speakers: el("div", { class: "speaker-list" }), line: statusLine() };
+  const line = statusLine();
   replace(
     document.getElementById("aside"),
-    regions.now,
+    nowCard(line),
     transport(),
     houseVolume(),
     el("div", { class: "section-head" }, el("h2", { class: "section-title" }, t("main.speakers")), el("a", { class: "section-link", href: "#/speakers" }, t("main.manage"))),
-    regions.speakers,
-    regions.line,
+    eachSpeaker({ class: "speaker-list" }, speakerRow),
+    line,
   );
-  return { language: language(), ...regions };
+  return { language: language(), line };
 }
 
-function speakerRow(speaker) {
-  return el(
+function speakerRow({ name }) {
+  const state = el("span", { class: "speaker-state" });
+  const group = soon({ class: "mini group" }, icon("group"));
+  const row = el(
     "div",
-    { class: `speaker-row state-${speaker.state}` },
-    el("span", { class: "speaker-text" }, el("span", { class: "speaker-name" }, speaker.name), el("span", { class: "speaker-state" }, t(`speakers.state.${speaker.state}`))),
-    soon({ class: "mini", "aria-label": t("speakers.down", { name: speaker.name }) }, "\u2212"),
-    soon({ class: "mini", "aria-label": t("speakers.up", { name: speaker.name }) }, "+"),
-    soon({ class: "mini group", "aria-label": t(speaker.state === "in_multiroom" ? "speakers.leave" : "speakers.join", { name: speaker.name }) }, icon("group")),
-    soon({ class: "mini", "aria-label": t("speakers.power", { name: speaker.name }) }, icon("power")),
+    {},
+    el("span", { class: "speaker-text" }, el("span", { class: "speaker-name" }, name), state),
+    soon({ class: "mini", "aria-label": t("speakers.down", { name }) }, "\u2212"),
+    soon({ class: "mini", "aria-label": t("speakers.up", { name }) }, "+"),
+    group,
+    soon({ class: "mini", "aria-label": t("speakers.power", { name }) }, icon("power")),
   );
+  const paint = (speaker) => {
+    row.className = `speaker-row state-${speaker.state}`;
+    state.textContent = t(`speakers.state.${speaker.state}`);
+    group.setAttribute("aria-label", t(speaker.state === "in_multiroom" ? "speakers.leave" : "speakers.join", { name }));
+  };
+  return { node: row, paint };
 }

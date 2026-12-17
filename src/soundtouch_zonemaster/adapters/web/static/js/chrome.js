@@ -3,7 +3,7 @@
 import { el, replace } from "./dom.js";
 import { icon } from "./icons.js";
 import { language, nextLanguage, t, use } from "./i18n.js";
-import { isFavourite, setFavourite } from "./house.js";
+import { beingStarred, follow, isFavourite, toggleFavourite } from "./house.js";
 import { hide as hideToast } from "./toast.js";
 import { powerButton } from "./views/controls.js";
 import { soon } from "./views/overlay.js";
@@ -61,25 +61,30 @@ export function sayError(line, error) {
   line.textContent = t(`error.${error && error.code ? error.code : "unavailable"}`);
 }
 
-export function heart(station, shelf, name, line) {
-  const button = el("button", { type: "button", class: "heart" }, icon("heart"));
-  const paint = () => {
-    const on = isFavourite(station, shelf);
-    button.setAttribute("aria-pressed", on ? "true" : "false");
-    button.setAttribute("aria-label", t(on ? "fav.remove" : "fav.add", { name }));
-  };
-  button.addEventListener("click", async () => {
-    button.disabled = true;
+// The star button of one station. ``marks(status)`` names the station it stands beside as
+// {station, shelf, name}, or null while there is none to star. A press acts on the station it names
+// at that moment. While the house has not answered it is busy and not disabled, because a browser
+// takes the keyboard's focus away from a button it disables.
+export function heart(marks, line) {
+  let marked = null;
+  const press = async () => {
     try {
-      await setFavourite(station, shelf, !isFavourite(station, shelf));
+      await toggleFavourite(marked.station, marked.shelf);
       line.textContent = "";
     } catch (error) {
       sayError(line, error);
     }
-    button.disabled = false;
-    paint();
+  };
+  const button = el("button", { type: "button", class: "heart", onclick: press }, icon("heart"));
+  follow(button, (status) => {
+    marked = marks(status);
+    button.hidden = marked === null;
+    if (marked === null) return;
+    const on = isFavourite(marked.station, marked.shelf);
+    button.setAttribute("aria-pressed", on ? "true" : "false");
+    button.setAttribute("aria-label", t(on ? "fav.remove" : "fav.add", { name: marked.name }));
+    button.setAttribute("aria-busy", beingStarred(marked.station, marked.shelf) ? "true" : "false");
   });
-  paint();
   return button;
 }
 

@@ -12,6 +12,7 @@ let status = null; // as the house last said it
 let switched = null; // {on, timer} from an answered switch until a status agrees with it
 let shelves = null;
 const favourites = new Set();
+const starring = new Set(); // the keys of the stars and unstars the house has not answered yet
 const followers = new Set(); // each {node, paint}, until its node has left the page
 let refresh = async () => {}; // reads the status and says when that fails; given once, by main.js
 let looks = []; // the timers of the status reads still to come
@@ -115,6 +116,7 @@ export async function loadFavourites() {
   const body = await api.favourites();
   favourites.clear();
   for (const row of body.favourites) favourites.add(favouriteKey(row.station, row.shelf));
+  repaint();
   return body.favourites;
 }
 
@@ -122,9 +124,26 @@ export function isFavourite(station, shelf) {
   return favourites.has(favouriteKey(station, shelf));
 }
 
-export async function setFavourite(station, shelf, on) {
-  if (on) await api.star(station, shelf.kind, shelf.key);
-  else await api.unstar(station, shelf.kind, shelf.key);
-  if (on) favourites.add(favouriteKey(station, shelf));
-  else favourites.delete(favouriteKey(station, shelf));
+/** Whether a star or unstar of this station is still on its way to the house. */
+export function beingStarred(station, shelf) {
+  return starring.has(favouriteKey(station, shelf));
+}
+
+// Star the station or unstar it, and paint every heart of it when that is under way and when the
+// house has answered. A second press before the answer would ask for the same thing again.
+export async function toggleFavourite(station, shelf) {
+  const key = favouriteKey(station, shelf);
+  if (starring.has(key)) return;
+  const on = !favourites.has(key);
+  starring.add(key);
+  repaint();
+  try {
+    if (on) await api.star(station, shelf.kind, shelf.key);
+    else await api.unstar(station, shelf.kind, shelf.key);
+    if (on) favourites.add(key);
+    else favourites.delete(key);
+  } finally {
+    starring.delete(key);
+    repaint();
+  }
 }

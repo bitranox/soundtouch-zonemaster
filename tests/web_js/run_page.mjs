@@ -29,7 +29,7 @@ const { langChip } = await page("chrome.js");
 const { route, show } = await page("router.js");
 const { renderSearch } = await page("views/search.js");
 const { renderBrowse } = await page("views/browse.js");
-const { nowCard, refreshStatus } = await page("views/main.js");
+const { refreshStatus } = await page("views/main.js");
 const { play, switchHouse } = await page("views/play.js");
 const { api } = await page("api.js");
 const { zonePlays } = await page("house.js");
@@ -61,6 +61,8 @@ function statusOf(zone, now = {}) {
 
 const played = (outcome, more = {}) => ({ outcome, number: "31211", name: "Wahl", instead: false, switched_on: false, ...more });
 const pressed = (node) => node.getAttribute("aria-pressed");
+const nowOn = (station, number, name) => ({ number, name, station, shelf: { kind: "style", key: "11" } });
+const heartOf = (node) => [node.getAttribute("aria-label"), pressed(node), node.getAttribute("aria-busy")];
 
 // Holds back every timer of half a second or more: ``delays()`` are the ones still to come, in the
 // order they were set, ``forget()`` drops them all, ``pass(ms)`` is the moment those of ``ms`` fire.
@@ -335,6 +337,124 @@ const scenarios = {
     const rows = await acrossARead(() => ["play", "stop-button"].flatMap((name) => regions.app.byClass(name)), statusOf(PLAYING, now));
     return { main, column, painted, head, rows, picture: row.childNodes[0] === drawn };
   },
+  // The heart beside the playing station, on the main screen and in the tablet's column: held by the
+  // keyboard across a status read, then while another station comes on, then while none is on.
+  async heartHeld() {
+    const [first, second] = [nowOn("s2", "21117", "Wahl"), nowOn("s3", "21118", "Third")];
+    await startPage(statusOf(PLAYING, first), "#/");
+    house = () => ({});
+    const hearts = () => [regions.app, regions.aside].map((region) => region.byClass("heart")[0]);
+    const before = hearts();
+    const reads = { same: statusOf({ ...PLAYING, house_on: false }, first), other: statusOf(PLAYING, second) };
+    const shown = {};
+    for (const [name, status] of Object.entries(reads)) {
+      const kept = [];
+      for (const [index, node] of before.entries()) {
+        answers["/api/v1/status"] = index ? statusOf(PLAYING, first) : status;
+        await refreshStatus();
+        node.focus();
+        answers["/api/v1/status"] = status;
+        await refreshStatus();
+        kept.push(hearts()[index] === node && document.activeElement === node);
+      }
+      shown[name] = { kept, hearts: before.map(heartOf) };
+    }
+    before[0].click();
+    await settled();
+    shown.asked = asked.map(([method, path]) => [method, path]);
+    shown.focus = document.activeElement === before[1];
+    answers["/api/v1/status"] = statusOf(PLAYING, { number: "12", name: "Twelve" });
+    await refreshStatus();
+    shown.none = before.map((node) => node.hidden);
+    return shown;
+  },
+  // A star still on its way: what both hearts show, what another press asks for, and what the
+  // keyboard is on; then its answer, after a status read that came first.
+  async starSaved() {
+    await startPage(statusOf(PLAYING, nowOn("s2", "21117", "Wahl")), "#/");
+    const answered = [];
+    house = () => new Promise((resolve) => answered.push(resolve));
+    const hearts = [regions.app, regions.aside].map((region) => region.byClass("heart")[0]);
+    hearts[0].focus();
+    hearts[0].click();
+    await settled();
+    const onItsWay = hearts.map(heartOf);
+    for (const node of hearts) node.click();
+    await refreshStatus();
+    const focus = document.activeElement === hearts[0];
+    answered[0]({});
+    await settled();
+    const saved = [regions.app, regions.aside].map((region) => heartOf(region.byClass("heart")[0]));
+    return { onItsWay, focus, saved, asked: asked.length };
+  },
+  // A star whose answer comes while another station is on already, then the first one again.
+  async starOvertaken() {
+    const [first, second] = [nowOn("s2", "21117", "Wahl"), nowOn("s3", "21118", "Third")];
+    await startPage(statusOf(PLAYING, first), "#/");
+    let answer;
+    house = () => new Promise((resolve) => (answer = resolve));
+    const heart = () => heartOf(regions.app.byClass("heart")[0]);
+    regions.app.byClass("heart")[0].click();
+    await settled();
+    answers["/api/v1/status"] = statusOf(PLAYING, second);
+    await refreshStatus();
+    const other = [heart()];
+    answer({});
+    await settled();
+    other.push(heart());
+    answers["/api/v1/status"] = statusOf(PLAYING, first);
+    await refreshStatus();
+    const again = heart();
+    house = () => new Refusal(503, "unavailable");
+    regions.app.byClass("heart")[0].click();
+    await settled();
+    return { other, again, refused: [heart(), regions.app.byClass("status-line")[0].textContent] };
+  },
+  // A station starred in its row on a shelf while it plays: the heart in the tablet's column.
+  async starInARow() {
+    await startPage(statusOf(PLAYING, nowOn("s2", "21117", "Wahl")), "#/shelf/style/11");
+    house = () => ({});
+    regions.app.byClass("heart")[0].click();
+    await settled();
+    return [regions.app, regions.aside].map((region) => heartOf(region.byClass("heart")[0]));
+  },
+  // Everything a person can press that belongs to one speaker, and the Speakers screen's language
+  // chip, held by the keyboard across a status read that moves the speakers.
+  async speakersHeld() {
+    const speakers = (...states) => ({ house_on: true, speakers: states.map((state, index) => ({ name: `Room${index + 1}`, state })) });
+    const [before, after] = [speakers("in_multiroom", "on_its_own"), speakers("not_in_multiroom", "in_multiroom")];
+    const acrossARead = async (find) => {
+      const kept = [];
+      for (const [index, node] of find().entries()) {
+        answers["/api/v1/status"] = statusOf(before);
+        await refreshStatus();
+        node.focus();
+        answers["/api/v1/status"] = statusOf(after);
+        await refreshStatus();
+        kept.push(find()[index] === node && document.activeElement === node);
+      }
+      return kept;
+    };
+    const within = (region, ...names) => names.flatMap((name) => region.byClass(name));
+    const states = (region, name) => within(region, name).map((node) => [node.className, node.byClass("speaker-state")[0].textContent]);
+    await startPage(statusOf(before), "#/");
+    const tiles = await acrossARead(() => within(regions.app, "speaker-tile"));
+    const rows = await acrossARead(() => within(regions.aside, "mini"));
+    const dots = within(regions.app, "state-dot").map((node) => node.className);
+    const groups = within(regions.aside, "group").map((node) => node.getAttribute("aria-label"));
+    const shown = { tiles: states(regions.app, "speaker-tile").map(([, text]) => text), rows: states(regions.aside, "speaker-row"), dots, groups };
+    answers["/api/v1/status"] = statusOf(before);
+    await refreshStatus();
+    await open("#/speakers");
+    const cards = await acrossARead(() => within(regions.app, "chip-lang", "power-pill", "pair-button", "volume-step"));
+    shown.cards = states(regions.app, "speaker-card");
+    shown.pairs = within(regions.app, "pair-button").map(pressed);
+    shown.summary = regions.app.byClass("page-sub")[0].textContent;
+    answers["/api/v1/status"] = statusOf(speakers("in_multiroom"));
+    await refreshStatus();
+    const gone = [within(regions.app, "speaker-card").length, within(regions.aside, "speaker-row").length];
+    return { tiles, rows, cards, shown, gone };
+  },
   // The tablet's column after the language chip was tapped.
   async columnLanguage() {
     localStorage.setItem("zonemaster.language", "en");
@@ -513,8 +633,11 @@ const scenarios = {
       one: { house_on: true, now, speakers: speakers(["not_in_multiroom", "in_multiroom"]) },
     };
     const shown = {};
+    await startPage(statusOf(PLAYING), "#/");
     for (const [key, status] of Object.entries(cases)) {
-      shown[key] = { label: nowCard(status, null).byClass("now-label")[0].textContent, plays: zonePlays(status) };
+      answers["/api/v1/status"] = statusOf(status, now);
+      await refreshStatus();
+      shown[key] = { label: regions.app.byClass("now-label")[0].textContent, plays: zonePlays(status) };
     }
     return shown;
   },
@@ -524,7 +647,7 @@ const scenarios = {
 const ownStart = new Set([
   ...["language", "playHit", "playTexts", "playTwo", "playEverywhere", "power", "stop", "steps", "volume"],
   ...["held", "columnLanguage", "afterOff", "offThenPlay", "agreed", "switchWhileAsking", "unanswered", "playUnknown"],
-  ...["lastSwitchHolds", "halfAnAnswer"],
+  ...["lastSwitchHolds", "halfAnAnswer", "heartHeld", "starSaved", "starOvertaken", "starInARow", "speakersHeld", "nowLabel"],
 ]);
 
 if (!ownStart.has(scenario)) await startI18n(["en"]);

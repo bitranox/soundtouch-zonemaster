@@ -4,47 +4,58 @@ import { add, el, replace } from "../dom.js";
 import { icon } from "../icons.js";
 import { plural, t } from "../i18n.js";
 import { header, mount, sayError, statusLine } from "../chrome.js";
-import { lastStatus, loadStatus } from "../house.js";
+import { follow, loadStatus } from "../house.js";
 import { soon } from "./overlay.js";
+
+// A list with one node for each speaker the house names, kept for as long as it names the same ones:
+// only ``paint`` follows the status, so a press or the keyboard's focus on one is not lost to it.
+// ``build(speaker)`` gives {node, paint(speaker)}; ``none`` is what the list shows for no speaker.
+export function eachSpeaker(attrs, build, none = null) {
+  const list = el("div", attrs);
+  let named = null;
+  let built = [];
+  follow(list, (status) => {
+    if (status === null) return;
+    const names = JSON.stringify(status.speakers.map(({ name }) => name));
+    if (names !== named) {
+      named = names;
+      built = status.speakers.map(build);
+      replace(list, built.length ? built.map(({ node }) => node) : none);
+    }
+    for (const [index, speaker] of status.speakers.entries()) built[index].paint(speaker);
+  });
+  return list;
+}
 
 export async function renderSpeakers() {
   const view = mount("speakers");
-  const head = el("div");
-  const cards = el("div", { class: "speaker-cards" });
+  const summary = el("p", { class: "page-sub" });
   const line = statusLine();
-  add(view.root, head, cards, line);
-  const paint = (status) => {
-    replace(head, header(t("speakers.title"), plural("speakers.summary", status.speakers.filter((one) => one.state === "in_multiroom").length)));
-    replace(cards, status.speakers.length ? status.speakers.map(card) : el("p", { class: "muted empty" }, t("speakers.none")));
-  };
-  if (lastStatus()) paint(lastStatus());
-  else replace(head, header(t("speakers.title")));
+  add(view.root, header(t("speakers.title"), summary), eachSpeaker({ class: "speaker-cards" }, card, el("p", { class: "muted empty" }, t("speakers.none"))), line);
+  follow(summary, (status) => {
+    summary.textContent = status ? plural("speakers.summary", status.speakers.filter((one) => one.state === "in_multiroom").length) : "";
+  });
   try {
-    const status = await loadStatus();
-    if (view.alive()) paint(status);
+    await loadStatus();
   } catch (error) {
     if (view.alive()) sayError(line, error);
   }
 }
 
-function card(speaker) {
-  const name = speaker.name;
-  const pressed = (state) => (speaker.state === state ? "true" : "false");
-  return el(
+function card({ name }) {
+  const state = el("span", { class: "speaker-state" });
+  const group = soon({ class: "pair-button is-group" }, t("speakers.state.in_multiroom"));
+  const alone = soon({ class: "pair-button is-alone" }, t("speakers.state.on_its_own"));
+  const node = el(
     "section",
-    { class: `speaker-card state-${speaker.state}` },
+    {},
     el(
       "div",
       { class: "speaker-card-head" },
-      el("div", { class: "speaker-text" }, el("h2", { class: "speaker-card-name" }, name), el("span", { class: "speaker-state" }, t(`speakers.state.${speaker.state}`))),
+      el("div", { class: "speaker-text" }, el("h2", { class: "speaker-card-name" }, name), state),
       soon({ class: "power-pill", "aria-label": t("speakers.power", { name }) }, icon("power")),
     ),
-    el(
-      "div",
-      { class: "segment-pair" },
-      soon({ class: "pair-button is-group", "aria-pressed": pressed("in_multiroom") }, t("speakers.state.in_multiroom")),
-      soon({ class: "pair-button is-alone", "aria-pressed": pressed("on_its_own") }, t("speakers.state.on_its_own")),
-    ),
+    el("div", { class: "segment-pair" }, group, alone),
     el(
       "div",
       { class: "volume-row" },
@@ -53,4 +64,11 @@ function card(speaker) {
       soon({ class: "volume-step", "aria-label": t("speakers.up", { name }) }, "+"),
     ),
   );
+  const paint = (speaker) => {
+    node.className = `speaker-card state-${speaker.state}`;
+    state.textContent = t(`speakers.state.${speaker.state}`);
+    group.setAttribute("aria-pressed", speaker.state === "in_multiroom" ? "true" : "false");
+    alone.setAttribute("aria-pressed", speaker.state === "on_its_own" ? "true" : "false");
+  };
+  return { node, paint };
 }

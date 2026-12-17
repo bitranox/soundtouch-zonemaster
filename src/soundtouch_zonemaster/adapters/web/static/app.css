@@ -1120,6 +1120,7 @@ body:not(.zone-plays) .play-stop .icon-stop {
 }
 
 /* The house is asking the station: the button is busy until the page has the answer. */
+.heart[aria-busy="true"],
 .play[aria-busy="true"],
 .play-stop[aria-busy="true"] {
   cursor: progress;
@@ -1133,6 +1134,7 @@ body:not(.zone-plays) .play-stop .icon-stop {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .heart[aria-busy="true"],
   .play[aria-busy="true"],
   .play-stop[aria-busy="true"] {
     opacity: 0.6;
