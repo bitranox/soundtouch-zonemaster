@@ -82,6 +82,9 @@ export const api = {
   step: (steps, boundS) => dial("/api/v1/step", { steps }, boundS),
   switchHouse: (on) => call("POST", "/api/v1/switch", { body: { on } }),
   volume: (step) => call("POST", "/api/v1/volume", { body: { step } }),
+  speakerPower: (id, on) => call("POST", `/api/v1/speakers/${enc(id)}/power`, { body: { on } }),
+  speakerMode: (id, mode) => call("POST", `/api/v1/speakers/${enc(id)}/mode`, { body: { mode } }),
+  speakerVolume: (id, step) => call("POST", `/api/v1/speakers/${enc(id)}/volume`, { body: { step } }),
   star: (station, kind, key) => call("PUT", `/api/v1/favourites/${enc(station)}/${enc(kind)}/${enc(key)}`),
   unstar: (station, kind, key) => call("DELETE", `/api/v1/favourites/${enc(station)}/${enc(kind)}/${enc(key)}`),
 };

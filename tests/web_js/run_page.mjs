@@ -432,7 +432,8 @@ const scenarios = {
   // Everything a person can press that belongs to one speaker, and the Speakers screen's language
   // chip, held by the keyboard across a status read that moves the speakers.
   async speakersHeld() {
-    const speakers = (...states) => ({ house_on: true, speakers: states.map((state, index) => ({ name: `Room${index + 1}`, state })) });
+    const box = (state, index) => ({ id: `AABBCC0000A${index + 1}`, name: `Room${index + 1}`, state, power: "on", volume: 20, protected: false });
+    const speakers = (...states) => ({ house_on: true, volume_step: 2, speakers: states.map(box) });
     const [before, after] = [speakers("in_multiroom", "on_its_own"), speakers("not_in_multiroom", "in_multiroom")];
     const acrossARead = async (find) => {
       const kept = [];
@@ -465,6 +466,52 @@ const scenarios = {
     await refreshStatus();
     const gone = [within(regions.app, "speaker-card").length, within(regions.aside, "speaker-row").length];
     return { tiles, rows, cards, shown, gone };
+  },
+  // Every button of a speaker, on its card and in its row: what each asks the house, which ones a
+  // speaker that is off or kept out of reach shows, and what a refusal says.
+  async speakerControls() {
+    const later = heldTimers();
+    const one = (index, more) => ({ id: `AABBCC0000A${index}`, name: `Room${index}`, protected: false, ...more });
+    const zone = {
+      house_on: true,
+      volume_step: 2,
+      speakers: [
+        one(1, { state: "in_multiroom", power: "on", volume: 30 }),
+        one(2, { state: "not_in_multiroom", power: "standby", volume: null }),
+        one(3, { state: "not_in_multiroom", power: "unknown", volume: null, protected: true }),
+      ],
+    };
+    await startPage(statusOf(zone), "#/speakers");
+    house = (path) => (path.endsWith("/volume") ? {} : { changed: true });
+    const cards = regions.app.byClass("speaker-card");
+    const press = async (node) => {
+      passTime(1000);
+      node.click();
+      await settled();
+    };
+    const [first, second, kept] = cards;
+    await press(first.byClass("power-pill")[0]);
+    await press(first.byClass("is-alone")[0]);
+    await press(first.byClass("volume-step")[1]);
+    await press(first.byClass("volume-step")[0]);
+    await press(second.byClass("power-pill")[0]);
+    await press(second.byClass("is-group")[0]);
+    const rows = regions.aside.byClass("speaker-row");
+    await press(rows[0].byClass("group")[0]);
+    await press(rows[1].byClass("mini")[3]);
+    const shown = {
+      asked: askedFor(),
+      looks: later.delays(),
+      volumeShown: cards.map((card) => card.byClass("volume-row").map((row) => row.getAttribute("hidden") === null)),
+      rowSteps: rows.map((row) => row.byClass("mini").slice(0, 2).map((step) => step.getAttribute("hidden") === null)),
+      powered: [first, second].map((card) => card.byClass("power-pill")[0].getAttribute("aria-pressed")),
+      keptButtons: [["power-pill", "pair-button", "volume-step"].flatMap((name) => kept.byClass(name)).length, rows[2].byClass("mini").length],
+      keptText: kept.textContent,
+    };
+    house = () => new Refusal(409, "off");
+    await press(first.byClass("volume-step")[1]);
+    shown.refused = toast();
+    return shown;
   },
   // The tablet's column after the language chip was tapped.
   async columnLanguage() {
@@ -717,6 +764,7 @@ const ownStart = new Set([
   ...["language", "playHit", "playTexts", "playTwo", "playEverywhere", "power", "stop", "steps", "volume"],
   ...["held", "columnLanguage", "afterOff", "offThenPlay", "agreed", "switchWhileAsking", "unanswered", "playUnknown"],
   ...["lastSwitchHolds", "halfAnAnswer", "heartHeld", "starSaved", "starOvertaken", "starInARow", "speakersHeld", "nowLabel"],
+  "speakerControls",
   "doublePress",
 ]);
 

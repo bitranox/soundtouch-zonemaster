@@ -238,6 +238,28 @@ def test_what_belongs_to_a_speaker_stays_across_a_status_read_that_moves_it(tmp_
     assert shown["gone"] == [1, 1], "a speaker the house no longer names goes"
 
 
+def test_each_speaker_button_asks_the_house_for_that_speaker_alone(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "speakerControls")
+    first, second = "/api/v1/speakers/AABBCC0000A1", "/api/v1/speakers/AABBCC0000A2"
+    assert shown["asked"] == [
+        [f"{first}/power", {"on": False}],
+        [f"{first}/mode", {"mode": "alone"}],
+        [f"{first}/volume", {"step": 2}],
+        [f"{first}/volume", {"step": -2}],
+        [f"{second}/power", {"on": True}],
+        [f"{second}/mode", {"mode": "multiroom"}],
+        [f"{first}/mode", {"mode": "alone"}],
+        [f"{second}/power", {"on": True}],
+    ], "a card's power, both modes and both volume steps, then a row's multiroom and power buttons"
+    assert shown["looks"] == [600, 2500], "the status is read again after each answer, the last press's reads kept"
+    assert shown["volumeShown"] == [[True], [False], []], "a speaker that is off shows no volume"
+    assert shown["rowSteps"] == [[True, True], [False, False], []]
+    assert shown["powered"] == ["true", "false"]
+    assert shown["keptButtons"] == [0, 0], "the console is listed with no buttons, on its card and in its row"
+    assert "Not operated from this page" in shown["keptText"]
+    assert shown["refused"] == "This speaker is off."
+
+
 def test_the_right_hand_column_follows_the_language_chosen_on_the_page(tmp_path: Path) -> None:
     shown = _run(tmp_path, "columnLanguage")
     assert shown["english"] == ["House volume", "Speakers"]

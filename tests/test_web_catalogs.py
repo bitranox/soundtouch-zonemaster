@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from soundtouch_zonemaster.adapters.web.static import STATIC_ROOT
+from soundtouch_zonemaster.domain.browse import SpeakerRefusal
 from soundtouch_zonemaster.domain.favourites import FavouriteRefusal
 
 if TYPE_CHECKING:
@@ -31,6 +32,10 @@ _REFUSAL_CODES = frozenset(
         "not_on_the_shelf",
         "no_such_number",
         "nobody",
+        "no_such_speaker",
+        "protected",
+        "off",
+        "unknown",
     }
 )
 
@@ -87,6 +92,7 @@ def test_every_refusal_the_page_can_get_has_its_text() -> None:
         for code in _CODE_IN_SOURCE.findall((web / name).read_text(encoding="utf-8"))
     }
     codes |= {refusal.value for refusal in FavouriteRefusal}
+    codes |= {refusal.value for refusal in SpeakerRefusal}
     assert codes == _REFUSAL_CODES, "the refusal codes changed: update D13, the MID table and the catalogs"
     english = _read(STATIC_ROOT / "i18n" / "en.json")
     assert {f"error.{code}" for code in codes} <= set(english)

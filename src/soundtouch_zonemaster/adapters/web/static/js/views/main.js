@@ -6,9 +6,9 @@ import { ago, language, plural, t } from "../i18n.js";
 import { header, heart, mount, sayError, statusLine } from "../chrome.js";
 import { follow, lastStatus, loadFavourites, loadShelves, loadStatus, shelfName, zonePlays } from "../house.js";
 import { houseVolume, powerButton, stepButton } from "./controls.js";
-import { soon } from "./overlay.js";
+import { oncePerDoubleTap } from "../press.js";
 import { playStopButton } from "./play.js";
-import { eachSpeaker } from "./speakers.js";
+import { eachSpeaker, paintState, putSpeaker, showWhile, switchSpeaker, turnSpeaker } from "./speakers.js";
 
 // Both are built once and then only painted: whatever a person can press in them keeps the press and
 // the keyboard's focus it had when the next status arrives. A press is down and up, and a button or
@@ -148,22 +148,28 @@ function buildColumn() {
   return { language: language(), line };
 }
 
-function speakerRow({ name }) {
+// One row per speaker, with the card's controls in small: quieter and louder while it is on, the
+// multiroom button (which takes it out when it is in, and in otherwise), and its power.
+function speakerRow(first) {
+  const { name } = first;
   const state = el("span", { class: "speaker-state" });
-  const group = soon({ class: "mini group" }, icon("group"));
-  const row = el(
-    "div",
-    {},
-    el("span", { class: "speaker-text" }, el("span", { class: "speaker-name" }, name), state),
-    soon({ class: "mini", "aria-label": t("speakers.down", { name }) }, "\u2212"),
-    soon({ class: "mini", "aria-label": t("speakers.up", { name }) }, "+"),
-    group,
-    soon({ class: "mini", "aria-label": t("speakers.power", { name }) }, icon("power")),
-  );
-  const paint = (speaker) => {
-    row.className = `speaker-row state-${speaker.state}`;
-    state.textContent = t(`speakers.state.${speaker.state}`);
-    group.setAttribute("aria-label", t(speaker.state === "in_multiroom" ? "speakers.leave" : "speakers.join", { name }));
+  const text = el("span", { class: "speaker-text" }, el("span", { class: "speaker-name" }, name), state);
+  if (first.protected) {
+    const row = el("div", {}, text);
+    return { node: row, paint: (speaker) => paintState(row, state, "speaker-row", speaker) };
+  }
+  let speaker = first;
+  const turn = (direction, key, glyph) => el("button", { type: "button", class: "mini", "aria-label": t(key, { name }), onclick: () => turnSpeaker(speaker, direction) }, glyph);
+  const [down, up] = [turn(-1, "speakers.down", "\u2212"), turn(1, "speakers.up", "+")];
+  const group = el("button", { type: "button", class: "mini group", onclick: oncePerDoubleTap(() => putSpeaker(speaker, speaker.state === "in_multiroom" ? "alone" : "multiroom")) }, icon("group"));
+  const power = el("button", { type: "button", class: "mini", "aria-label": t("speakers.power", { name }), onclick: oncePerDoubleTap(() => switchSpeaker(speaker)) }, icon("power"));
+  const row = el("div", {}, text, down, up, group, power);
+  const paint = (now) => {
+    speaker = now;
+    paintState(row, state, "speaker-row", now);
+    group.setAttribute("aria-label", t(now.state === "in_multiroom" ? "speakers.leave" : "speakers.join", { name }));
+    power.setAttribute("aria-pressed", now.power === "on" ? "true" : "false");
+    for (const step of [down, up]) showWhile(step, now.power === "on");
   };
   return { node: row, paint };
 }
