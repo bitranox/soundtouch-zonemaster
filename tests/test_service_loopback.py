@@ -7984,15 +7984,47 @@ def _nine_channels(world: World, options: ServiceOptions) -> None:
     )
 
 
+_AT_ONCE_S: Final = 2.0
+"""Less than ``_TAKEN_IN_S``, which each of these tests checks is not over yet, and far more than a busy host needs."""
+
+_TAKEN_IN_S: Final = 3.0
+
+
 @asynccontextmanager
 async def _while_a_box_is_taken_in(world: World, service: ZoneService) -> AsyncGenerator[None]:
     """The studio is in the zone, and the body runs while the hallway's slow join holds the zone's lock."""
     await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
     await eventually(lambda: len(_slaves(service)) == 1, "the studio is in the zone")
-    world.hallway.slow["POST /setZone"] = 2.0
+    world.hallway.slow["POST /setZone"] = _TAKEN_IN_S
     await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
     await eventually(lambda: len(joins(world.hallway)) == 1, "the hallway is being taken in")
     yield
+
+
+@asynccontextmanager
+async def _tapped_before_a_save_that_hangs[T](
+    store: SlowStore, *asks: Coroutine[Any, Any, T]
+) -> AsyncGenerator[list[asyncio.Task[T]]]:
+    """The taps, each past its read of the switch row, with the first one's save held up until the body ends.
+
+    The reads are held until every one of them is asked for. The store has one thread, and an
+    answer that is there already is taken without a turn of the loop, so the first tap could
+    otherwise queue its save ahead of the others' reads, and they would wait for this test's gate
+    instead of for the zone.
+    """
+    reads, saves = threading.Event(), threading.Event()
+    saved = len(store.named("save_state"))
+    store.gates["is_on"] = reads
+    try:
+        tapped = [asyncio.create_task(ask) for ask in asks]
+        await asyncio.sleep(0.05)
+        store.gates["save_state"] = saves
+        reads.set()
+        await eventually(lambda: len(store.named("save_state")) > saved, "the first is being saved")
+        yield tapped
+    finally:
+        reads.set()
+        saves.set()
 
 
 async def _tapped_in_a_row(ask: Callable[[int], Coroutine[Any, Any, PlayAnswer | None]]) -> list[asyncio.Task[Any]]:
@@ -8012,7 +8044,7 @@ async def test_the_last_of_many_quick_plays_wins_while_the_zone_is_busy(world: W
     async with _running(options, []) as service:
         async with _while_a_box_is_taken_in(world, service):
             tapped = await _tapped_in_a_row(lambda n: service.play(_NINE[n + 1]))
-            overtaken = [await asyncio.wait_for(play, 0.5) for play in tapped[:-1]]
+            overtaken = [await asyncio.wait_for(play, _AT_ONCE_S) for play in tapped[:-1]]
             assert not tapped[-1].done(), "the control: the zone is still busy"
         assert overtaken == [
             PlayAnswer(outcome=PlayOutcome.OVERTAKEN, number=number, name=f"C{number}") for number in _NINE[1:7]
@@ -8028,7 +8060,7 @@ async def test_every_one_of_many_quick_steps_counts_while_the_zone_is_busy(world
     async with _running(options, []) as service:
         async with _while_a_box_is_taken_in(world, service):
             tapped = await _tapped_in_a_row(lambda _: service.step(1))
-            overtaken = [await asyncio.wait_for(step, 0.5) for step in tapped[:-1]]
+            overtaken = [await asyncio.wait_for(step, _AT_ONCE_S) for step in tapped[:-1]]
             assert not tapped[-1].done(), "the control: the zone is still busy"
         assert overtaken == [
             PlayAnswer(outcome=PlayOutcome.OVERTAKEN, number=number, name=f"C{number}") for number in _NINE[1:7]
@@ -8045,7 +8077,7 @@ async def test_a_step_moves_on_from_a_play_that_still_waits_for_the_zone(world: 
             play = asyncio.create_task(service.play("5"))
             await asyncio.sleep(0.05)
             step = asyncio.create_task(service.step(1))
-            answer = await asyncio.wait_for(play, 0.5)
+            answer = await asyncio.wait_for(play, _AT_ONCE_S)
             assert not step.done(), "the control: the zone is still busy"
         assert answer == PlayAnswer(outcome=PlayOutcome.OVERTAKEN, number="5", name="C5")
         assert await step == PlayAnswer(outcome=PlayOutcome.PLAYING, number="6", name="C6")
@@ -8060,7 +8092,7 @@ async def test_an_off_ends_at_once_the_plays_that_wait_for_the_zone(world: World
             play = asyncio.create_task(service.play("5"))
             await asyncio.sleep(0.05)
             assert await service.switch_house(on=False)
-            answer = await asyncio.wait_for(play, 0.5)
+            answer = await asyncio.wait_for(play, _AT_ONCE_S)
             assert await service.switch_house(on=True)
             step = asyncio.create_task(service.step(1))
             await asyncio.sleep(0.05)
@@ -8078,16 +8110,9 @@ async def test_a_play_that_is_being_booked_is_not_cut_short_by_a_later_one(world
     async with _running_on_a_slow_store(options, [], stall_s=0.0) as (service, store):
         await _both_wake(world)
         await eventually(lambda: len(_slaves(service)) == 2, "both are in the zone")
-        saves = len(store.named("save_state"))
-        gate = store.gates["save_state"] = threading.Event()
-        try:
-            # Together, so that both have read the switch row before the save holds up the store's one thread.
-            booked, later = asyncio.create_task(service.play("2")), asyncio.create_task(service.play("3"))
-            await eventually(lambda: len(store.named("save_state")) > saves, "2 is being saved")
+        async with _tapped_before_a_save_that_hangs(store, service.play("2"), service.play("3")) as (booked, later):
             await asyncio.sleep(0.2)
             assert not booked.done() and not later.done(), "the control: 2 is being booked and 3 waits behind it"
-        finally:
-            gate.set()
         assert await booked == PlayAnswer(outcome=PlayOutcome.PLAYING, number="2", name="C2")
         assert await later == PlayAnswer(outcome=PlayOutcome.PLAYING, number="3", name="C3")
         await eventually(lambda: _station_url(service) == f"{world.station_url}?c=3", "and 3 plays in the end")
@@ -8101,17 +8126,11 @@ async def test_a_step_inside_a_music_channel_that_waits_for_the_zone_ends_with_a
         async with _running_on_a_slow_store(options, [], stall_s=0.0) as (service, store):
             await _on_the_mpd_channel(world, service)
             # A play of the same number holds the zone's lock while it is saved, and changes nothing.
-            saves, asked = len(store.named("save_state")), len(fake.seen)
-            gate = store.gates["save_state"] = threading.Event()
-            try:
-                held, step, later = (
-                    asyncio.create_task(ask) for ask in (service.play("12"), service.step(1), service.play("1"))
-                )
-                await eventually(lambda: len(store.named("save_state")) > saves, "12 is being saved")
-                ended = await asyncio.wait_for(asyncio.shield(step), 0.5)
+            asked = len(fake.seen)
+            taps = (service.play("12"), service.step(1), service.play("1"))
+            async with _tapped_before_a_save_that_hangs(store, *taps) as (held, step, later):
+                ended = await asyncio.wait_for(asyncio.shield(step), _AT_ONCE_S)
                 assert not held.done(), "the control: the lock is still held"
-            finally:
-                gate.set()
             assert ended is not None
             assert ended.outcome is PlayOutcome.OVERTAKEN
             assert (await later) is not None
