@@ -12,9 +12,13 @@ and an unquoted argument is MISREAD rather than rejected.
 
 import asyncio
 import contextlib
+import enum
 import math
+import os
+import secrets
 import shutil
 import socket
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -451,10 +455,107 @@ def _whole_frames(data: bytes) -> tuple[bytes, int]:
 
 
 def _a_free_port() -> int:
-    """A port nothing holds right now. MPD does not accept port 0, so one has to be chosen."""
+    """A port nothing holds right now. MPD does not accept port 0, so one has to be chosen.
+
+    Nothing holds it for us afterwards: anything can take the number before mpd binds it, which is
+    why ``real_mpd`` checks that the mpd answering on it is its own.
+    """
     with socket.socket() as probe:
         probe.bind((HOST, 0))
         return int(probe.getsockname()[1])
+
+
+_PORT_TRIES = 5
+"""How many ports ``real_mpd`` tries before it gives up; the failure names what took each one."""
+
+
+class _Answer(enum.Enum):
+    """Who answered on the port the fixture's mpd was told to listen on."""
+
+    OURS = "ours"
+    NOBODY_YET = "nobody yet"
+    SOMEBODY_ELSE = "somebody else"
+    EXITED = "our mpd exited"
+
+
+async def _who_answers(process: asyncio.subprocess.Process, port: int, marker: str) -> _Answer:
+    """Ask the port who it is, and race the asking against ``process`` exiting.
+
+    Only our own mpd lists ``marker``: it is a stored playlist in OUR playlist directory, so a
+    connection that answers without it reached another mpd (another worker's, under xdist). The
+    race is what bounds the asking: a listener that accepts and never greets would hold a connect
+    for ever, and our mpd exits as soon as it finds the port taken.
+    """
+    probe = MpdControl(HOST, port, log=_silent)
+
+    async def ask() -> _Answer:
+        try:
+            await probe.connect()
+        except OSError, MpdError:
+            return _Answer.NOBODY_YET
+        try:
+            listed = await probe.command("listplaylists")
+        except OSError, MpdError:
+            return _Answer.SOMEBODY_ELSE
+        return _Answer.OURS if ("playlist", marker) in listed else _Answer.SOMEBODY_ELSE
+
+    asking, exited = asyncio.ensure_future(ask()), asyncio.ensure_future(process.wait())
+    try:
+        done, _ = await asyncio.wait({asking, exited}, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        asking.cancel()
+        exited.cancel()
+        await asyncio.wait({asking, exited})
+        await probe.close()
+    return _Answer.EXITED if exited in done else asking.result()
+
+
+async def _stopped(process: asyncio.subprocess.Process) -> int:
+    """Stop ``process`` if it still runs, and return its exit code."""
+    if process.returncode is None:
+        process.terminate()
+    return await process.wait()
+
+
+def _said(stderr: Path) -> str:
+    """What mpd wrote to stderr, on one line, for a failure message."""
+    return " ".join(stderr.read_text(encoding="utf-8", errors="replace").split()) or "(nothing on stderr)"
+
+
+async def _own_mpd_on(port: int, config: Path, stderr: Path, marker: str) -> asyncio.subprocess.Process | str:
+    """Start mpd with ``config`` and return it once it answers on ``port`` as itself.
+
+    Returns what took the port instead, as text, when the port turned out to be somebody else's:
+    mpd exited because its bind failed, or another server answered there. Any other way mpd fails
+    is no port problem and raises at once, naming what mpd said.
+
+    ``LC_ALL=C`` keeps mpd's bind error in English, which is what decides a lost port.
+    """
+    assert MPD_BINARY is not None
+    with stderr.open("wb") as err:
+        process = await asyncio.create_subprocess_exec(
+            MPD_BINARY,
+            "--no-daemon",
+            str(config),
+            stdout=asyncio.subprocess.DEVNULL,
+            stderr=err,
+            env={**os.environ, "LC_ALL": "C"},
+        )
+    for _ in range(100):
+        answer = await _who_answers(process, port, marker)
+        if answer is _Answer.OURS:
+            return process
+        if answer is _Answer.NOBODY_YET:
+            await asyncio.sleep(0.05)
+            continue
+        code = await _stopped(process)
+        if answer is _Answer.SOMEBODY_ELSE:
+            return f"{port}: another server answered there"
+        if "Address already in use" in _said(stderr):
+            return f"{port}: {_said(stderr)}"
+        raise AssertionError(f"mpd on {port} exited (rc={code}): {_said(stderr)}")
+    await _stopped(process)
+    raise AssertionError(f"mpd never became ready: listening on {port} after 5.0s; it said: {_said(stderr)}")
 
 
 async def _wait_for(what: str, ready: Callable[[], Awaitable[bool]], tries: int = 100, pause: float = 0.05) -> None:
@@ -471,11 +572,19 @@ async def _wait_for(what: str, ready: Callable[[], Awaitable[bool]], tries: int 
 
 
 @contextlib.asynccontextmanager
-async def real_mpd(tmp_path: Path, *, also: tuple[str, ...] = ()) -> AsyncGenerator[tuple[int, str]]:
-    """A real mpd on a free port, holding one stored playlist with one long track in it.
+async def real_mpd(
+    tmp_path: Path, *, also: tuple[str, ...] = (), ports: Callable[[], int] = _a_free_port
+) -> AsyncGenerator[tuple[int, str]]:
+    """A real mpd on a port of its own, holding one stored playlist with one long track in it.
 
     ``also`` names more files to lay down under the music directory, the same track each time,
-    for a test that needs a directory to list.
+    for a test that needs a directory to list. ``ports`` picks each port to try.
+
+    The port is only ever a number written into mpd's config, so it can be taken before mpd binds
+    it. mpd then exits, and something else answers on the port: under pytest-xdist that was another
+    worker's mpd, which this fixture then saved its playlist into and queued its track on, failing
+    both tests. So the mpd is used only once it lists a marker playlist that this fixture alone put
+    in its playlist directory, and a port lost on the way is replaced by the next pick.
     """
     music, playlists = tmp_path / "music", tmp_path / "playlists"
     music.mkdir()
@@ -486,40 +595,36 @@ async def real_mpd(tmp_path: Path, *, also: tuple[str, ...] = ()) -> AsyncGenera
     for relative in ("track.mp3", *also):
         (music / relative).parent.mkdir(parents=True, exist_ok=True)
         (music / relative).write_bytes(whole * repeats)
+    marker = f"zonemaster-test-{secrets.token_hex(8)}"
+    (playlists / f"{marker}.m3u").write_text("", encoding="utf-8")
 
-    port = _a_free_port()
-    config = tmp_path / "mpd.conf"
-    config.write_text(
-        f'music_directory "{music}"\n'
-        f'playlist_directory "{playlists}"\n'
-        f'db_file "{tmp_path / "mpd.db"}"\n'
-        f'state_file "{tmp_path / "mpd.state"}"\n'
-        f'log_file "{tmp_path / "mpd.log"}"\n'
-        f'bind_to_address "{HOST}"\n'
-        f'port "{port}"\n'
-        'audio_output {\n    type "null"\n    name "null"\n}\n',
-        encoding="utf-8",
-    )
+    lost: list[str] = []
+    for attempt in range(_PORT_TRIES):
+        port = ports()
+        config = tmp_path / "mpd.conf"
+        config.write_text(
+            f'music_directory "{music}"\n'
+            f'playlist_directory "{playlists}"\n'
+            f'db_file "{tmp_path / "mpd.db"}"\n'
+            f'state_file "{tmp_path / "mpd.state"}"\n'
+            f'log_file "{tmp_path / "mpd.log"}"\n'
+            f'bind_to_address "{HOST}"\n'
+            f'port "{port}"\n'
+            'audio_output {\n    type "null"\n    name "null"\n}\n',
+            encoding="utf-8",
+        )
+        stderr = tmp_path / f"mpd-{attempt}.stderr"
+        started = await _own_mpd_on(port, config, stderr, marker)
+        if not isinstance(started, str):
+            process = started
+            break
+        lost.append(started)
+    else:
+        raise AssertionError(f"no port of {_PORT_TRIES} held our own mpd: " + "; ".join(lost))
 
-    assert MPD_BINARY is not None
-    process = await asyncio.create_subprocess_exec(
-        MPD_BINARY,
-        "--no-daemon",
-        str(config),
-        stdout=asyncio.subprocess.DEVNULL,
-        stderr=asyncio.subprocess.DEVNULL,
-    )
     setup = MpdControl(HOST, port, log=_silent)
     try:
-
-        async def listening() -> bool:
-            try:
-                await setup.connect()
-            except OSError, MpdError:
-                return False
-            return True
-
-        await _wait_for("listening", listening)
+        await setup.connect()
         await setup.command("update")
 
         async def scanned() -> bool:
@@ -533,8 +638,43 @@ async def real_mpd(tmp_path: Path, *, also: tuple[str, ...] = ()) -> AsyncGenera
         yield port, ENTRY
     finally:
         await setup.close()
-        process.terminate()
-        await process.wait()
+        # Still answering as itself at the end is what makes everything the test sent ours: while
+        # our mpd holds the port nobody else can bind it, and one that died mid-test may have
+        # handed the port to somebody else. Asked, not read off returncode: an mpd that has just
+        # exited can still read as running until the loop reaps it.
+        at_the_end = await _who_answers(process, port, marker)
+        code = await _stopped(process)
+        if at_the_end is not _Answer.OURS:
+            raise AssertionError(
+                f"mpd on {port} no longer answered as itself at the end of the test"
+                f" ({at_the_end.value}, rc={code}): {_said(stderr)}"
+            )
+
+
+@pytest.mark.local_only
+@pytest.mark.skipif(MPD_BINARY is None, reason="this test starts a real mpd and there is none on PATH")
+async def test_an_mpd_that_does_not_list_the_fixtures_marker_is_somebody_elses(tmp_path: Path) -> None:
+    """The check that keeps ``real_mpd`` out of another worker's mpd, without the race around it.
+
+    Inside the fixture the mpd that lost its port usually exits AFTER the other mpd has answered,
+    but not always, so a test through the fixture cannot say which of the two noticed. Here the
+    process is a stand-in that does not exit until told, so only the marker can tell; the same
+    probe naming a playlist that mpd does hold is the control that it can say ours at all.
+    """
+    async with real_mpd(tmp_path) as (port, entry):
+        alive = await asyncio.create_subprocess_exec(
+            sys.executable, "-c", "import sys; sys.stdin.read()", stdin=asyncio.subprocess.PIPE
+        )
+        try:
+            not_its_marker = await _who_answers(alive, port, "zonemaster-test-not-this-one")
+            a_playlist_it_holds = await _who_answers(alive, port, entry)
+        finally:
+            assert alive.stdin is not None
+            alive.stdin.close()
+            await alive.wait()
+
+    assert not_its_marker is _Answer.SOMEBODY_ELSE
+    assert a_playlist_it_holds is _Answer.OURS
 
 
 @pytest.mark.local_only
