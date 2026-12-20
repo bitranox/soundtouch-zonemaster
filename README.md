@@ -3,7 +3,7 @@
 <!-- Badges -->
 [![CI](https://github.com/bitranox/soundtouch-zonemaster/actions/workflows/default_cicd_public.yml/badge.svg)](https://github.com/bitranox/soundtouch-zonemaster/actions/workflows/default_cicd_public.yml)
 [![CodeQL](https://github.com/bitranox/soundtouch-zonemaster/actions/workflows/codeql.yml/badge.svg)](https://github.com/bitranox/soundtouch-zonemaster/actions/workflows/codeql.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/bitranox/soundtouch-zonemaster/blob/main/LICENSE)
 [![Open in Codespaces](https://img.shields.io/badge/Codespaces-Open-blue?logo=github&logoColor=white&style=flat-square)](https://codespaces.new/bitranox/soundtouch-zonemaster?quickstart=1)
 [![PyPI](https://img.shields.io/pypi/v/soundtouch-zonemaster.svg)](https://pypi.org/project/soundtouch-zonemaster/)
 [![PyPI - Downloads](https://img.shields.io/pypi/dm/soundtouch-zonemaster.svg)](https://pypi.org/project/soundtouch-zonemaster/)
@@ -33,7 +33,7 @@ runs on a small Linux machine in your home and gives them back what the cloud to
   data repo, [soundtouch-zonemaster-stations](https://github.com/bitranox/soundtouch-zonemaster-stations),
   and the service fetches the newest version every day. Dial a
   shelf and rank on the remote's preset keys; every station is checked for sound before the house
-  switches to it. The library comes with the next release; see the [changelog](CHANGELOG.md).
+  switches to it. The library comes with the next release; see the [changelog](https://github.com/bitranox/soundtouch-zonemaster/blob/main/CHANGELOG.md).
 - **Your own channels.** Your favourite stations get channel numbers of their own, 1 to 6 and on up
   to 666, in the order you choose.
 - **Your own music and audiobooks, through MPD.** The [Music Player Daemon](https://www.musicpd.org/)
@@ -45,12 +45,12 @@ runs on a small Linux machine in your home and gives them back what the cloud to
   and audiobooks is a number dialled on the preset keys. The same remote steps through channels and
   chapters, turns the whole house louder or quieter, and takes a room out of the group or brings it
   back. So the whole house is usable by people who do not use smartphone apps or are not at ease
-  with technology: see [Operating with the remote](docs/guide/remote.md).
+  with technology: see [Operating with the remote](https://github.com/bitranox/soundtouch-zonemaster/blob/main/docs/guide/remote.md).
 - **A web interface for phone and tablet**: browse and search the stations and keep favourites
   from the sofa; playing from it comes next. See [Web interface](#web-interface).
 
 Nothing is installed on the speakers and no firmware is changed. How the master does it, the
-protocol and the measurements behind it, is in [How it works](docs/guide/how-it-works.md).
+protocol and the measurements behind it, is in [How it works](https://github.com/bitranox/soundtouch-zonemaster/blob/main/docs/guide/how-it-works.md).
 
 ## Planned
 
@@ -85,8 +85,8 @@ Bose cloud the speakers talk to and keeps the device list the service reads (`[r
 use [soundtouch-decloud](https://github.com/bitranox/soundtouch-decloud): a guided setup that an AI
 assistant runs with you step by step. It checks what your machine is missing, explains each step in
 plain words, and asks before it changes anything on a speaker, so that internet radio and the presets work again. The service holds the
-zone until it is stopped. [Installation](docs/guide/installation.md) has the PostgreSQL extra, a development clone,
-and a cooldown against hijacked releases; [Usage](docs/guide/usage.md) runs the prototype master and the service under
+zone until it is stopped. [Installation](https://github.com/bitranox/soundtouch-zonemaster/blob/main/docs/guide/installation.md) has the PostgreSQL extra, a development clone,
+and a cooldown against hijacked releases; [Usage](https://github.com/bitranox/soundtouch-zonemaster/blob/main/docs/guide/usage.md) runs the prototype master and the service under
 systemd.
 
 ## Operating with the remote
@@ -100,8 +100,8 @@ The SoundTouch remote (or the keys on a speaker) controls the whole house, no ap
 - **Thumbs up or down**, tapped once, then volume: the whole house louder or quieter. Tapped
   twice: this room out of the group, or back in. Held: the channel into or out of the rotation.
 
-[Operating with the remote](docs/guide/remote.md) describes every key, and
-[Key mappings](keymappings.md) what each one does in every state of the speaker and the house.
+[Operating with the remote](https://github.com/bitranox/soundtouch-zonemaster/blob/main/docs/guide/remote.md) describes every key, and
+[Key mappings](https://github.com/bitranox/soundtouch-zonemaster/blob/main/keymappings.md) what each one does in every state of the speaker and the house.
 
 ## Web interface
 
@@ -109,24 +109,24 @@ The service serves a web page for phone and tablet: browse the station library b
 genre, search, keep favorites, and see which speakers are in multiroom. It is off until
 `[web] allowed_subnets` names your network; playing a station from it comes next.
 
-![Now playing, on a phone](docs/images/web-interface/now-playing.png)
+![Now playing, on a phone](https://raw.githubusercontent.com/bitranox/soundtouch-zonemaster/main/docs/images/web-interface/now-playing.png)
 
-[Web interface](docs/guide/web-interface.md) shows every screen and how to turn the page on.
+[Web interface](https://github.com/bitranox/soundtouch-zonemaster/blob/main/docs/guide/web-interface.md) shows every screen and how to turn the page on.
 
 ## Documentation
 
-| Page                                              | What it covers                                                                                        |
-|---------------------------------------------------|-------------------------------------------------------------------------------------------------------|
-| [How it works](docs/guide/how-it-works.md)        | how the master stands in for a SoundTouch speaker, where the protocol description comes from, scope   |
-| [Installation](docs/guide/installation.md)        | uv with its own Python 3.15, a development clone, and the protection a lock file and a cooldown give  |
-| [Configuration](docs/guide/configuration.md)      | the six configuration layers, one file per scope, private values, the house database and its password |
-| [Usage](docs/guide/usage.md)                      | running the prototype master and the service under systemd, reserved ports, the remote's keys         |
-| [Operating with the remote](docs/guide/remote.md) | every key on the remote, and what it does for the whole house                                         |
-| [Key mappings](keymappings.md)                    | what every remote key does, in every state of the box and the house                                   |
-| [Web interface](docs/guide/web-interface.md)      | the web page: turning it on, who may open it, every screen and the JSON behind it                     |
-| [Testing](docs/guide/testing.md)                  | the gate, pytest alone, the hardware and PostgreSQL tests, the guards, and what CI runs               |
-| [Development](docs/guide/development.md)          | the recovered protobuf schemas, the repository layout, protocol rules, regenerating the protobuf code |
-| [Changelog](CHANGELOG.md)                         | what changed, and why                                                                                 |
+| Page                                                                                                          | What it covers                                                                                        |
+|---------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------|
+| [How it works](https://github.com/bitranox/soundtouch-zonemaster/blob/main/docs/guide/how-it-works.md)        | how the master stands in for a SoundTouch speaker, where the protocol description comes from, scope   |
+| [Installation](https://github.com/bitranox/soundtouch-zonemaster/blob/main/docs/guide/installation.md)        | uv with its own Python 3.15, a development clone, and the protection a lock file and a cooldown give  |
+| [Configuration](https://github.com/bitranox/soundtouch-zonemaster/blob/main/docs/guide/configuration.md)      | the six configuration layers, one file per scope, private values, the house database and its password |
+| [Usage](https://github.com/bitranox/soundtouch-zonemaster/blob/main/docs/guide/usage.md)                      | running the prototype master and the service under systemd, reserved ports, the remote's keys         |
+| [Operating with the remote](https://github.com/bitranox/soundtouch-zonemaster/blob/main/docs/guide/remote.md) | every key on the remote, and what it does for the whole house                                         |
+| [Key mappings](https://github.com/bitranox/soundtouch-zonemaster/blob/main/keymappings.md)                    | what every remote key does, in every state of the box and the house                                   |
+| [Web interface](https://github.com/bitranox/soundtouch-zonemaster/blob/main/docs/guide/web-interface.md)      | the web page: turning it on, who may open it, every screen and the JSON behind it                     |
+| [Testing](https://github.com/bitranox/soundtouch-zonemaster/blob/main/docs/guide/testing.md)                  | the gate, pytest alone, the hardware and PostgreSQL tests, the guards, and what CI runs               |
+| [Development](https://github.com/bitranox/soundtouch-zonemaster/blob/main/docs/guide/development.md)          | the recovered protobuf schemas, the repository layout, protocol rules, regenerating the protobuf code |
+| [Changelog](https://github.com/bitranox/soundtouch-zonemaster/blob/main/CHANGELOG.md)                         | what changed, and why                                                                                 |
 
 The protocol research report, the measured description of the zone protocol and how each claim was
 measured, is kept on the development machine while development continues and is published in
@@ -139,5 +139,5 @@ off.
 
 ## License
 
-This software is licensed under the [MIT License](LICENSE). The recovered schemas are Bose's,
+This software is licensed under the [MIT License](https://github.com/bitranox/soundtouch-zonemaster/blob/main/LICENSE). The recovered schemas are Bose's,
 included here as the interface description a second implementation needs.

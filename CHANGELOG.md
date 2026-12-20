@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The links in the README now work on the PyPI project page: they name the guide pages, the
+  changelog, the licence and the screenshot by their full GitHub address, which PyPI needs
+  because it does not resolve a relative link.
+
 ## [0.7.2] - 2026-12-16
 
 ### Added
