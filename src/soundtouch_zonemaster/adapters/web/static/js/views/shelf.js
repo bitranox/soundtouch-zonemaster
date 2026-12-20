@@ -9,7 +9,7 @@ import { backHeader, heart, mount, sayError, statusLine } from "../chrome.js";
 import { go } from "../router.js";
 import { follow, knownShelves, lastStatus, loadFavourites, styleName, topSix, zonePlays } from "../house.js";
 import { soon } from "./overlay.js";
-import { playButton, switchHouse } from "./play.js";
+import { playButton, pressesItsPlay, switchHouse } from "./play.js";
 
 const SEP = " \u00b7 ";
 
@@ -135,14 +135,17 @@ async function more(page, target) {
 // when the library is updated, and an open page would play that one under this name.
 export function stationRow({ station, name, shelf, number, rank = null, meta = "", dimmed = false, stop = false }, line) {
   const plays = (now) => now.station === station;
+  const keep = heart(() => ({ station, shelf, name }), line);
+  const play = playButton({ number, name, plays });
   const row = el(
     "div",
     { class: "row-main" },
     rank === null ? null : el("span", { class: "rank" }, rank),
     el("span", { class: "row-text" }, el("span", { class: "row-name" }, name), el("span", { class: "row-meta" }, meta)),
-    heart(() => ({ station, shelf, name }), line),
-    playButton({ number, name, plays }),
+    keep,
+    play,
   );
+  pressesItsPlay(row, play, keep);
   const actions = el("div", { class: "row-actions" });
   const card = el("div", { class: dimmed ? "row-station is-dimmed" : "row-station" }, row, stop ? actions : null);
   const stopping = el("button", { type: "button", class: "stop-button", onclick: () => switchHouse(false) }, t("stations.stop"));

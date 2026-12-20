@@ -5,7 +5,7 @@ import { add, el, replace } from "../dom.js";
 import { t } from "../i18n.js";
 import { backHeader, mount, sayError, statusLine } from "../chrome.js";
 import { follow, zonePlays } from "../house.js";
-import { playButton } from "./play.js";
+import { playButton, pressesItsPlay } from "./play.js";
 
 export function switcher(active) {
   const half = (name, href, label) => el("a", { class: "segment", href, "aria-current": active === name ? "page" : false }, label);
@@ -30,17 +30,16 @@ export async function renderOwn() {
 
 function channelRow(channel) {
   const plays = (now) => now.number === channel.number;
-  const card = el(
+  const play = playButton({ number: channel.number, name: channel.name, plays });
+  const row = el(
     "div",
-    { class: "row-station" },
-    el(
-      "div",
-      { class: "row-main" },
-      el("span", { class: "rank wide" }, channel.number),
-      el("span", { class: "row-text" }, el("span", { class: "row-name" }, channel.name), el("span", { class: "row-meta" }, t(channel.kind === "mpd" ? "own.music" : "own.radio"))),
-      playButton({ number: channel.number, name: channel.name, plays }),
-    ),
+    { class: "row-main" },
+    el("span", { class: "rank wide" }, channel.number),
+    el("span", { class: "row-text" }, el("span", { class: "row-name" }, channel.name), el("span", { class: "row-meta" }, t(channel.kind === "mpd" ? "own.music" : "own.radio"))),
+    play,
   );
+  pressesItsPlay(row, play);
+  const card = el("div", { class: "row-station" }, row);
   follow(card, (status) => card.classList.toggle("is-playing", zonePlays(status) && plays(status.now)));
   return card;
 }

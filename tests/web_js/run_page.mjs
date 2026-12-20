@@ -66,12 +66,12 @@ const heartOf = (node) => [node.getAttribute("aria-label"), pressed(node), node.
 
 // Holds back every timer of half a second or more: ``delays()`` are the ones still to come, in the
 // order they were set, ``forget()`` drops them all, ``pass(ms)`` is the moment those of ``ms`` fire.
-function heldTimers() {
+function heldTimers(from = 500) {
   const held = new Map();
   const { setTimeout: sleep, clearTimeout: wake } = globalThis;
   let count = 0;
   globalThis.setTimeout = (run, ms, ...rest) => {
-    if (!(ms >= 500)) return sleep(run, ms, ...rest);
+    if (!(ms >= from)) return sleep(run, ms, ...rest);
     count += 1;
     held.set(`held-${count}`, { run, ms });
     return `held-${count}`;
@@ -605,6 +605,96 @@ const scenarios = {
     });
     return { look, done, waiting, menuStopped: tiles[0].fire("contextmenu") };
   },
+  // The volume slider of the house and of a speaker: a drag shows its level and keeps it across a
+  // status read, quieter goes at once, louder a step of at most 10 every 0.3 s, a - or + press or a
+  // new release ends a climb, and with no level there is no slider to move.
+  async volumeSlide() {
+    const later = heldTimers(300);
+    const speaker = { id: "AABBCC0000A1", name: "Room1", protected: false, state: "in_multiroom", power: "on", volume: 30 };
+    await startPage(statusOf({ house_on: true, volume: 30, volume_step: 2, speakers: [speaker] }), "#/");
+    house = () => ({ changed: true });
+    const [slider] = regions.app.byClass("volume-slider");
+    const [, up] = regions.app.byClass("volume-step");
+    const value = () => regions.app.byClass("volume-value")[0].textContent;
+    const sent = () => {
+      const steps = asked.map(([, path, , body]) => `${path.replace("/api/v1/", "")} ${body.step}`);
+      asked.length = 0;
+      return steps;
+    };
+    const release = async (to) => {
+      slider.value = String(to);
+      slider.fire("input");
+      slider.fire("change");
+      await settled();
+    };
+    const climbs = () => later.delays().filter((ms) => ms === 300).length;
+    const shown = { value: slider.value, label: slider.getAttribute("aria-label"), off: slider.disabled };
+    slider.value = "45";
+    slider.fire("input");
+    await refreshStatus();
+    const dragged = [slider.value, value()];
+    slider.fire("change");
+    await settled();
+    const firstUp = [sent(), climbs()];
+    await later.pass(300);
+    const climbed = [sent(), climbs(), value()];
+    await release(12);
+    const quieter = [sent(), climbs()];
+    await release(50);
+    up.click();
+    await settled();
+    await later.pass(300);
+    const pressedUp = [sent(), climbs()];
+    await refreshStatus();
+    await release(60);
+    await release(30);
+    await later.pass(300);
+    const overtaken = [sent(), climbs()];
+    await open("#/speakers");
+    const [own] = regions.app.byClass("volume-slider");
+    const speakerLabel = own.getAttribute("aria-label");
+    own.value = "45";
+    own.fire("input");
+    own.fire("change");
+    await settled();
+    await later.pass(300);
+    const oneSpeaker = sent();
+    answers["/api/v1/status"] = statusOf({ house_on: true, volume: null, volume_step: 2, speakers: [{ ...speaker, state: "not_in_multiroom" }] });
+    await open("#/");
+    const [none] = regions.app.byClass("volume-slider");
+    const nothing = [none.disabled, none.parentNode.classList.contains("is-off"), value()];
+    return { shown, dragged, firstUp, climbed, quieter, pressedUp, overtaken, speakerLabel, oneSpeaker, nothing };
+  },
+  // A station row is its play button: a tap anywhere on it plays, or stops the station that plays;
+  // a tap on the button itself acts once; the heart only stars; a row that cannot play does nothing.
+  async rowsPlay() {
+    await startPage(statusOf(SILENT), "#/own");
+    house = (path) => (path.includes("/favourites") ? {} : played("playing"));
+    const tap = async (node) => {
+      asked.length = 0;
+      passTime(1000);
+      node.click();
+      await settled();
+      return askedFor();
+    };
+    const row = () => regions.app.byClass("row-main")[0];
+    const own = {
+      pressable: row().classList.contains("is-pressable"),
+      row: await tap(row()),
+      name: await tap(row().byClass("row-name")[0]),
+      button: await tap(regions.app.byClass("play")[0]),
+    };
+    await open("#/shelf/style/11");
+    const shelf = { heart: (await tap(regions.app.byClass("heart")[0])).map(([path]) => path), row: await tap(row()) };
+    await open("#/favourites");
+    const gone = { pressable: row().classList.contains("is-pressable"), row: await tap(row()) };
+    answers["/api/v1/status"] = statusOf(PLAYING, { number: "12", name: "Twelve" });
+    await open("#/own");
+    await refreshStatus();
+    house = () => ({ changed: true });
+    const playing = await tap(row().byClass("row-meta")[0]);
+    return { own, shelf, gone, playing };
+  },
   // The tablet's column after the language chip was tapped.
   async columnLanguage() {
     localStorage.setItem("zonemaster.language", "en");
@@ -859,6 +949,7 @@ const ownStart = new Set([
   "speakerControls",
   "speakerPower",
   "speakerTiles",
+  "volumeSlide",
   "doublePress",
 ]);
 

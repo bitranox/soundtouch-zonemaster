@@ -121,6 +121,7 @@
   "speakers.title": "Колонки",
   "speakers.up": "{name} громче",
   "speakers.volume": "Громкость",
+  "speakers.volumeOf": "Громкость: {name}",
   "stations.allC": "Все страны",
   "stations.country": "Страна",
   "stations.group": "Мультирум",

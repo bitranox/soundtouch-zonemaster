@@ -101,10 +101,12 @@ export class FakeNode {
   }
 
   // A disabled button gets no click, as in a browser. A browser counts the taps of one place in
-  // ``detail``; Enter or the space bar on a button is a click as well, one with ``detail`` 0.
+  // ``detail``; Enter or the space bar on a button is a click as well, one with ``detail`` 0. The
+  // click goes up through the element's parents, as a browser's does.
   click(detail = 1) {
     if (this.getAttribute("disabled") !== null) return;
-    for (const listener of this.listeners.get("click") ?? []) listener({ target: this, timeStamp: clock, detail });
+    const event = { target: this, timeStamp: clock, detail };
+    for (let node = this; node; node = node.parentNode) for (const listener of node.listeners.get("click") ?? []) listener(event);
   }
 
   // A browser takes the keyboard away from a button it disables, and gives it no press.

@@ -93,6 +93,18 @@ function outcomeText(answer, tapped) {
   return [answer.switched_on ? t("play.switchedOn") : null, texts[answer.outcome]()].filter(Boolean).join(" ");
 }
 
+// A station row that a tap anywhere plays or stops, as its play button does; a tap on the play
+// button itself, or on ``keep`` (the heart), is theirs alone. A row whose button cannot play stays
+// as it is.
+export function pressesItsPlay(row, play, keep = null) {
+  if (play.disabled) return;
+  row.classList.add("is-pressable");
+  row.addEventListener("click", (event) => {
+    if (play.contains(event.target) || keep?.contains(event.target)) return;
+    play.click();
+  });
+}
+
 // ``plays(now)`` says whether what the house is on is this row's station; ``number`` is the one to
 // ask for, null for a station that left the library, which nothing can play. While its station
 // plays, the button stops the house.

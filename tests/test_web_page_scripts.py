@@ -305,6 +305,31 @@ def test_a_speaker_tile_switches_its_speaker_on_a_tap_and_plays_it_alone_on_a_ho
     assert shown["menuStopped"] is True, "a held finger opens no long-press menu"
 
 
+def test_a_volume_slider_goes_quieter_at_once_and_climbs_louder_in_steps(tmp_path: Path) -> None:
+    """Louder never jumps: at most 10 a request, 0.3 s apart, and a press or a new release ends a climb."""
+    shown = _run(tmp_path, "volumeSlide")
+    assert shown["shown"] == {"value": "30", "label": "House volume", "off": False}
+    assert shown["dragged"] == ["45", "45"], "a status read leaves a slider under a finger alone"
+    assert shown["firstUp"] == [["volume 10"], 1], "the first step up goes at once, the next waits"
+    assert shown["climbed"] == [["volume 5"], 0, "45"]
+    assert shown["quieter"] == [["volume -10", "volume -10", "volume -10", "volume -3"], 0], "quieter goes at once"
+    assert shown["pressedUp"] == [["volume 10", "volume 2"], 0], "a press of + ends the climb, with its own step"
+    assert shown["overtaken"] == [["volume 10", "volume -10"], 0], "a new release ends the climb before it"
+    assert shown["speakerLabel"] == "Volume of Room1"
+    assert shown["oneSpeaker"] == ["speakers/AABBCC0000A1/volume 10", "speakers/AABBCC0000A1/volume 5"], "a speaker's slider moves that speaker alone"
+    assert shown["nothing"] == [True, True, "-"], "no speaker in multiroom: no level, nothing to drag"
+
+
+def test_a_tap_anywhere_on_a_station_row_plays_it_but_the_heart_only_stars(tmp_path: Path) -> None:
+    """The row is the play button; the heart keeps its own press, and a row that cannot play stays still."""
+    shown = _run(tmp_path, "rowsPlay")
+    played = [["/api/v1/play", {"number": "12"}]]
+    assert shown["own"] == {"pressable": True, "row": played, "name": played, "button": played}, "one request a tap"
+    assert shown["shelf"] == {"heart": ["/api/v1/favourites/s2/style/11"], "row": [["/api/v1/play", {"number": "21117"}]]}
+    assert shown["gone"] == {"pressable": False, "row": []}, "a station gone from the library cannot be played"
+    assert shown["playing"] == [["/api/v1/switch", {"on": False}]], "a tap on the row that plays stops the house"
+
+
 def test_the_right_hand_column_follows_the_language_chosen_on_the_page(tmp_path: Path) -> None:
     shown = _run(tmp_path, "columnLanguage")
     assert shown["english"] == ["House volume", "Speakers"]

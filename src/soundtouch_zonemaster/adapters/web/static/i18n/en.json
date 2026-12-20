@@ -121,6 +121,7 @@
   "speakers.title": "Speakers",
   "speakers.up": "{name} louder",
   "speakers.volume": "Volume",
+  "speakers.volumeOf": "Volume of {name}",
   "stations.allC": "All countries",
   "stations.country": "Country",
   "stations.group": "Multiroom",

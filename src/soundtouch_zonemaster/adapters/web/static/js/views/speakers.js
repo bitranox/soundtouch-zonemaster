@@ -9,6 +9,7 @@ import { header, mount, sayError, statusLine } from "../chrome.js";
 import { follow, lastStatus, loadStatus, lookAgain } from "../house.js";
 import { oncePerDoubleTap } from "../press.js";
 import { sayFailure } from "../toast.js";
+import { volumeSlider } from "../volume.js";
 
 const REPORTED_BY_MS = [600, 2500]; // a box says what it did a moment after the house answered
 
@@ -90,12 +91,17 @@ function card(first) {
   const alone = el("button", { type: "button", class: "pair-button is-alone", onclick: () => putSpeaker(speaker, "alone") }, t("speakers.state.on_its_own"));
   const value = el("span", { class: "volume-value" });
   const level = el("div", { class: "volume-level" });
+  const slider = volumeSlider({ value, level, label: t("speakers.volumeOf", { name }), send: (steps) => api.speakerVolume(speaker.id, steps) });
+  const press = (direction) => {
+    slider.stop();
+    turnSpeaker(speaker, direction);
+  };
   const volume = el(
     "div",
     { class: "volume-row" },
-    el("button", { type: "button", class: "volume-step", "aria-label": t("speakers.down", { name }), onclick: () => turnSpeaker(speaker, -1) }, "\u2212"),
-    el("div", { class: "volume-meter" }, el("div", { class: "volume-label" }, el("span", {}, t("speakers.volume")), value), el("div", { class: "volume-track" }, level)),
-    el("button", { type: "button", class: "volume-step", "aria-label": t("speakers.up", { name }), onclick: () => turnSpeaker(speaker, 1) }, "+"),
+    el("button", { type: "button", class: "volume-step", "aria-label": t("speakers.down", { name }), onclick: () => press(-1) }, "\u2212"),
+    el("div", { class: "volume-meter" }, el("div", { class: "volume-label" }, el("span", {}, t("speakers.volume")), value), slider.track),
+    el("button", { type: "button", class: "volume-step", "aria-label": t("speakers.up", { name }), onclick: () => press(1) }, "+"),
   );
   const node = el("section", {}, el("div", { class: "speaker-card-head" }, text, power), el("div", { class: "segment-pair" }, group, alone), volume);
   const paint = (now) => {
@@ -105,8 +111,7 @@ function card(first) {
     group.setAttribute("aria-pressed", now.state === "in_multiroom" ? "true" : "false");
     alone.setAttribute("aria-pressed", now.state === "on_its_own" ? "true" : "false");
     showWhile(volume, now.power === "on"); // a speaker that is off has no level to move
-    value.textContent = now.volume === null || now.volume === undefined ? "-" : String(now.volume);
-    level.style.setProperty("--level", `${now.volume ?? 0}%`);
+    slider.paint(now.volume ?? null);
   };
   return { node, paint };
 }

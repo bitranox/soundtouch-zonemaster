@@ -121,6 +121,7 @@
   "speakers.title": "Lautsprecher",
   "speakers.up": "{name} lauter",
   "speakers.volume": "Lautstärke",
+  "speakers.volumeOf": "Lautstärke von {name}",
   "stations.allC": "Alle Länder",
   "stations.country": "Land",
   "stations.group": "Multiroom",

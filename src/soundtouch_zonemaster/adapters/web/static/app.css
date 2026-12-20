@@ -588,9 +588,62 @@ body:not(.zone-plays) .play-stop .icon-stop {
 
 .volume-track {
   flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
   height: 14px;
   border-radius: 7px;
   background: var(--line);
+}
+
+/* The slider lies over the bar, unseen and taller than it, so a finger finds it; what shows is the
+   bar and the knob drawn at its end. */
+.volume-slider {
+  position: absolute;
+  inset: -14px 0;
+  width: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.volume-level {
+  position: relative;
+}
+
+.volume-level::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: -13px;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  margin-top: -13px;
+  border-radius: 13px;
+  background: var(--text);
+  border: 3px solid var(--amber);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+}
+
+.volume-track.is-off .volume-level::after {
+  display: none;
+}
+
+.volume-track:has(.volume-slider:focus-visible) {
+  outline: 2px solid var(--amber);
+  outline-offset: 6px;
+}
+
+/* a whole station row is its play button */
+.row-main.is-pressable {
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.row-main.is-pressable:hover {
+  background: var(--raised);
+  border-radius: 16px;
 }
 
 /* --level is set by the script from the status, which the page's CSP allows; a style attribute it does not. */

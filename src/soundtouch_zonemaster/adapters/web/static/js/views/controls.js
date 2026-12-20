@@ -8,6 +8,7 @@ import { icon } from "../icons.js";
 import { oncePerDoubleTap } from "../press.js";
 import { sayFailure } from "../toast.js";
 import { step, switchHouse } from "./play.js";
+import { volumeSlider } from "../volume.js";
 
 const REPORTED_BY_MS = [600, 2500]; // the speakers say their new level, the slowest one a little later
 
@@ -27,11 +28,16 @@ export function stepButton(steps) {
   return el("button", { type: "button", class: "step", "aria-label": t(back ? "main.prev" : "main.next"), onclick: () => step(steps) }, icon(back ? "prev" : "next"));
 }
 
-// One press moves every speaker in multiroom by the step the house is set to; the level shown is
-// their mean, "-" while none of them is in it.
+// One press moves every speaker in multiroom by the step the house is set to, and the slider by
+// as much as it was moved; the level shown is their mean, "-" while none of them is in it.
 export function houseVolume() {
   const value = el("span", { class: "volume-value" });
   const level = el("div", { class: "volume-level" });
+  const slider = volumeSlider({ value, level, label: t("main.houseVolume"), send: (steps) => api.volume(steps) });
+  const press = (direction) => {
+    slider.stop();
+    turn(direction);
+  };
   const card = el(
     "section",
     { class: "card volume-card" },
@@ -39,17 +45,13 @@ export function houseVolume() {
     el(
       "div",
       { class: "volume-row" },
-      el("button", { type: "button", class: "volume-step", "aria-label": t("main.volDown"), onclick: () => turn(-1) }, "−"),
-      el("div", { class: "volume-track" }, level),
-      el("button", { type: "button", class: "volume-step", "aria-label": t("main.volUp"), onclick: () => turn(1) }, "+"),
+      el("button", { type: "button", class: "volume-step", "aria-label": t("main.volDown"), onclick: () => press(-1) }, "−"),
+      slider.track,
+      el("button", { type: "button", class: "volume-step", "aria-label": t("main.volUp"), onclick: () => press(1) }, "+"),
     ),
     el("p", { class: "muted small" }, t("main.volNote")),
   );
-  follow(card, (status) => {
-    const volume = status?.volume ?? null;
-    value.textContent = volume === null ? "-" : String(volume);
-    level.style.setProperty("--level", `${volume ?? 0}%`);
-  });
+  follow(card, (status) => slider.paint(status?.volume ?? null));
   return card;
 }
 
