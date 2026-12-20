@@ -284,7 +284,10 @@ def test_a_speaker_tile_switches_its_speaker_on_a_tap_and_plays_it_alone_on_a_ho
     speaker = "/api/v1/speakers/AABBCC0000A{}".format
     assert shown["look"] == {
         "tags": ["BUTTON", "BUTTON", "BUTTON", "DIV"],
-        "dots": [f"state-dot state-{state}" for state in ("in_multiroom", "not_in_multiroom", "on_its_own", "not_in_multiroom")],
+        "dots": [
+            f"state-dot state-{state}"
+            for state in ("in_multiroom", "not_in_multiroom", "on_its_own", "not_in_multiroom")
+        ],
         "powered": ["true", "false", "true", None],
         "hint": "Tap: into the house or off. Hold: plays on its own.",
         "manage": [["A", "#/speakers", "Manage"]] * 2,
