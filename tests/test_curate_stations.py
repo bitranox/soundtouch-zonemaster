@@ -114,6 +114,18 @@ def _playing(stations: Stations, count: int, *, start: int = 1) -> list[dict[str
     return [row(n, url=stations.url("/mp3"), votes=900 - n) for n in range(start, start + count)]
 
 
+@pytest.fixture(autouse=True)
+def _a_state_dir_of_its_own(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every test's nights keep their lock and history under its own ``tmp_path``.
+
+    A run that names no ``--state-dir`` would otherwise take the configured default, the
+    developer's real state directory: its history is written there, and two such tests on two
+    xdist workers meet on its one lock, so one is refused ``AlreadyRunning`` before it reaches
+    the refusal it tests. ``--state-dir`` on the command line still wins over this.
+    """
+    monkeypatch.setenv(f"{ENV_PREFIX}CURATE__STATE_DIR", str(tmp_path / "default-state"))
+
+
 @pytest.fixture
 def stations() -> Iterator[Stations]:
     """The loopback stations under a DNS name: the check refuses a literal loopback stream address."""
