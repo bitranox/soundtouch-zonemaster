@@ -537,6 +537,74 @@ const scenarios = {
     const rows = regions.aside.byClass("speaker-row").map((row) => [row.getAttribute("data-power"), row.byClass("speaker-state")[0].textContent, ...button(row.byClass("mini")[3])]);
     return { tiles, cards, rows, summary: regions.app.byClass("page-sub")[0].textContent };
   },
+  // The main screen's speaker tiles: a tap switches a speaker, a hold plays it on its own (or takes
+  // it back in), a hold let go early is a tap, a double tap acts once, and the console does nothing.
+  async speakerTiles() {
+    const later = heldTimers();
+    const one = (index, more) => ({ id: `AABBCC0000A${index}`, name: `Room${index}`, protected: false, volume: null, ...more });
+    const zone = {
+      house_on: true,
+      volume_step: 2,
+      speakers: [
+        one(1, { state: "in_multiroom", power: "on", volume: 30 }),
+        one(2, { state: "not_in_multiroom", power: "standby" }),
+        one(3, { state: "on_its_own", power: "on", volume: 20 }),
+        one(4, { state: "not_in_multiroom", power: "unknown", protected: true }),
+      ],
+    };
+    await startPage(statusOf(zone), "#/");
+    house = () => ({ changed: true });
+    const tiles = regions.app.byClass("speaker-tile");
+    const look = {
+      tags: tiles.map((tile) => tile.tagName),
+      dots: regions.app.byClass("state-dot").map((dot) => dot.className),
+      powered: tiles.map((tile) => tile.getAttribute("aria-pressed")),
+      hint: regions.app.byClass("tile-hint")[0].textContent,
+      manage: [regions.app, regions.aside].map((region) => {
+        const link = region.byClass("manage-button")[0];
+        return [link.tagName, link.getAttribute("href"), link.textContent];
+      }),
+    };
+    const step = async (act) => {
+      asked.length = 0;
+      later.forget();
+      passTime(1000);
+      await act();
+      await settled();
+      return askedFor();
+    };
+    const hold = async (tile) => {
+      tile.fire("pointerdown");
+      const waiting = later.delays();
+      await later.pass(600);
+      tile.fire("pointerup");
+      tile.click();
+      return waiting;
+    };
+    const done = {
+      tap: await step(() => tiles[1].click()),
+      doubleTap: await step(() => {
+        tiles[0].click();
+        tiles[0].click();
+      }),
+      keyboard: await step(() => tiles[1].click(0)),
+    };
+    let waiting;
+    done.hold = await step(async () => (waiting = await hold(tiles[0])));
+    done.holdAlone = await step(() => hold(tiles[2]));
+    done.letGoEarly = await step(async () => {
+      tiles[2].fire("pointerdown");
+      tiles[2].fire("pointerup");
+      await later.pass(600);
+      tiles[2].click();
+    });
+    done.kept = await step(async () => {
+      tiles[3].click();
+      tiles[3].fire("pointerdown");
+      await later.pass(600);
+    });
+    return { look, done, waiting, menuStopped: tiles[0].fire("contextmenu") };
+  },
   // The tablet's column after the language chip was tapped.
   async columnLanguage() {
     localStorage.setItem("zonemaster.language", "en");
@@ -790,6 +858,7 @@ const ownStart = new Set([
   ...["lastSwitchHolds", "halfAnAnswer", "heartHeld", "starSaved", "starOvertaken", "starInARow", "speakersHeld", "nowLabel"],
   "speakerControls",
   "speakerPower",
+  "speakerTiles",
   "doublePress",
 ]);
 

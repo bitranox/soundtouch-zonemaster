@@ -67,6 +67,7 @@
   "main.selected": "Selected",
   "main.speakers": "Speakers",
   "main.stopped": "Stopped",
+  "main.tileHint": "Tap: into the house or off. Hold: plays on its own.",
   "main.title": "Multiroom",
   "main.volDown": "House volume down",
   "main.volNote": "Every speaker in multiroom moves by the same step.",

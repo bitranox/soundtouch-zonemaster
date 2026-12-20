@@ -15,3 +15,38 @@ export function oncePerDoubleTap(act) {
     act();
   };
 }
+
+// How long a press is held before it is a hold: past a tap's 0.1 to 0.3 s, and short of the 0.8 s
+// after which a phone shows its own long-press menu.
+export const HOLD_MS = 600;
+
+// ``tap`` for a tap or the keyboard's press, once per double tap; ``hold`` once a press has been held
+// for HOLD_MS, at that moment, while the finger is still down. The click a browser still sends when
+// a held finger lifts is the hold's and is swallowed.
+export function tapOrHold(node, { tap, hold }) {
+  let timer = null;
+  let held = false;
+  const release = () => {
+    clearTimeout(timer);
+    timer = null;
+  };
+  node.addEventListener("pointerdown", () => {
+    release();
+    held = false;
+    timer = setTimeout(() => {
+      timer = null;
+      held = true;
+      hold();
+    }, HOLD_MS);
+  });
+  for (const type of ["pointerup", "pointerleave", "pointercancel"]) node.addEventListener(type, release);
+  node.addEventListener("contextmenu", (event) => event.preventDefault());
+  const tapped = oncePerDoubleTap(tap);
+  node.addEventListener("click", (event) => {
+    if (held) {
+      held = false;
+      return;
+    }
+    tapped(event);
+  });
+}

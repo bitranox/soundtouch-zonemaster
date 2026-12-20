@@ -91,6 +91,15 @@ export class FakeNode {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
 
+  // Any other event a script listens for (pointerdown, pointerup, contextmenu), stamped like a
+  // click; answers whether a listener prevented its default.
+  fire(type) {
+    let prevented = false;
+    const event = { target: this, timeStamp: clock, preventDefault: () => (prevented = true) };
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
+    return prevented;
+  }
+
   // A disabled button gets no click, as in a browser. A browser counts the taps of one place in
   // ``detail``; Enter or the space bar on a button is a click as well, one with ``detail`` 0.
   click(detail = 1) {

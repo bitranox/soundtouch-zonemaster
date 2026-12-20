@@ -6,7 +6,7 @@ import { ago, language, plural, t } from "../i18n.js";
 import { header, heart, mount, sayError, statusLine } from "../chrome.js";
 import { follow, lastStatus, loadFavourites, loadShelves, loadStatus, shelfName, zonePlays } from "../house.js";
 import { houseVolume, powerButton, stepButton } from "./controls.js";
-import { oncePerDoubleTap } from "../press.js";
+import { oncePerDoubleTap, tapOrHold } from "../press.js";
 import { playStopButton } from "./play.js";
 import { eachSpeaker, paintPower, paintState, putSpeaker, showWhile, stateWords, switchSpeaker, turnSpeaker } from "./speakers.js";
 
@@ -116,18 +116,38 @@ function speakersSection(grid) {
   return el(
     "section",
     { class: "speakers-section" },
-    el("div", { class: "section-head" }, el("h2", { class: "section-title" }, t("main.speakers")), el("a", { class: "section-link", href: "#/speakers" }, t("main.manage"))),
+    el("div", { class: "section-head" }, el("h2", { class: "section-title" }, t("main.speakers")), manageButton()),
+    el("p", { class: "muted small tile-hint" }, t("main.tileHint")),
     grid,
   );
 }
 
-function speakerTile({ name }) {
+// The way to every speaker's own buttons: a button, because a person looks for it there.
+function manageButton() {
+  return el("a", { class: "manage-button", href: "#/speakers" }, icon("tune"), el("span", {}, t("main.manage")));
+}
+
+// The whole tile is the speaker's switch: a tap switches it into the house or off, a hold plays it
+// on its own (held again while it is, back into the house). The console the page may not operate
+// is shown and does nothing.
+function speakerTile(first) {
   const dot = el("span");
   const state = el("span", { class: "speaker-state" });
-  const tile = el("a", { class: "speaker-tile", href: "#/speakers" }, dot, el("span", { class: "speaker-text" }, el("span", { class: "speaker-name" }, name), state));
-  const paint = (speaker) => {
-    dot.className = `state-dot state-${speaker.state}`;
-    state.textContent = stateWords(speaker);
+  const text = el("span", { class: "speaker-text" }, el("span", { class: "speaker-name" }, first.name), state);
+  let speaker = first;
+  const tile = first.protected ? el("div", { class: "speaker-tile is-kept" }, dot, text) : el("button", { type: "button", class: "speaker-tile" }, dot, text);
+  if (!first.protected) {
+    tapOrHold(tile, {
+      tap: () => switchSpeaker(speaker),
+      hold: () => putSpeaker(speaker, speaker.state === "on_its_own" ? "multiroom" : "alone"),
+    });
+  }
+  const paint = (now) => {
+    speaker = now;
+    dot.className = `state-dot state-${now.state}`;
+    state.textContent = stateWords(now);
+    tile.dataset.state = now.state;
+    if (!now.protected) paintPower(tile, now);
   };
   return { node: tile, paint };
 }
@@ -141,7 +161,7 @@ function buildColumn() {
     nowCard(line),
     transport(),
     houseVolume(),
-    el("div", { class: "section-head" }, el("h2", { class: "section-title" }, t("main.speakers")), el("a", { class: "section-link", href: "#/speakers" }, t("main.manage"))),
+    el("div", { class: "section-head" }, el("h2", { class: "section-title" }, t("main.speakers")), manageButton()),
     eachSpeaker({ class: "speaker-list" }, speakerRow),
     line,
   );

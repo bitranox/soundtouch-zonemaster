@@ -67,6 +67,7 @@
   "main.selected": "Ausgewählt",
   "main.speakers": "Lautsprecher",
   "main.stopped": "Gestoppt",
+  "main.tileHint": "Tippen: ins Haus oder aus. Halten: spielt allein.",
   "main.title": "Multiroom",
   "main.volDown": "Hauslautstärke leiser",
   "main.volNote": "Alle Lautsprecher im Multiroom ändern sich um denselben Schritt.",

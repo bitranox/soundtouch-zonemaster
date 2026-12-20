@@ -278,6 +278,30 @@ def test_each_speaker_shows_whether_it_is_on_off_or_not_heard_from(tmp_path: Pat
     assert shown["summary"] == "1 on, 1 in multiroom"
 
 
+def test_a_speaker_tile_switches_its_speaker_on_a_tap_and_plays_it_alone_on_a_hold(tmp_path: Path) -> None:
+    """The main screen's tiles are the speakers' switches; the console is shown and does nothing."""
+    shown = _run(tmp_path, "speakerTiles")
+    speaker = "/api/v1/speakers/AABBCC0000A{}".format
+    assert shown["look"] == {
+        "tags": ["BUTTON", "BUTTON", "BUTTON", "DIV"],
+        "dots": [f"state-dot state-{state}" for state in ("in_multiroom", "not_in_multiroom", "on_its_own", "not_in_multiroom")],
+        "powered": ["true", "false", "true", None],
+        "hint": "Tap: into the house or off. Hold: plays on its own.",
+        "manage": [["A", "#/speakers", "Manage"]] * 2,
+    }, "the main screen's own button and the tablet column's both lead to the speakers' screen"
+    assert shown["done"] == {
+        "tap": [[f"{speaker(2)}/power", {"on": True}]],
+        "doubleTap": [[f"{speaker(1)}/power", {"on": False}]],
+        "keyboard": [[f"{speaker(2)}/power", {"on": True}]],
+        "hold": [[f"{speaker(1)}/mode", {"mode": "alone"}]],
+        "holdAlone": [[f"{speaker(3)}/mode", {"mode": "multiroom"}]],
+        "letGoEarly": [[f"{speaker(3)}/power", {"on": False}]],
+        "kept": [],
+    }, "a tap switches, a double tap acts once, a hold sends no switch as well, a hold let go early is a tap"
+    assert shown["waiting"] == [600], "the hold acts while the finger is still down, after 0.6 s"
+    assert shown["menuStopped"] is True, "a held finger opens no long-press menu"
+
+
 def test_the_right_hand_column_follows_the_language_chosen_on_the_page(tmp_path: Path) -> None:
     shown = _run(tmp_path, "columnLanguage")
     assert shown["english"] == ["House volume", "Speakers"]
