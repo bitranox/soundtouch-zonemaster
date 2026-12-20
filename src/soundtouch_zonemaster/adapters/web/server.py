@@ -204,9 +204,12 @@ class UvicornPageServer:
         self._log("page", f"page: {self._where()} for {', '.join(self._access.texts())}")
         try:
             stopped: asyncio.Future[BaseException] = asyncio.get_running_loop().create_future()
-            server = _QuietServer(self._config(bundle, stopped))
-            serving = asyncio.ensure_future(server.serve(sockets=[sock]))
+            # The config is built INSIDE: uvicorn.Config with access_log=False switches the access
+            # logger's propagation off as it is constructed, so built before the loggers' state is
+            # saved, that change would be what the page "puts back" when it stops.
             with _uvicorn_into(self._log):
+                server = _QuietServer(self._config(bundle, stopped))
+                serving = asyncio.ensure_future(server.serve(sockets=[sock]))
                 await self._until_stopped(server, serving, stopped)
         finally:
             sock.close()
