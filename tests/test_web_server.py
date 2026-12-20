@@ -5,16 +5,21 @@ import logging
 import signal
 import socket
 import sys
+from typing import TYPE_CHECKING
 
 import httpx
 import pytest
 from lib_cli_exit_tools import SigIntInterrupt
+from reserved_port import PORTS, ReservedPort, reservation
 from test_web_app import STATION_ID, FakeHouse
 
 from soundtouch_zonemaster.adapters.web.server import HEAD_TIMEOUT_S, UVICORN_LOGGERS, open_page_server
 from soundtouch_zonemaster.application.errors import PageServerError
 from soundtouch_zonemaster.application.ports import PAGE_STOP_BOUND_S
 from soundtouch_zonemaster.domain.webaccess import AllowedSubnets, PageAddress
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 LOOPBACK = AllowedSubnets.parse(["127.0.0.0/8"])
 FULL = 16
@@ -28,10 +33,32 @@ def _at(port: int) -> PageAddress:
     return PageAddress(host="127.0.0.1", port=port)
 
 
+_HELD: list[ReservedPort] = []
+"""The ports this test reserved; given back when it ends."""
+
+
+@pytest.fixture(autouse=True)
+def _ports_given_back() -> Iterator[None]:
+    yield
+    while _HELD:
+        _HELD.pop().close()
+
+
 def _free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return int(probe.getsockname()[1])
+    """A port no other worker can take before this test's page server listens on it.
+
+    A port the system chose and the probe gave back can go to another worker's page server in
+    between, and ``_until_listening`` would then find that server and the test would drive it.
+    """
+    reserved = ReservedPort()
+    _HELD.append(reserved)
+    return reserved.port
+
+
+def test_a_free_port_stays_reserved_until_the_test_ends() -> None:
+    port = _free_port()
+    assert port in PORTS, "a port the system hands out can go to another worker's page server"
+    assert reservation(port) is None
 
 
 async def _until_listening(port: int) -> None:

@@ -43,6 +43,7 @@ test reaches them through ``loopback_resolver`` and an address policy that allow
 ``refused_url()`` names a loopback port nothing listens on, under the name it is given.
 """
 
+import atexit
 import contextlib
 import functools
 import gzip
@@ -50,10 +51,12 @@ import ipaddress
 import json
 import socket
 import threading
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from reserved_port import ReservedPort
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Generator
@@ -412,16 +415,25 @@ def serve_stations(*, host: str = STATIONS_NAME) -> Generator[Stations]:
         thread.join(timeout=5)
 
 
+@functools.cache
+def _refusing_port() -> int:
+    """One reserved port per test process, held until it exits, on which nothing ever listens.
+
+    A port the system chose and gave back could go to the next server that asks for a free one,
+    such as a fake station of another test or worker, and the "refused" address would answer.
+    """
+    reserved = ReservedPort()
+    atexit.register(reserved.close)
+    return reserved.port
+
+
 def refused_url(*, host: str) -> str:
-    """A loopback port that had a listener a moment ago and has none now, under the name ``host``.
+    """A loopback port nothing listens on, under the name ``host``: every connect to it is refused.
 
     ``STATIONS_NAME`` for a station, which the check reaches through ``loopback_resolver``; the
     literal loopback address for a radio-browser mirror, whose client resolves nothing itself.
     """
-    with closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as sock:
-        sock.bind(("127.0.0.1", 0))
-        port = sock.getsockname()[1]
-    return f"http://{host}:{port}/mp3"
+    return f"http://{host}:{_refusing_port()}/mp3"
 
 
 def loopback_resolver(
