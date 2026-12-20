@@ -29,7 +29,7 @@ from ...domain.playorder import directory_jump, play_order
 from ...domain.state import Place
 from ...domain.station import StationRequest
 from ..errors import MpdError, NotInMpdError, PortsBusyError, StoreError
-from .constants import JOIN_RETRY_S, wait_for_the_next_pass_s
+from .constants import JOIN_RETRY_S, LEVEL_ASK_AGAIN_S, LEVEL_READ_BOUND_S, wait_for_the_next_pass_s
 from .volume import VolumeGuard
 
 if TYPE_CHECKING:
@@ -128,6 +128,9 @@ class ZoneReconcile(VolumeGuard):
         calls to the speakers, which is why each of those has a timeout and a box that refuses is
         then left alone for a while.
         """
+        # Before the lock, and before anything below can return: it only starts questions and
+        # waits for none, and a box playing on its own wants its level with the house off too.
+        self._ask_the_levels_nobody_reported()
         # Before the lock: it is the slow half (six HTTP reads of one box) and it only ever runs
         # while there is no list at all, so it must not hold up a pass that is holding the house.
         await self._seed_the_channels()
@@ -948,6 +951,52 @@ class ZoneReconcile(VolumeGuard):
         if power is SpeakerPower.ON and self.policy.is_going_off(device_id):
             return SpeakerPower.STANDBY
         return power
+
+    def _ask_the_levels_nobody_reported(self) -> None:
+        """Ask each box that is on, and whose level the house has never heard, for its volume.
+
+        A box reports its level only when it changes, so one that was playing before the service
+        started - or one the house never wrote to - has none, and the page draws its slider with
+        no knob. Only read, never written, so nothing is heard. The console nobody allowed is never
+        asked, and a box being faded in is the fade's: its level is the note in ``_muted``.
+        """
+        now = time.monotonic()
+        for device_id, speaker in self._speakers.items():
+            if self._lacks_a_level(speaker, now=now):
+                self._level_asked_at[device_id] = now
+                self._level_reads[device_id] = asyncio.create_task(self._ask_its_level(speaker))
+
+    def _lacks_a_level(self, speaker: Speaker, *, now: float) -> bool:
+        """Whether this box is on, its level unknown, and no question for it out or just answered with nothing."""
+        device_id = speaker.device_id
+        if device_id in self._level_reads or device_id in self._muted or self._is_protected(speaker):
+            return False
+        if self._house_volume.level_of(device_id) is not None:
+            return False
+        asked_at = self._level_asked_at.get(device_id)
+        if asked_at is not None and now < asked_at + LEVEL_ASK_AGAIN_S:
+            return False
+        return self._power_for_the_page(device_id) is SpeakerPower.ON
+
+    async def _ask_its_level(self, speaker: Speaker) -> None:
+        """One box's volume, written down unless something newer was heard while the question was out."""
+        try:
+            async with asyncio.timeout(LEVEL_READ_BOUND_S):
+                level = await self.ports.read_volume(speaker.ip)
+        except Exception as exc:  # noqa: BLE001 - asked again after LEVEL_ASK_AGAIN_S; nothing waits on it
+            self.log("volume", f"{speaker.name}: its volume did not come ({type(exc).__name__}); asked again later")
+            return
+        finally:
+            self._level_reads.pop(speaker.device_id, None)
+        if level >= 0 and self._house_volume.answered(speaker.device_id, level):
+            self.log("volume", f"{speaker.name}: at {level}, asked")
+
+    async def _stop_asking_the_levels(self) -> None:
+        """End every question for a volume still out; an unanswered one is simply not written down."""
+        reads = list(self._level_reads.values())
+        for task in reads:
+            task.cancel()
+        await asyncio.gather(*reads, return_exceptions=True)
 
     def _power_known(self, speaker: Speaker) -> SpeakerPower:
         """On or in standby; a box that has named no source yet is refused, as the page cannot tell which."""

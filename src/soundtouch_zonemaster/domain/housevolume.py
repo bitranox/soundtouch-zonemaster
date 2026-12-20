@@ -174,6 +174,18 @@ class HouseVolume:
         if device_id not in self._unheard:
             self._unheard_since_write.discard(device_id)
 
+    def answered(self, device_id: str, level: int) -> bool:
+        """A box said its level because the house asked: written down only if nothing newer is known.
+
+        The answer is what the box said when the question arrived, so a report it sent while the
+        answer was on the way is newer, and a write of ours that is still out will move it. Either
+        keeps the answer out. Whether it was written down is the answer.
+        """
+        if device_id in self._levels or device_id in self._own_writes:
+            return False
+        self._levels[device_id] = level
+        return True
+
     def wrote(self, device_id: str, level: int) -> None:
         """We set this box, and it took it: its own report of that level is then no change.
 

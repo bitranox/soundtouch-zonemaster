@@ -55,6 +55,7 @@ from speaker_double import (
     read_frames_but_not_pings,
     selection_frame,
     user_activity_frame,
+    volume_frame,
 )
 
 from soundtouch_zonemaster.adapters.aftertouch.registry import DEVICES_PATH
@@ -8815,6 +8816,148 @@ async def test_the_page_lists_each_box_on_or_in_standby_with_its_level_and_the_c
         None,
     )
     assert world.console.requests == [], "listed, and still sent nothing"
+
+
+class _CountsItsPasses(ZoneService):
+    """The service, counting its passes, and saying whether a question for a volume is out.
+
+    The test of a question that is NOT asked again needs proof the passes that could have asked it
+    ran; nothing a speaker sees tells a pass that asked nobody from no pass at all.
+    """
+
+    passes = 0
+
+    async def _reconcile(self) -> None:
+        self.passes += 1
+        await super()._reconcile()
+
+    def asking_for_a_level(self) -> bool:
+        """Whether a question for a box's volume is still out."""
+        return bool(self._level_reads)
+
+    def level_known(self, device_id: str) -> int | None:
+        """The level the house has written down for a box, which the page shows while it is on."""
+        return self._house_volume.level_of(device_id)
+
+
+@contextlib.asynccontextmanager
+async def _running_counted(options: ServiceOptions, logs: list[str]) -> AsyncGenerator[_CountsItsPasses]:
+    """:func:`_running`, with the service that counts its passes."""
+    service = _CountsItsPasses(options, log=recording_into(logs), ports=build_production().zone_ports)
+    task = asyncio.create_task(service.run())
+    try:
+        yield service
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+def _volume_reads(box: FakeSpeaker) -> int:
+    """How often the service asked this box for its volume."""
+    return sum(1 for method, path, _body in box.requests if (method, path) == ("GET", "/volume"))
+
+
+def _both_play_on_their_own(world: World) -> None:
+    """Both boxes are playing a station of their own when the service starts: a restart's case."""
+    world.studio.now_playing = now_playing_document(device_id=STUDIO_ID, source=RADIO)
+    world.hallway.now_playing = now_playing_document(device_id=HALLWAY_ID, source=RADIO)
+
+
+async def test_a_box_playing_at_the_start_is_asked_its_volume_once_and_the_page_shows_it(
+    world: World, tmp_path: Path
+) -> None:
+    """A box says its level only when it changes, so one already playing had none and no knob.
+
+    The switch is off, so neither box is taken in and no fade reads or writes a level: what the
+    page shows comes from the one question. Asked, never written, and the console not at all.
+    """
+    options = _options(world, tmp_path)
+    _flip(options, on=False)
+    _both_play_on_their_own(world)
+    world.hallway.volume = 37
+    logs: list[str] = []
+    async with _running_counted(options, logs) as service:
+        await eventually(
+            lambda: (
+                _said(logs, "volume: Bose Studio: at 30, asked") and _said(logs, "volume: Bose Hallway: at 37, asked")
+            ),
+            "both boxes were asked",
+        )
+        status = await service.page_status()
+        passes = service.passes
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: service.passes > passes, "a frame asked for another pass")
+    lines = {line.device_id: line for line in status.speakers}
+    assert (lines[STUDIO_ID].volume, lines[HALLWAY_ID].volume) == (30, 37)
+    assert (_volume_reads(world.studio), _volume_reads(world.hallway)) == (1, 1), "a known level is not asked again"
+    assert (world.studio.volumes, world.hallway.volumes) == ([], []), "nothing was written"
+    assert world.console.requests == []
+
+
+async def test_a_box_that_does_not_say_its_volume_is_not_asked_at_every_pass(world: World, tmp_path: Path) -> None:
+    """Every frame asks for a pass; the box that dropped the question waits out LEVEL_ASK_AGAIN_S.
+
+    The studio is in standby the whole time, and a box that is off is never asked.
+    """
+    options = _options(world, tmp_path)
+    _flip(options, on=False)
+    world.hallway.now_playing = now_playing_document(device_id=HALLWAY_ID, source=RADIO)
+    world.hallway.refuse = frozenset({"/volume"})
+    logs: list[str] = []
+    async with _running_counted(options, logs) as service:
+        await eventually(lambda: _said(logs, "volume: Bose Hallway: its volume did not come"), "the question failed")
+        world.hallway.refuse = frozenset()
+        passes = service.passes
+        for _ in range(3):
+            await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
+        await eventually(lambda: service.passes >= passes + 2, "the frames asked for passes")
+        status = await service.page_status()
+    assert (_volume_reads(world.studio), _volume_reads(world.hallway)) == (0, 1)
+    assert {line.device_id: line.volume for line in status.speakers}[HALLWAY_ID] is None, "still unknown, not 0"
+
+
+async def test_a_box_whose_level_was_reported_before_it_came_on_is_not_asked(world: World, tmp_path: Path) -> None:
+    """The level is known already, so the box is never asked, however long ago it was heard."""
+    options = _options(world, tmp_path)
+    _flip(options, on=False)
+    logs: list[str] = []
+    async with _running_counted(options, logs) as service:
+        await eventually(lambda: service.policy.is_asleep(HALLWAY_ID), "the registry was read")
+        await world.hallway.notify(volume_frame(device_id=HALLWAY_ID, level=44))
+        await eventually(lambda: service.level_known(HALLWAY_ID) == 44, "the box said its level")
+        passes = service.passes
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
+        await eventually(lambda: service.passes > passes, "the box came on, and a pass ran")
+        await eventually(lambda: not service.asking_for_a_level(), "no question is out")
+        status = await service.page_status()
+    assert _volume_reads(world.hallway) == 0
+    assert {line.device_id: line.volume for line in status.speakers}[HALLWAY_ID] == 44
+
+
+async def test_a_level_the_box_reported_while_the_question_was_out_beats_the_answer(
+    world: World, tmp_path: Path
+) -> None:
+    """The answer is what the box said when the question arrived; the knob turned after it is newer."""
+    options = _options(world, tmp_path)
+    _flip(options, on=False)
+    _both_play_on_their_own(world)
+    world.hallway.volume = 37
+    released = asyncio.Event()
+    world.hallway.held["/volume"] = released
+    logs: list[str] = []
+    try:
+        async with _running_counted(options, logs) as service:
+            await eventually(lambda: "/volume" in world.hallway.paths(), "the question is out")
+            await world.hallway.turn_the_knob(44)
+            await eventually(lambda: service.level_known(HALLWAY_ID) == 44, "the box's report was read")
+            released.set()
+            await eventually(lambda: not service.asking_for_a_level(), "the old answer came")
+            status = await service.page_status()
+    finally:
+        released.set()
+    assert {line.device_id: line.volume for line in status.speakers}[HALLWAY_ID] == 44
+    assert not _said(logs, "Bose Hallway: at 37, asked")
 
 
 PEER = "192.0.2.7"

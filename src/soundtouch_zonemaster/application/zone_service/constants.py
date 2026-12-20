@@ -14,6 +14,8 @@ __all__ = [
     "DIAL_TICK_S",
     "FADE_STEPS",
     "JOIN_RETRY_S",
+    "LEVEL_ASK_AGAIN_S",
+    "LEVEL_READ_BOUND_S",
     "MIN_CHANNELS_TO_STEP",
     "MUTE_HOLD_S",
     "PORTS_BUSY_RETRY_S",
@@ -63,6 +65,20 @@ DIAL_TICK_S = 0.05
 
 It bounds how late a completed number can be acted on, and it only runs between the first digit
 and the window closing - at most two seconds after a keypress, never while nothing is happening.
+"""
+LEVEL_READ_BOUND_S = 3.0
+"""How long the house waits for a box that is on to say its volume when it has never heard it.
+
+A box reports its level only when it changes, so one that was playing before the service started
+says nothing until somebody turns it; until then the page has no level to draw its slider from. The
+question is a read and nothing waits on it, so a box that does not answer in this time costs only
+that its slider stays without a knob until the next try.
+"""
+LEVEL_ASK_AGAIN_S = 60.0
+"""How long a box that did not say its level is left before it is asked again.
+
+Every frame a box sends asks for a pass, so without a pause a box that does not answer would be
+asked once per frame; a minute keeps an unanswering box to one question a minute.
 """
 MUTE_HOLD_S = 1.5
 """How long a box stays at zero after it has been told to join, before its volume is put back.

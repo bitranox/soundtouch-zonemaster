@@ -85,6 +85,7 @@ class ZoneService(PageAnswers):
             if page is not None:
                 page.cancel()
             await asyncio.gather(*workers, return_exceptions=True)
+            await self._stop_asking_the_levels()
             # Before the stand-down, which stops the master: a start still inside its wait would
             # otherwise be holding a source that the dissolve is about to take the zone out from
             # under, and it would go on fetching a station nobody is listening to.

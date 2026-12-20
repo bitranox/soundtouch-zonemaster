@@ -482,6 +482,10 @@ class ServiceState:
         self._house_writers: dict[str, asyncio.Task[None]] = {}
         """The one write task per box, so the steps of a held volume key queue up behind it rather
         than racing it - a held key reports about every 300 ms."""
+        self._level_reads: dict[str, asyncio.Task[None]] = {}
+        """The one question for its volume per box that is on and whose level nobody has heard."""
+        self._level_asked_at: dict[str, float] = {}
+        """``time.monotonic()`` when each box was last asked for its volume that way."""
 
     def _nothing_has_been_pressed_yet(self, options: ServiceOptions) -> None:
         """Everything that remembers what somebody is in the middle of doing, at its empty start.
