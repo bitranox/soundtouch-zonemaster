@@ -8835,6 +8835,10 @@ class _CountsItsPasses(ZoneService):
         """Whether a question for a box's volume is still out."""
         return bool(self._level_reads)
 
+    def can_hear(self, device_id: str) -> bool:
+        """Whether the house reads this box's notification channel now."""
+        return self._house_volume.can_be_heard(device_id)
+
     def level_known(self, device_id: str) -> int | None:
         """The level the house has written down for a box, which the page shows while it is on."""
         return self._house_volume.level_of(device_id)
@@ -8933,6 +8937,54 @@ async def test_a_box_whose_level_was_reported_before_it_came_on_is_not_asked(wor
         status = await service.page_status()
     assert _volume_reads(world.hallway) == 0
     assert {line.device_id: line.volume for line in status.speakers}[HALLWAY_ID] == 44
+
+
+async def test_a_box_whose_channel_is_down_is_asked_its_volume_once_the_channel_opens(
+    world: World, tmp_path: Path
+) -> None:
+    """Unheard, a level would go stale with nobody told; heard from the moment its channel opens.
+
+    The registry poll is set far out, as on a real machine (thirty seconds): the channel opening is
+    what must ask for the pass, not the poll that happens to follow it in a test.
+    """
+    options = replace(_options(world, tmp_path), registry_poll_s=60.0)
+    _flip(options, on=False)
+    world.studio.now_playing = now_playing_document(device_id=STUDIO_ID, source=RADIO)
+    await world.studio.cut_the_channel()
+    logs: list[str] = []
+    async with _running_counted(options, logs) as service:
+        await eventually(lambda: "/now_playing" in world.studio.paths(), "the start asked what it plays")
+        passes = service.passes
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=SourceName.STANDBY))
+        await eventually(lambda: service.passes > passes and not service.asking_for_a_level(), "a pass ran")
+        assert _volume_reads(world.studio) == 0, "not asked while nobody hears it"
+        await world.studio.mend_the_channel()
+        await eventually(lambda: _said(logs, "volume: Bose Studio: at 30, asked"), "asked once the channel opened")
+    assert _volume_reads(world.studio) == 1
+
+
+async def test_an_answer_from_a_box_whose_channel_went_down_meanwhile_is_not_written(
+    world: World, tmp_path: Path
+) -> None:
+    """Nobody would hear the box turned from then on, so its answer would only go stale."""
+    options = _options(world, tmp_path)
+    _flip(options, on=False)
+    world.studio.now_playing = now_playing_document(device_id=STUDIO_ID, source=RADIO)
+    released = asyncio.Event()
+    world.studio.held["/volume"] = released
+    logs: list[str] = []
+    try:
+        async with _running_counted(options, logs) as service:
+            await eventually(lambda: "/volume" in world.studio.paths(), "the question is out")
+            await world.studio.cut_the_channel()
+            await eventually(lambda: not service.can_hear(STUDIO_ID), "the house knows nobody hears the box")
+            released.set()
+            await eventually(lambda: not service.asking_for_a_level(), "the answer came")
+            known = service.level_known(STUDIO_ID)
+    finally:
+        released.set()
+    assert known is None
+    assert not _said(logs, "Bose Studio: at 30, asked")
 
 
 async def test_a_level_the_box_reported_while_the_question_was_out_beats_the_answer(
@@ -9497,12 +9549,14 @@ async def test_a_step_one_box_can_still_take_is_owed_in_full(world: World, tmp_p
 
 
 async def test_a_step_counts_for_a_box_whose_level_nobody_knows(world: World, tmp_path: Path) -> None:
-    """It joined at zero, so it was never written and never reported: it may well be able to move."""
+    """Its level could not be read, at the join or when asked, and it never reported one: it may move."""
     options = _options(world, tmp_path)
-    world.studio.volume = 0
-    async with _running(options, []) as service:
+    world.studio.refuse = frozenset({"GET /volume"})
+    logs: list[str] = []
+    async with _running(options, logs) as service:
         await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
         await eventually(lambda: STUDIO_IP in _slaves(service), "the studio joined")
+        await eventually(lambda: _said(logs, "volume: Bose Studio: its volume did not come"), "the question failed")
         assert service.turn(-2)
         await eventually(lambda: owed_volume(options) == {HALLWAY_ID: -2}, "owed")
 

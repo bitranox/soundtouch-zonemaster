@@ -958,7 +958,9 @@ class ZoneReconcile(VolumeGuard):
         A box reports its level only when it changes, so one that was playing before the service
         started - or one the house never wrote to - has none, and the page draws its slider with
         no knob. Only read, never written, so nothing is heard. The console nobody allowed is never
-        asked, and a box being faded in is the fade's: its level is the note in ``_muted``.
+        asked, and a box being faded in is the fade's: its level is the note in ``_muted``. A box
+        whose channel is down is not asked either, for the rule ``HouseVolume.wrote`` follows: its
+        level would go stale unheard. Its channel opening asks for a pass, which asks it then.
         """
         now = time.monotonic()
         for device_id, speaker in self._speakers.items():
@@ -971,7 +973,7 @@ class ZoneReconcile(VolumeGuard):
         device_id = speaker.device_id
         if device_id in self._level_reads or device_id in self._muted or self._is_protected(speaker):
             return False
-        if self._house_volume.level_of(device_id) is not None:
+        if self._house_volume.level_of(device_id) is not None or not self._house_volume.can_be_heard(device_id):
             return False
         asked_at = self._level_asked_at.get(device_id)
         if asked_at is not None and now < asked_at + LEVEL_ASK_AGAIN_S:

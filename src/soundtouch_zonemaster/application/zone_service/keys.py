@@ -60,6 +60,8 @@ class KeyReading(Dialling):
         elif event.kind == ChannelNotice.OPEN:
             self._house_volume.channel_open(event.device_id)
             self._channel_back(event.device_id)
+            # A box heard from now on may be asked for its level, which only a pass does.
+            self._wanted.set()
         else:
             return False
         return True

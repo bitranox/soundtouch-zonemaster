@@ -134,6 +134,10 @@ class HouseVolume:
         self._unheard.discard(device_id)
         self._forget_the_level(device_id)
 
+    def can_be_heard(self, device_id: str) -> bool:
+        """Whether this box's notification channel is up, so a change of its level would be reported."""
+        return device_id not in self._unheard
+
     def heard_since_our_write(self, device_id: str) -> bool:
         """Whether a hand that turned this box after our last write would have been heard."""
         return device_id not in self._unheard_since_write
@@ -179,9 +183,10 @@ class HouseVolume:
 
         The answer is what the box said when the question arrived, so a report it sent while the
         answer was on the way is newer, and a write of ours that is still out will move it. Either
-        keeps the answer out. Whether it was written down is the answer.
+        keeps the answer out, and so does a channel that went down meanwhile: a level counts only
+        while a hand that turns the box would be heard. Whether it was written down is the answer.
         """
-        if device_id in self._levels or device_id in self._own_writes:
+        if device_id in self._levels or device_id in self._own_writes or not self.can_be_heard(device_id):
             return False
         self._levels[device_id] = level
         return True
