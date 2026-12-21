@@ -240,12 +240,29 @@ longest time these settings let one take (`library.no_audio_s` for each station 
 seconds), and on everything else after 7 seconds, and says that the house is not answering.
 
 The page speaks English, German and Russian. It starts in the browser's language, falls back to
-English, and remembers a language chosen on the page. Station, room and book names are shown as
+English, and remembers a language chosen in the settings. Station, room and book names are shown as
 they are and never translated. Every text comes from one file per language,
 `adapters/web/static/i18n/<code>.json`, so another language is one more file.
 
 Everything the page needs, its fonts included, comes from the service itself; it loads nothing
 from anywhere else.
+
+## The settings
+
+The button beside the power button opens the settings; on a tablet it is at the foot of the bar on
+the left. A change holds in the house at once and after a restart, because it is stored as a
+[preference](configuration.md#preferences), so it overrides the configuration files.
+
+- **Playing and remote control**: how many minutes a paused house keeps its speakers on (0 is
+  never off), how far your own music goes back after a pause, how long a speaker takes to climb to
+  its volume, the pause that ends a dialled number, how long a key must be down to count as held,
+  and whether a Lifestyle console plays with the house. "Set everything here back to its
+  default" puts back what somebody set, on the page, with `prefs set` or by a calibration.
+- **Each speaker** has a page of its own. The one of a console holds the same switch.
+- **Language**: English, German or Russian, for this browser only.
+
+Display, sound, alarm, combined speakers and each speaker's own values have their pages already and
+are not integrated yet: every button there says so, and no value is shown.
 
 ## The JSON behind it
 
@@ -266,9 +283,19 @@ computer can use too.
 | `POST /api/v1/pause` with `{}`                                | `{"changed": true}`, or false when no speaker was in multiroom to pause                                      |
 | `POST /api/v1/off` with `{}`                                  | `{"changed": true}`, or false when no speaker was in multiroom to switch off                                 |
 | `POST /api/v1/volume` with `{"step": 2}`, -10 to 10 and not 0 | 204; the speakers follow on their own                                                                        |
+| `GET /api/v1/settings`                                        | every [preference](configuration.md#preferences) and the consoles, see below                                 |
+| `PUT /api/v1/settings/{name}` with `{"value": 45}`            | the settings as they are then                                                                                |
+| `DELETE /api/v1/settings/{name}`                              | the same; the configuration decides that one again                                                           |
 | `POST /api/v1/speakers/{id}/power` with `{"on": true}`        | `{"changed": true}`, or false when the speaker was already so                                                |
 | `POST /api/v1/speakers/{id}/mode` with `{"mode": "alone"}`    | the same; the mode is `multiroom` or `alone`                                                                 |
 | `POST /api/v1/speakers/{id}/volume` with `{"step": 2}`        | 204; that speaker alone, -10 to 10 and not 0                                                                 |
+
+`settings` holds one entry per preference,
+`"membership.idle_off_min": {"value": 45.0, "default": 30.0, "set_by": "app"}`: what the house runs
+on, the configured value it goes back to, and who set it (`app` for the page, `cli`, `calibration`,
+or null while the configuration decides). `consoles` lists the Lifestyle consoles the house knows,
+each with its `id`, `name` and whether it is `allowed` to play with the house. The value of
+`membership.consoles_allowed` is a list of such ids.
 
 A `POST` must say `Content-Type: application/json`. For example, from a computer on an allowed
 network:

@@ -205,7 +205,8 @@ soundtouch-zonemaster-service prefs set membership.consoles_allowed '["AABBCC000
 soundtouch-zonemaster-service prefs unset volume.fade_s            # the config layers decide again
 ```
 
-A calibration on the remote sets the two dialling preferences. `config` shows a stored preference
+The web page sets them too, in its [settings](web-interface.md#the-settings), and a calibration on
+the remote sets the two dialling preferences. `config` shows a stored preference
 too, over the file value it replaces.
 
 ## The web page

@@ -8,6 +8,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The web page has settings, opened by the button beside the power button. The six preferences are
+  set there and hold at once: when a pause ends, how far it goes back, the fade, the two times of the
+  remote control, and whether a console plays with the house. One button puts everything back to the
+  configured values. The language is chosen there too, where the page's head had a button for it.
+  Pages for the display, the sound, the alarm, combined speakers and each speaker's own values are in
+  place, and say that they are not integrated yet.
+- `GET /api/v1/settings` and `PUT` and `DELETE /api/v1/settings/{name}` in the page's JSON API.
 - `membership.idle_off_min` (default 30 minutes, 0 never): a house paused from the page, or on a
   music channel that played to its end, for that long switches every speaker in multiroom off, the
   way the page's power button does. It is a preference like the other five: `prefs set
