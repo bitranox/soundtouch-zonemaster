@@ -27,7 +27,7 @@ from ...domain.logfn import ERROR_KIND
 from ...domain.mpd import entry_after
 from ...domain.playorder import directory_jump, play_order
 from ...domain.state import Place
-from ...domain.station import StationRequest
+from ...domain.station import StationRequest, speaker_location
 from ..errors import MpdError, NotInMpdError, PortsBusyError, StoreError
 from .constants import JOIN_RETRY_S, LEVEL_ASK_AGAIN_S, LEVEL_READ_BOUND_S, wait_for_the_next_pass_s
 from .volume import VolumeGuard
@@ -448,7 +448,7 @@ class ZoneReconcile(VolumeGuard):
         pass lock some callers are under, nor eat the echo's window; the only thing awaited here
         is the box's own answer to the ``/select``.
         """
-        location = self.locations.for_a_speaker(channel.url)
+        location = self.locations.for_a_speaker(speaker_location(channel.url, name=channel.name))
         touch, selection = self._owed.owe_touch(device_id), self._owed.owe_selection(device_id)
         try:
             await self.ports.select_station(address, url=location, name=channel.name)
@@ -653,7 +653,7 @@ class ZoneReconcile(VolumeGuard):
         # waits (the fetch completes the channel's own url itself, waiting for the registry). A
         # start let into the lock by this release therefore reaches play() after this one does,
         # and its later generation wins there as its later token won here.
-        location = self.locations.for_a_speaker(channel.url)
+        location = self.locations.for_a_speaker(speaker_location(channel.url, name=channel.name))
         station = await master.play(
             StationRequest(
                 playback_url=channel.url,

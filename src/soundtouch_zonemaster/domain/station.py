@@ -16,9 +16,19 @@ SAYS is read by the adapter that owns the parser (``adapters/soundtouch/xmlmodel
 because the document is XML and arrives from the LAN; what it MEANS is decided here.
 """
 
+import base64
+import json
 from dataclasses import dataclass
+from urllib.parse import quote_plus, urlsplit
 
-__all__ = ["ORION_STATION_PATH", "Station", "StationRequest", "is_relative_orion_location", "station_request_from"]
+__all__ = [
+    "ORION_STATION_PATH",
+    "Station",
+    "StationRequest",
+    "is_relative_orion_location",
+    "speaker_location",
+    "station_request_from",
+]
 
 ORION_STATION_PATH = "/station"
 """The one path a location may name RELATIVE to the service's Orion adapter.
@@ -106,3 +116,35 @@ def is_relative_orion_location(location: str) -> bool:
         return False
     rest = location[len(ORION_STATION_PATH) :]
     return not rest or rest.startswith("?")
+
+
+_LEGACY_PLAYBACK_PATH = "/custom/v1/playback/"
+"""The older absolute station-document form, still stored on some speakers' presets."""
+
+_GO_JSON_ESCAPES = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026", chr(0x2028): "\\u2028", chr(0x2029): "\\u2029"}
+"""What Go's ``json.Marshal`` escapes beyond JSON itself, so the document matches AfterTouch's bytes."""
+
+
+def speaker_location(url: str, *, name: str) -> str:
+    """``url`` as a speaker may be handed it in a ``LOCAL_INTERNET_RADIO`` ContentItem.
+
+    A speaker FETCHES that location and expects a small station document naming the stream, the
+    way a preset stores it. Handed the stream itself it reads audio where it expected a document,
+    and never reaches the end: measured 2026-12-21, a zone slave opened one connection to the
+    station per join and held them all, its player grew by 2.6 MB a minute, and the box ran out of
+    memory and rebooted. So a stream URL - a library station's, or the house's own MPD stream - is
+    wrapped as the relative ``/station?data=...`` AfterTouch writes (``BuildOrionLocation``: Go's
+    JSON escaping and field order, standard base64 with padding, query-escaped), which the speaker
+    completes against its own registry. A location that already IS a station document, relative
+    or absolute, goes out unchanged.
+    """
+    if is_relative_orion_location(url):
+        return url
+    path = urlsplit(url).path
+    if path.endswith(ORION_STATION_PATH) or _LEGACY_PLAYBACK_PATH in path:
+        return url
+    payload = json.dumps({"name": name, "imageUrl": "", "streamUrl": url}, separators=(",", ":"), ensure_ascii=False)
+    for char, escaped in _GO_JSON_ESCAPES.items():
+        payload = payload.replace(char, escaped)
+    encoded = base64.b64encode(payload.encode("utf-8")).decode("ascii")
+    return f"{ORION_STATION_PATH}?data={quote_plus(encoded, safe='')}"

@@ -20,16 +20,20 @@ already in standby when the service started has never sent us a frame, and its w
 """
 
 import asyncio
+import base64
 import contextlib
 import gc
+import html
 import itertools
 import json
 import os
+import re
 import signal
 import socket
 import sqlite3
 import threading
 import time
+import urllib.parse
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
 from functools import partial
@@ -344,6 +348,27 @@ def _options(
 def _preset(url: str, name: str) -> str:
     """One preset as a speaker stores it: the ContentItem the master already knows how to read."""
     return station_content_item(url=url, name=name)
+
+
+def _stream_of(location: str) -> str:
+    """The stream a location a box was handed names: read out of a ``/station?data=`` document.
+
+    A box is never handed a stream itself (``domain.station.speaker_location``): it fetches the
+    location as a station document, and a stream read that way never ends. So a test asking WHICH
+    station a box got reads the stream out of the document, the way the box's service does.
+    """
+    query = urllib.parse.urlsplit(location).query
+    blob = urllib.parse.parse_qs(query).get("data", [""])[0]
+    if not blob:
+        return location
+    return str(json.loads(base64.b64decode(blob, validate=True))["streamUrl"])
+
+
+def _stream_in(body: str) -> str:
+    """The stream named by the ``location`` of the ContentItem in one ``/select`` body."""
+    found = re.search(r'location="([^"]*)"', body)
+    assert found is not None, f"no location in {body[:120]}"
+    return _stream_of(html.unescape(found.group(1)))
 
 
 def _store_of(options: ServiceOptions) -> SqlHouseStore:
@@ -2819,7 +2844,7 @@ async def test_double_tapping_thumbs_down_takes_that_box_out_and_leaves_it_playi
 
         await eventually(lambda: STUDIO_IP not in _slaves(service), "the studio left the zone")
         await eventually(lambda: world.studio.played != [], "and played a station of its own")
-        assert world.studio.played[0] == f"{world.station_url}?c=1", "the one it was on"
+        assert _stream_of(world.studio.played[0]) == f"{world.station_url}?c=1", "the one it was on"
         assert world.studio.forwarded == [], "not one selection went back to the master"
         assert world.studio.zone_master is None, "it is nobody's slave any more"
         paths = world.studio.paths()
@@ -2898,7 +2923,9 @@ async def test_a_box_on_its_own_that_dials_one_of_its_presets_is_sent_that_chann
         await eventually(lambda: world.studio.echoes > before, "it was sent channel 2 and echoed it")
         await asyncio.sleep(3 * options.dial_window_s)
 
-        channel_2 = [body for body in world.studio.bodies_for("/select") if f"{world.station_url}?c=2" in body]
+        channel_2 = [
+            body for body in world.studio.bodies_for("/select") if _stream_in(body) == f"{world.station_url}?c=2"
+        ]
         assert len(channel_2) == 1, f"one /select of channel 2, not {len(channel_2)}"
         assert _playing(service).endswith("?c=1"), "and the house stayed where it was"
 
@@ -2966,7 +2993,7 @@ async def test_a_box_that_is_out_of_multiroom_dials_for_itself_and_leaves_the_ho
         await _press_preset(world.studio, STUDIO_ID, 3)
 
         await eventually(lambda: len(world.studio.bodies_for("/select")) > on_its_own, "it dialled 13 for itself")
-        assert f'location="{world.station_url}?c=13"' in world.studio.bodies_for("/select")[-1]
+        assert _stream_in(world.studio.bodies_for("/select")[-1]) == f"{world.station_url}?c=13"
         assert _playing(service).endswith("?c=1"), "and the house is still on the channel it was on"
 
     assert _state_of(options).channel != "13", (
@@ -6684,9 +6711,49 @@ async def test_a_box_out_of_multiroom_dials_a_library_station_for_itself(world: 
                 await asyncio.sleep(0.1)
 
             await eventually(lambda: len(world.studio.bodies_for("/select")) > on_its_own, "it dialled for itself")
-            assert f'location="{stations.url("/mp3")}"' in world.studio.bodies_for("/select")[-1]
+            assert _stream_in(world.studio.bodies_for("/select")[-1]) == stations.url("/mp3")
             assert _station_url(service) == world.station_url, "and the house is still on its channel"
     assert _state_of(options).channel is None
+
+
+async def test_no_box_is_ever_handed_a_stream_where_it_expects_a_station_document(world: World, tmp_path: Path) -> None:
+    """Slaves shown the zone's library station, and a box dialling one alone, get ``/station?data=``.
+
+    A box FETCHES the location of a station it is shown and reads it as a station document.
+    Handed the stream itself it never reaches the end: measured 2026-12-21, a slave held one
+    connection to the station per join, ran out of memory and rebooted.
+    """
+    options = _options(world, tmp_path, dial_window_s=0.5)
+    logs: list[str] = []
+    with serve_stations() as stations:
+        _with_library(options, tmp_path, _rock(stations, "/mp3"))
+        async with _running(options, logs, ports=_library_ports()) as service:
+            await _both_wake(world)
+            await _dial(world, "2111")
+            await eventually(lambda: _station_url(service) == stations.url("/mp3"), "the zone plays 2111")
+            await eventually(
+                lambda: any(stations.url("/mp3") in _streams_shown(box) for box in (world.studio, world.hallway)),
+                "the slaves were shown 2111",
+            )
+            await _double_tap_key(STUDIO_IP, KeyName.THUMBS_DOWN)
+            await eventually(lambda: STUDIO_IP not in _slaves(service), "the studio left the zone")
+            await eventually(lambda: world.studio.bodies_for("/select") != [], "and got the zone's station")
+
+    handed = [
+        body
+        for box in (world.studio, world.hallway)
+        for path in ("/masterMsg", "/select")
+        for body in box.bodies_for(path)
+        if "location=" in body
+    ]
+    assert handed, "the test saw what the boxes were handed"
+    raw = [body for body in handed if re.search(r'location="(?:[^"]*/)?station\?data=', body) is None]
+    assert raw == [], f"a box was handed a location that is no station document: {raw[0][:160] if raw else ''}"
+
+
+def _streams_shown(box: FakeSpeaker) -> list[str]:
+    """The streams named by every selection the master pushed at this slave."""
+    return [_stream_in(body) for body in box.bodies_for("/masterMsg") if "location=" in body]
 
 
 async def test_a_box_switched_out_is_handed_the_library_station_only_after_hearing_it_again(
@@ -6704,9 +6771,10 @@ async def test_a_box_switched_out_is_handed_the_library_station_only_after_heari
             asked = len(stations.asked)
             await _double_tap_key(STUDIO_IP, KeyName.THUMBS_DOWN)
             await eventually(lambda: STUDIO_IP not in _slaves(service), "the studio left the zone")
-            heard = f'location="{stations.url("/gone-quiet")}"'
+            heard = stations.url("/gone-quiet")
             await eventually(
-                lambda: any(heard in body for body in world.studio.bodies_for("/select")), "it was handed 2111"
+                lambda: any(_stream_in(body) == heard for body in world.studio.bodies_for("/select")),
+                "it was handed 2111",
             )
             assert "/gone-quiet" in stations.asked[asked:], "asked again at the hand-over"
 
@@ -6765,7 +6833,7 @@ async def test_a_house_dial_does_not_wait_for_the_hand_over_s_asking(world: Worl
                 "the hand-over saw the house move",
                 timeout=20.0,
             )
-            assert not any(stations.url("/late-mp3") in body for body in world.studio.bodies_for("/select"))
+            assert not any(_stream_in(body) == stations.url("/late-mp3") for body in world.studio.bodies_for("/select"))
 
 
 async def test_a_number_dialled_while_a_library_station_is_asked_wins(world: World, tmp_path: Path) -> None:
@@ -6862,9 +6930,10 @@ async def test_a_next_in_the_zone_does_not_step_from_a_box_s_own_pending_library
             await _tap_key(HALLWAY_IP, KeyName.NEXT_TRACK)
             await eventually(lambda: _station_url(service) == f"{world.station_url}?c=12", "the zone stepped 1 to 12")
             assert any("stepped +1: 1 to 12" in line for line in logs)
-            late = f'location="{stations.url("/late-mp3")}"'
+            late = stations.url("/late-mp3")
             await eventually(
-                lambda: any(late in body for body in world.studio.bodies_for("/select")), "the studio plays its 2111"
+                lambda: any(_stream_in(body) == late for body in world.studio.bodies_for("/select")),
+                "the studio plays its 2111",
             )
             assert _station_url(service) != stations.url("/mp3"), "the zone never stepped along the shelf"
     assert _state_of(options).channel == "12"
@@ -7246,7 +7315,7 @@ async def test_a_box_out_of_multiroom_after_a_restart_gets_the_station_the_resta
             await eventually(lambda: STUDIO_IP not in _slaves(service), "the studio left the zone")
             await eventually(lambda: world.studio.bodies_for("/select") != [], "and got a station of its own")
             selected = world.studio.bodies_for("/select")[-1]
-            assert f'location="{stations.url("/aac")}"' in selected, "the one that gave audio"
+            assert _stream_in(selected) == stations.url("/aac"), "the one that gave audio"
 
 
 async def test_a_stalled_station_falls_back_once_library_no_audio_s_is_up(world: World, tmp_path: Path) -> None:
