@@ -9,7 +9,24 @@ import { hide as hideToast } from "./toast.js";
 import { powerButton } from "./views/controls.js";
 import { soon } from "./views/overlay.js";
 
-const TAB_OF_SCREEN = { main: "main", speakers: "speakers" };
+// The bottom bar's tabs, in its order; a swipe across a phone's screen goes through them the same way.
+// Every screen but these two belongs to the browse tab.
+export const TABS = [
+  { name: "main", href: "#/", icon: "radio", label: "nav.playing" },
+  { name: "browse", href: "#/browse", icon: "grid", label: "nav.browse" },
+  { name: "speakers", href: "#/speakers", icon: "speaker", label: "nav.speakers" },
+];
+
+export function tabOf(screen) {
+  return TABS.some((one) => one.name === screen) ? screen : "browse";
+}
+
+let entering = null; // the side the next screen comes in from, after a swipe
+
+/** The next screen mounted comes in from ``side`` ("left" or "right"), as the finger moved it. */
+export function enterFrom(side) {
+  entering = side;
+}
 
 // A fresh root for screen ``name``; ``alive()`` turns false once another screen replaced it, so an
 // answer that arrives late never paints over the screen the person moved on to. A "Not integrated
@@ -17,7 +34,8 @@ const TAB_OF_SCREEN = { main: "main", speakers: "speakers" };
 export function mount(name) {
   hideToast();
   document.body.dataset.screen = name;
-  const root = el("div", { class: `view view-${name}` });
+  const root = el("div", { class: entering ? `view view-${name} enter-from-${entering}` : `view view-${name}` });
+  entering = null;
   replace(document.getElementById("app"), root);
   paintChrome();
   window.scrollTo(0, 0);
@@ -89,23 +107,18 @@ export function heart(marks, line) {
   return button;
 }
 
-function tab(href, name, iconName, label) {
-  const active = TAB_OF_SCREEN[document.body.dataset.screen] ?? "browse";
-  return el("a", { class: "tab", href, "aria-current": active === name ? "page" : false }, icon(iconName), el("span", {}, label));
+function tab({ href, name, icon: iconName, label }) {
+  const active = tabOf(document.body.dataset.screen);
+  return el("a", { class: "tab", href, "aria-current": active === name ? "page" : false }, icon(iconName), el("span", {}, t(label)));
 }
 
 export function paintChrome() {
-  replace(
-    document.getElementById("tabs"),
-    tab("#/", "main", "radio", t("nav.playing")),
-    tab("#/browse", "browse", "grid", t("nav.browse")),
-    tab("#/speakers", "speakers", "speaker", t("nav.speakers")),
-  );
+  replace(document.getElementById("tabs"), ...TABS.map(tab));
+  // The tablet shows the speakers in its own column, so its rail leads to the other two tabs only.
   replace(
     document.getElementById("rail"),
     powerButton("power power-rail"),
-    tab("#/", "main", "radio", t("nav.playing")),
-    tab("#/browse", "browse", "grid", t("nav.browse")),
+    ...TABS.filter((one) => one.name !== "speakers").map(tab),
     soon({ class: "tab tab-books" }, icon("book"), el("span", {}, t("nav.books"))),
     soon({ class: "tab tab-phone" }, icon("phone"), el("span", {}, t("nav.phone"))),
     el("div", { class: "rail-lang" }, langChip()),

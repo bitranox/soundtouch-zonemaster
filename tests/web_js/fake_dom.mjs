@@ -87,26 +87,41 @@ export class FakeNode {
     this.attributes.delete(name);
   }
 
-  addEventListener(type, listener) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  // A listener added with ``{ capture: true }`` hears a click on its way down, before the element
+  // clicked and its parents hear it on the way up.
+  addEventListener(type, listener, options = {}) {
+    const key = options.capture ? `capture:${type}` : type;
+    this.listeners.set(key, [...(this.listeners.get(key) ?? []), listener]);
   }
 
-  // Any other event a script listens for (pointerdown, pointerup, contextmenu), stamped like a
-  // click; answers whether a listener prevented its default.
-  fire(type) {
+  // Any other event a script listens for (pointerdown, touchstart, contextmenu), stamped like a click
+  // and carrying ``more`` (clientX, touches); it goes up through the element's parents, as a
+  // browser's does. Answers whether a listener prevented its default.
+  fire(type, more = {}) {
     let prevented = false;
-    const event = { target: this, timeStamp: clock, preventDefault: () => (prevented = true) };
-    for (const listener of this.listeners.get(type) ?? []) listener(event);
+    const event = { target: this, timeStamp: clock, preventDefault: () => (prevented = true), ...more };
+    for (let node = this; node; node = node.parentNode) for (const listener of node.listeners.get(type) ?? []) listener(event);
     return prevented;
   }
 
   // A disabled button gets no click, as in a browser. A browser counts the taps of one place in
   // ``detail``; Enter or the space bar on a button is a click as well, one with ``detail`` 0. The
-  // click goes up through the element's parents, as a browser's does.
+  // click comes down through the element's parents to their capturing listeners, then goes up
+  // through them, as a browser's does; a listener that stops it ends it there.
   click(detail = 1) {
     if (this.getAttribute("disabled") !== null) return;
-    const event = { target: this, timeStamp: clock, detail };
-    for (let node = this; node; node = node.parentNode) for (const listener of node.listeners.get("click") ?? []) listener(event);
+    let stopped = false;
+    const event = { target: this, timeStamp: clock, detail, preventDefault: () => {}, stopPropagation: () => (stopped = true) };
+    const path = [];
+    for (let node = this; node; node = node.parentNode) path.push(node);
+    for (const node of [...path].reverse()) {
+      for (const listener of node.listeners.get("capture:click") ?? []) listener(event);
+      if (stopped) return;
+    }
+    for (const node of path) {
+      for (const listener of node.listeners.get("click") ?? []) listener(event);
+      if (stopped) return;
+    }
   }
 
   // A browser takes the keyboard away from a button it disables, and gives it no press.
@@ -235,6 +250,9 @@ export function installDom(answer) {
     },
   };
   globalThis.window = globalThis;
+  globalThis.innerWidth = 390; // a phone's
+  // The bar is shown unless a scenario hides it the way the tablet's stylesheet does.
+  globalThis.getComputedStyle = (node) => ({ display: node.style.display ?? "block" });
   globalThis.scrollTo = () => {};
   globalThis.addEventListener = () => {};
   globalThis.requestAnimationFrame = (frame) => setTimeout(frame, 0);

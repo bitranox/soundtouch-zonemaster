@@ -1,6 +1,7 @@
 import { loadStatus, repaint, wireRefresh } from "./house.js";
 import { startI18n } from "./i18n.js";
 import { route, startRouter, show } from "./router.js";
+import { wireSwipe } from "./swipe.js";
 import { wireToast } from "./toast.js";
 import { followHouse, renderMain, refreshStatus } from "./views/main.js";
 import { renderBrowse } from "./views/browse.js";
@@ -29,6 +30,7 @@ async function start() {
     show();
     repaint(); // the tablet's column, in the language just chosen
   });
+  wireSwipe(document.getElementById("app"));
   startRouter();
   refreshStatus();
   setInterval(() => {

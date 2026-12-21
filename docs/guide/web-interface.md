@@ -25,7 +25,8 @@ are part of that design and not built yet.
 
 On a screen at least 1000 pixels wide the page uses the width: the shelves on the left, what is
 playing and the speakers on the right. Narrower screens, an iPad in portrait included, get the
-phone layout with the tab bar at the bottom.
+phone layout with the tab bar at the bottom. There a swipe to the left goes on to the next tab
+(Playing, Browse, Speakers, then Playing again) and a swipe to the right goes back.
 
 ![Tablet layout](../images/web-interface/tablet.png)
 
@@ -208,12 +209,12 @@ page; the page cannot tell them apart.
   at 0 or at 100, the buttons change nothing for the others either.
 - **One speaker's buttons** act on that speaker alone, the way its own keys do:
 
-  | Button       | Speaker off or out of multiroom                                       | In multiroom                                      | On its own                                |
-  |--------------|-----------------------------------------------------------------------|---------------------------------------------------|-------------------------------------------|
-  | Power        | switches it on into multiroom, and a house that is off on with it     | lets it go into standby                           | switches it off                           |
-  | In multiroom | switches it on into multiroom                                         | nothing: it is already                            | takes it back into multiroom              |
-  | On its own   | plays the house's channel on it alone, switching it on                | it leaves the zone and plays that channel alone   | nothing: it is already                    |
-  | - and +      | hidden while it is off                                                | that speaker only, by `web.volume_step`           | that speaker only, by `web.volume_step`   |
+  | Button       | Speaker off or out of multiroom                                   | In multiroom                                    | On its own                              |
+  |--------------|-------------------------------------------------------------------|-------------------------------------------------|-----------------------------------------|
+  | Power        | switches it on into multiroom, and a house that is off on with it | lets it go into standby                         | switches it off                         |
+  | In multiroom | switches it on into multiroom                                     | nothing: it is already                          | takes it back into multiroom            |
+  | On its own   | plays the house's channel on it alone, switching it on            | it leaves the zone and plays that channel alone | nothing: it is already                  |
+  | - and +      | hidden while it is off                                            | that speaker only, by `web.volume_step`         | that speaker only, by `web.volume_step` |
 
   A speaker switched on from the page that has not come on 8 seconds later is named in the log. A
   speaker the service has not heard from yet is refused until it says whether it is on.

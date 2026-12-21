@@ -152,6 +152,8 @@ button {
   display: block;
   width: 100%;
   max-width: 560px;
+  /* a screen coming in from the side would widen the page for a moment; clip, unlike hidden, starts no scroll box */
+  overflow-x: clip;
   margin: 0 auto;
   padding: calc(20px + env(safe-area-inset-top, 0px)) max(20px, env(safe-area-inset-right, 0px))
     calc(var(--bar-height) + 32px + var(--safe-bottom)) max(20px, env(safe-area-inset-left, 0px));
@@ -161,6 +163,36 @@ button {
   display: flex;
   flex-direction: column;
   gap: 20px;
+}
+
+/* a screen reached by a swipe comes in from the side the finger moved it to */
+.view.enter-from-right {
+  animation: enter-from-right 180ms ease-out;
+}
+
+.view.enter-from-left {
+  animation: enter-from-left 180ms ease-out;
+}
+
+@keyframes enter-from-right {
+  from {
+    transform: translateX(32px);
+    opacity: 0.3;
+  }
+}
+
+@keyframes enter-from-left {
+  from {
+    transform: translateX(-32px);
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view.enter-from-right,
+  .view.enter-from-left {
+    animation: none;
+  }
 }
 
 .view-shelf,

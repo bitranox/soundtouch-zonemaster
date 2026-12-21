@@ -608,6 +608,61 @@ const scenarios = {
     });
     return { look, done, waiting, menuStopped: tiles[0].fire("contextmenu") };
   },
+  // A stroke across the phone's screen goes to the next tab or the one before it, round past the
+  // ends, and the screen comes in from the side the finger moved it to; a short, slanted or slow
+  // stroke, one from an edge, one on a slider, one of two fingers or one on a tablet goes nowhere. A
+  // speaker tile a stroke starts on is neither held nor tapped by it.
+  async swipeTabs() {
+    const later = heldTimers();
+    const speaker = { id: "AABBCC0000A1", name: "Room1", protected: false, state: "in_multiroom", power: "on", volume: 30 };
+    await startPage(statusOf({ house_on: true, volume: 30, volume_step: 2, speakers: [speaker] }), "#/");
+    house = () => ({ changed: true });
+    const view = () => regions.app.childNodes[0];
+    const touch = (x, y) => ({ clientX: x, clientY: y });
+    const lift = (node, [x0, y0], [x1, y1], { ms = 200, fingers = 1 } = {}) => {
+      node.fire("touchstart", { touches: Array.from({ length: fingers }, () => touch(x0, y0)) });
+      passTime(ms);
+      node.fire("touchend", { touches: [], changedTouches: [touch(x1, y1)] });
+    };
+    const stroke = async (from, to, more) => {
+      lift(view(), from, to, more);
+      show();
+      await settled();
+      return [location.hash, view().className];
+    };
+    const left = [[300, 400], [100, 410]];
+    const right = [[100, 400], [300, 390]];
+    const round = [];
+    for (const way of [left, left, left, right, right]) round.push(await stroke(...way));
+    await open("#/search");
+    const fromSearch = await stroke(...left);
+    await open("#/");
+    const none = {
+      short: (await stroke([300, 400], [260, 400]))[0],
+      slanted: (await stroke([300, 400], [200, 480]))[0],
+      slow: (await stroke(...left, { ms: 900 }))[0],
+      leftEdge: (await stroke([10, 400], [300, 400]))[0],
+      rightEdge: (await stroke([380, 400], [100, 400]))[0],
+      twoFingers: (await stroke(...left, { fingers: 2 }))[0],
+    };
+    lift(regions.app.byClass("volume-slider")[0], ...left);
+    none.slider = location.hash;
+    regions.tabs.style.display = "none";
+    none.tablet = (await stroke(...left))[0];
+    delete regions.tabs.style.display;
+    asked.length = 0;
+    const [tile] = regions.app.byClass("speaker-tile");
+    tile.fire("pointerdown", { clientX: 300, clientY: 400 });
+    tile.fire("pointermove", { clientX: 260, clientY: 402 });
+    await later.pass(600);
+    lift(tile, ...left);
+    tile.click(); // the click a browser may still send at the stroke's end, before the next screen comes
+    const onTile = { hash: location.hash, asked: askedFor() };
+    await open("#/");
+    passTime(500);
+    regions.app.byClass("speaker-tile")[0].click();
+    return { round, fromSearch, none, onTile, tapLater: askedFor() };
+  },
   // The volume slider of the house and of a speaker: a drag shows its level and keeps it across a
   // status read, quieter goes at once, louder a step of at most 10 every 0.3 s, a - or + press or a
   // new release ends a climb, and with no level there is no slider to move.

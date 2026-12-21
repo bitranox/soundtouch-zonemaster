@@ -306,6 +306,34 @@ def test_a_speaker_tile_switches_its_speaker_on_a_tap_and_plays_it_alone_on_a_ho
     assert shown["menuStopped"] is True, "a held finger opens no long-press menu"
 
 
+def test_a_swipe_goes_round_the_three_tabs_and_nothing_else_is_a_swipe(tmp_path: Path) -> None:
+    """Left is the next tab, right the one before, round past the ends; a screen under Stoebern is Stoebern."""
+    shown = _run(tmp_path, "swipeTabs")
+    came = "view view-{} enter-from-{}".format
+    assert shown["round"] == [
+        ["#/browse", came("browse", "right")],
+        ["#/speakers", came("speakers", "right")],
+        ["#/", came("main", "right")],
+        ["#/speakers", came("speakers", "left")],
+        ["#/browse", came("browse", "left")],
+    ], "left goes on to the next tab and right back, both round past the ends"
+    assert shown["fromSearch"] == ["#/speakers", came("speakers", "right")], "the search is part of Stoebern"
+    assert shown["none"] == {
+        "short": "#/",
+        "slanted": "#/",
+        "slow": "#/",
+        "leftEdge": "#/",
+        "rightEdge": "#/",
+        "twoFingers": "#/",
+        "slider": "#/",
+        "tablet": "#/",
+    }, "a tap's wobble, a scroll, a resting finger, the phone's own edge strokes, a slider, a pinch and a tablet"
+    assert shown["onTile"] == {"hash": "#/browse", "asked": []}, "a stroke over a tile neither holds nor taps it"
+    assert shown["tapLater"] == [["/api/v1/speakers/AABBCC0000A1/power", {"on": False}]], (
+        "a tap a moment after the stroke is a tap again"
+    )
+
+
 def test_a_volume_slider_goes_quieter_at_once_and_climbs_louder_in_steps(tmp_path: Path) -> None:
     """Louder never jumps: at most 10 a request, 0.3 s apart, and a press or a new release ends a climb."""
     shown = _run(tmp_path, "volumeSlide")

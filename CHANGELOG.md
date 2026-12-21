@@ -8,6 +8,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- On a phone, a swipe across the web page goes from tab to tab: to the left from Playing to Browse to
+  Speakers and round to Playing again, to the right the other way. The bottom bar stays; a slider, the
+  screen's edges and a tablet are left alone.
 - The web page plays. Play on a shelf, in the search, in the favourites, on an own channel and on the
   main screen puts the house on that number the way dialling it does, and says what came of it: the
   station that plays, the one that plays instead of a silent one, or that nothing was changed. On a
