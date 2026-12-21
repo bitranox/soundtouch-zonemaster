@@ -310,3 +310,68 @@ def test_a_hand_at_a_box_whose_level_nobody_knows_counts() -> None:
     house.channel_lost(ROOM1)
     house.channel_open(ROOM1)
     assert house.turned_by_hand(ROOM1, 2, at=20.0)
+
+
+def _put_back_at_32() -> HouseVolume:
+    """Room1 was at our zero, a hand took it to 2, and 32 is on its way to it, unreported."""
+    house = _muted_by_us()
+    house.reported(ROOM1, 2, at=11.0)
+    house.writing(ROOM1, 32, at=11.1)
+    return house
+
+
+@pytest.mark.parametrize("answered", [False, True])
+def test_a_press_our_write_went_over_is_measured_from_the_press_before_it(answered: bool) -> None:
+    house = _put_back_at_32()
+    if answered:
+        house.wrote(ROOM1, 32)
+    assert house.turned_by(ROOM1, 4, at=11.2) == 2
+    house.reported(ROOM1, 4, at=11.2)
+    assert house.turned_by(ROOM1, 6, at=11.3) == 2
+    assert house.level_of(ROOM1) == (32 if answered else 4)
+
+
+def test_a_press_after_our_write_is_measured_from_it_even_before_the_box_has_named_it() -> None:
+    assert _put_back_at_32().turned_by(ROOM1, 34, at=11.2) == 2
+
+
+def test_the_report_of_our_own_write_is_no_turn() -> None:
+    assert _put_back_at_32().turned_by(ROOM1, 32, at=11.2) == 0
+
+
+def test_a_press_our_write_went_over_steps_the_house_by_that_press() -> None:
+    house = _put_back_at_32()
+    house.wrote(ROOM1, 32)
+    house.open(ROOM1, at=11.1)
+    assert house.reported(ROOM1, 4, at=11.2) == 2
+    assert house.reported(ROOM1, 32, at=11.3) is None
+    assert house.reported(ROOM1, 34, at=11.4) == 2
+
+
+def test_a_turn_of_a_box_whose_level_nobody_knows_has_no_length() -> None:
+    assert HouseVolume().turned_by(ROOM1, 4, at=1.0) is None
+
+
+def test_what_a_box_said_before_its_channel_was_lost_is_no_starting_point() -> None:
+    house = HouseVolume()
+    house.reported(ROOM1, 30, at=1.0)
+    house.channel_lost(ROOM1)
+    house.channel_open(ROOM1)
+    house.writing(ROOM1, 40, at=2.0)
+    assert house.turned_by(ROOM1, 31, at=2.1) is None
+
+
+def test_our_write_is_out_until_the_box_reports_it_or_a_second_has_gone() -> None:
+    house = _put_back_at_32()
+    assert house.write_is_out(ROOM1, at=11.2)
+    assert not house.write_is_out(ROOM1, at=11.1 + OWN_REPORT_S + 0.01)
+    house.reported(ROOM1, 32, at=11.3)
+    assert not house.write_is_out(ROOM1, at=11.4)
+
+
+def test_an_answer_that_comes_after_the_report_takes_no_press_back() -> None:
+    house = _put_back_at_32()
+    house.reported(ROOM1, 32, at=11.2)
+    house.reported(ROOM1, 34, at=11.3)
+    house.wrote(ROOM1, 32)
+    assert house.level_of(ROOM1) == 34

@@ -114,7 +114,11 @@ class HouseVolume:
     def __init__(self) -> None:
         self._levels: dict[str, int] = {}
         self._open_until: dict[str, float] = {}
+        self._heard: dict[str, int] = {}
+        """The last level each box REPORTED, which is behind ``_levels`` while a write of ours is out."""
         self._own_writes: dict[str, _OwnWrites] = {}
+        self._reported_before_the_answer: set[str] = set()
+        """Boxes that named our last write before they answered it: what they said since is newer."""
         self._unheard: set[str] = set()
         """Boxes whose notification channel is down: what becomes of their level, nobody tells us."""
         self._unheard_since_write: set[str] = set()
@@ -145,6 +149,7 @@ class HouseVolume:
     def _forget_the_level(self, device_id: str) -> None:
         self._unheard_since_write.add(device_id)
         self._levels.pop(device_id, None)
+        self._heard.pop(device_id, None)
 
     def open(self, device_id: str, *, at: float) -> None:
         """A thumb was tapped once at this box: its next reports step the house."""
@@ -175,6 +180,7 @@ class HouseVolume:
             own = self._own_writes[device_id] = _OwnWrites()
         own.levels.append(level)
         own.last_at = at
+        self._reported_before_the_answer.discard(device_id)
         if device_id not in self._unheard:
             self._unheard_since_write.discard(device_id)
 
@@ -195,8 +201,9 @@ class HouseVolume:
         """We set this box, and it took it: its own report of that level is then no change.
 
         Known only when the box could be heard all the while: else a hand may have turned it since.
+        Nor when its report came before its answer, for a hand reported after that is newer.
         """
-        if self.heard_since_our_write(device_id):
+        if self.heard_since_our_write(device_id) and device_id not in self._reported_before_the_answer:
             self._levels[device_id] = level
 
     def reported(self, device_id: str, level: int, *, at: float) -> int | None:
@@ -205,20 +212,48 @@ class HouseVolume:
         A step is a CHANGE reported by the box whose window is open, measured from its previous
         report. A box never heard before has nothing to measure from, so its first report is only
         written down, and the next one counts. The report of a level we wrote is never a step, and
-        one of a write we have followed with another does not move the level either.
+        one of a write we have followed with another does not move the level either. Nor does a hand
+        our write has gone over: the box took our level after it, and is at that.
         """
-        if self._is_an_overtaken_write(device_id, level, at=at):
+        moved = self.turned_by(device_id, level, at=at)
+        overtaken = self._is_an_overtaken_write(device_id, level, at=at)
+        self._heard[device_id] = level
+        if overtaken:
             return None
-        previous = self._levels.get(device_id)
-        self._levels[device_id] = level
+        own = self._own_writes.get(device_id)
+        if own is None or self._levels.get(device_id) != own.levels[-1]:
+            self._levels[device_id] = level
         until = self._open_until.get(device_id)
         if until is None or at > until:
             self._open_until.pop(device_id, None)
             return None
         self._open_until[device_id] = max(until, at + RENEW_S)
-        if previous is None or previous == level:
-            return None
-        return level - previous
+        return moved or None
+
+    def turned_by(self, device_id: str, level: int, *, at: float) -> int | None:
+        """How far a hand moved the box to report this. Asked BEFORE ``reported``.
+
+        Zero for a level of ours coming back, and nothing when no level is known to measure from.
+
+        While a write of ours is unreported, the box may have been turned before it took the write or
+        after it, and the report does not say which. A hand moves a box a little at a time, so it is
+        measured from the nearer of the two: what the box last said, and what we wrote. Measured
+        from the level written alone, a 4 reported behind our 32 would be a turn of -28.
+        """
+        known = self._levels.get(device_id)
+        if self.write_is_out(device_id, at=at):
+            written = self._own_writes[device_id].levels
+            if level in written:
+                return 0
+            heard = self._heard.get(device_id)
+            if heard is not None:
+                return min(level - heard, level - written[-1], key=abs)
+        return None if known is None else level - known
+
+    def write_is_out(self, device_id: str, *, at: float) -> bool:
+        """Whether a write of ours to this box is still unreported, and not yet given up on."""
+        own = self._own_writes.get(device_id)
+        return own is not None and at <= own.last_at + OWN_REPORT_S
 
     def turned_by_hand(self, device_id: str, level: int, *, at: float) -> bool:
         """Whether a person made this report, at a box the pause took to zero. Asked BEFORE ``reported``.
@@ -233,8 +268,7 @@ class HouseVolume:
         cannot be turned lower. Nor is a level the box is known to be at already, which a mute key
         reports again.
         """
-        own = self._own_writes.get(device_id)
-        if own is not None and at <= own.last_at + OWN_REPORT_S:
+        if self.write_is_out(device_id, at=at):
             return False
         return level > 0 and level != self._levels.get(device_id)
 
@@ -260,5 +294,6 @@ class HouseVolume:
         if len(own.levels) > 1:
             return True
         del self._own_writes[device_id]
+        self._reported_before_the_answer.add(device_id)
         self._levels[device_id] = level
         return False

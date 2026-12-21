@@ -15,10 +15,9 @@ the house stopped and not where a muted stream had run on to.
 
 Somebody switching a box on, or turning up one the pause made quiet, wants to hear it, and the house
 has one stream for every room: either ends the pause for the whole house (user, 2026-12-21). The
-turned box keeps the level the hand gave it, the others get their own back,
-moved by the same step after a tapped thumb. What the service does by
-itself ends nothing: a join it tries again, the station it hands a box out of multiroom, and the
-reports of its own mutes.
+turned box comes back at its own level moved by the turn, the others at their own, moved by the same
+step after a tapped thumb. What the service does by itself ends nothing: a join it tries again, the
+station it hands a box out of multiroom, and the reports of its own mutes.
 
 The page's power button is here too: every box in the zone to standby, the way the page switches
 one off, which also ends a pause. So is the idle watch, which does the same once the house has been
@@ -32,6 +31,7 @@ import asyncio
 import time
 from typing import TYPE_CHECKING
 
+from ...domain.housevolume import stepped
 from ...domain.logfn import ERROR_KIND
 from ..errors import MpdError, StoreError
 from .preferences import PreferenceBook
@@ -61,6 +61,7 @@ class HousePause(PreferenceBook):
             if self._paused_at is not None or not self._joined:
                 return False
             self._paused_at = time.monotonic()
+            self._turned.clear()
             await self._stop_house_writes()
             await self._stop_fading()
             members = [self._speakers[device_id] for device_id in self._joined if device_id in self._speakers]
@@ -228,22 +229,47 @@ class HousePause(PreferenceBook):
         if self._paused_at is not None and device_id not in self._out_of_multiroom:
             self._end_the_pause_soon(why=f"{self._name(device_id)} was switched on")
 
-    def _a_hand_ends_the_pause(self, device_id: str, level: int, *, at: float) -> bool:
-        """A person turned a box the pause holds at zero: the pause ends and the box stays at ``level``.
+    def _a_hand_ends_the_pause(self, device_id: str, *, at: float) -> None:
+        """A person turned a box the pause holds at zero: the pause ends.
 
-        Whether it did is the answer. Its note goes at once, before the end of the pause gets the
-        lock, so nothing puts the old level over the hand. A box whose climb is still waiting (the
-        page joined it a moment ago) keeps a note, moved to the hand's level: the climb ends there.
+        How far the box was turned is ``_the_hand_moves_it``'s, for this report and the next ones.
         """
         if self._quiet_since is None or at < self._quiet_since or not self._held_by_the_pause(device_id):
-            return False
-        if self._fade_is_running(device_id):
-            self._muted[device_id] = level
-        else:
-            self._muted.pop(device_id, None)
-        self._queue_the_state()
+            return
+        self._turned.add(device_id)
         self._end_the_pause_soon(why=f"{self._name(device_id)} was turned by hand")
-        return True
+
+    def _the_hand_moves_it(self, device_id: str, level: int, turned_by: int | None, *, at: float) -> None:
+        """One report of the box whose turn ended the pause: its own level moves by what the hand did.
+
+        A held key goes on reporting while the level is on its way back, so each report is given to
+        whatever still has to be written:
+
+        - the note, while there is one: the write that is out, or still to come, ends at the note;
+        - a write of its own, when the note is gone but the box has not named our level yet: our
+          write went over this press, or was there first and the second one changes nothing. The
+          same while an earlier press still waits behind the write that is out: it is written from
+          that write's level, and would go over this one;
+        - nothing, once the box has named our level: from then on the hand moves it by itself.
+
+        A turn from a level nobody knows is taken from zero, where the pause put the box, or from
+        its own level, where it stands if it could not be muted: whichever is nearer.
+        """
+        if device_id in self._muted:
+            noted = self._muted[device_id]
+            step = min(level, level - noted, key=abs) if turned_by is None else turned_by
+            self._muted[device_id] = stepped(noted, step)
+            self._queue_the_state()
+        elif self._house_volume.write_is_out(device_id, at=at) or self._a_step_waits_behind_a_write(device_id):
+            if turned_by:
+                self._house_steps[device_id] = self._house_steps.get(device_id, 0) + turned_by
+                self._write_the_house_steps(device_id)
+        else:
+            self._turned.discard(device_id)
+
+    def _a_step_waits_behind_a_write(self, device_id: str) -> bool:
+        """Whether this box is being written and has a further step queued, to be taken from that level."""
+        return device_id in self._house_steps and device_id in self._house_targets
 
     def _end_the_pause_soon(self, *, why: str) -> None:
         """End the pause on a task of its own, with MPD going on from its place.

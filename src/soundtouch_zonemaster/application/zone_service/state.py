@@ -498,6 +498,8 @@ class ServiceState:
 
         A volume report from before it is of a hand that turned the box before the house was quiet,
         which is not a wish to end the pause."""
+        self._turned: set[str] = set()
+        """Boxes a hand turned to end the pause, until the level put back at them has settled."""
         self._mpd_paused: str | None = None
         """The MPD channel the pause holds in MPD, whose place a play of that same number goes back to."""
 
