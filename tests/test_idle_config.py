@@ -49,11 +49,18 @@ def test_the_idle_time_is_read_from_the_environment(
     assert _record(tmp_path).idle_off_min == 12.5
 
 
-@pytest.mark.parametrize("minutes", [-1.0, -0.001, math.inf, math.nan])
+@pytest.mark.parametrize(
+    ("minutes", "why"),
+    [
+        (-1.0, r"must be 0 \(never\) or more minutes, not -1\.0"),
+        (-0.001, r"must be 0 \(never\) or more minutes, not -0\.001"),
+        (math.inf, "must be finite, not inf"),
+        (math.nan, "must be finite, not nan"),
+    ],
+)
 def test_an_idle_time_that_is_no_number_of_minutes_is_refused_by_name(
-    isolated_config_layers: Path, tmp_path: Path, minutes: float
+    isolated_config_layers: Path, tmp_path: Path, minutes: float, why: str
 ) -> None:
-    refusal = r"^refused: membership\.idle_off_min must be 0 \(never\) or more minutes, not "
-    with pytest.raises(OptionsError, match=refusal) as caught:
+    with pytest.raises(OptionsError, match=rf"^refused: membership\.idle_off_min {why}$") as caught:
         _record(tmp_path, idle_off_min=minutes)
     assert caught.value.exit_code is ExitCode.REFUSED

@@ -99,7 +99,7 @@ __all__ = [
     "scoped_to_the_configured_database",
 ]
 
-_PREFERENCE_FIELDS = ("dial_window_s", "hold_threshold_s", "mpd_rewind_s", "fade_s", "consoles_allowed")
+_PREFERENCE_FIELDS = ("dial_window_s", "hold_threshold_s", "mpd_rewind_s", "fade_s", "consoles_allowed", "idle_off_min")
 """The record fields that are preferences; each one's config path IS its preference name."""
 
 _SHELF_ORDER_FIELDS = ("library_house_countries", "library_world_floor", "library_country_floor")
@@ -316,6 +316,12 @@ class ServiceOptionsInput(BaseModel):
     def _consoles_named_by_device_id(cls, value: tuple[str, ...]) -> tuple[str, ...]:
         """A typo here would allow nothing and say nothing, or allow a box nobody meant."""
         return preference_or_refuse(PreferenceName.CONSOLES, value)
+
+    @field_validator("idle_off_min")
+    @classmethod
+    def _an_idle_time_or_never(cls, value: float) -> float:
+        """Zero is never; below it there is no time to wait."""
+        return preference_or_refuse(PreferenceName.IDLE, value)
 
     @model_validator(mode="after")
     def _somewhere_for_the_database(self) -> ServiceOptionsInput:
@@ -786,9 +792,9 @@ def layered_shelf_order(configured: Mapping[str, Any]) -> ShelfOrder:
 
 
 def layered_preferences(configured: Mapping[str, Any]) -> HousePreferences:
-    """The five preferences as the config layers give them, each checked by the preference rule.
+    """The six preferences as the config layers give them, each checked by the preference rule.
 
-    What ``prefs`` lays the stored rows over. It reads only these five fields, so a host that has
+    What ``prefs`` lays the stored rows over. It reads only these six fields, so a host that has
     no bind address configured can still list and change its preferences. A field no layer sets
     takes the record's own default, read off the class so there is no second copy of it. Each
     value is first read as the service run reads it (:func:`_as_the_run_reads_it`), so the two can
@@ -806,4 +812,5 @@ def layered_preferences(configured: Mapping[str, Any]) -> HousePreferences:
         rewind_s=values["mpd_rewind_s"],
         fade_s=values["fade_s"],
         consoles_allowed=values["consoles_allowed"],
+        idle_off_min=values["idle_off_min"],
     )

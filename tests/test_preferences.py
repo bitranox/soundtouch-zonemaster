@@ -18,20 +18,23 @@ from soundtouch_zonemaster.domain.preferences import (
     value_of,
 )
 
-BASE = HousePreferences(window_s=0.8, hold_threshold_s=1.0, rewind_s=20.0, fade_s=FADE_DEFAULT_S, consoles_allowed=())
+BASE = HousePreferences(
+    window_s=0.8, hold_threshold_s=1.0, rewind_s=20.0, fade_s=FADE_DEFAULT_S, consoles_allowed=(), idle_off_min=30.0
+)
 
 
 def _row(name: str, text: str, source: str = "cli") -> PreferenceRow:
     return PreferenceRow(name=name, text=text, source=source, changed_at="2026-09-27T14:40:00+00:00")
 
 
-def test_the_five_names_are_the_config_paths() -> None:
+def test_the_six_names_are_the_config_paths() -> None:
     assert [str(name) for name in PreferenceName] == [
         "dialling.window_s",
         "dialling.hold_threshold_s",
         "mpd.rewind_s",
         "volume.fade_s",
         "membership.consoles_allowed",
+        "membership.idle_off_min",
     ]
 
 
@@ -42,6 +45,7 @@ def test_the_five_names_are_the_config_paths() -> None:
         (PreferenceName.HOLD, 2.5, "refused: the hold threshold must be between 1.0 and 2.0 s, not 2.5"),
         (PreferenceName.REWIND, -1, "refused: the mpd rewind must not be negative, not -1.0"),
         (PreferenceName.FADE, 5.5, "refused: the fade-in must be between 0.0 and 5.0 s, not 5.5"),
+        (PreferenceName.IDLE, -1, "refused: membership.idle_off_min must be 0 (never) or more minutes, not -1.0"),
         (PreferenceName.WINDOW, "fast", "refused: dialling.window_s must be a number, not str"),
         (PreferenceName.FADE, True, "refused: volume.fade_s must be a number, not bool"),
         (PreferenceName.CONSOLES, "AABBCC000012", "refused: membership.consoles_allowed must be a list, not str"),
@@ -66,7 +70,8 @@ def test_a_value_outside_what_the_preference_may_hold_is_refused_by_name(
 
 
 @pytest.mark.parametrize(
-    "name", [PreferenceName.WINDOW, PreferenceName.HOLD, PreferenceName.REWIND, PreferenceName.FADE]
+    "name",
+    [PreferenceName.WINDOW, PreferenceName.HOLD, PreferenceName.REWIND, PreferenceName.FADE, PreferenceName.IDLE],
 )
 @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf], ids=["nan", "inf", "-inf"])
 def test_a_non_finite_number_is_refused_on_every_numeric_preference(name: PreferenceName, value: float) -> None:
@@ -165,7 +170,7 @@ def test_a_row_that_cannot_be_used_is_skipped_and_the_base_applies(row: Preferen
 
 
 def test_value_of_reads_each_name_off_the_record() -> None:
-    assert [value_of(BASE, name) for name in PreferenceName] == [0.8, 1.0, 20.0, 0.8, ()]
+    assert [value_of(BASE, name) for name in PreferenceName] == [0.8, 1.0, 20.0, 0.8, (), 30.0]
 
 
 HUGE_INTEGER = "1" + "0" * 400

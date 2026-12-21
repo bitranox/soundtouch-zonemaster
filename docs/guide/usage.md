@@ -60,14 +60,14 @@ line, and work while the service runs (only `channels import` is refused then, e
 option (exit 2). They never create a database: a SQLite file that does not exist yet is refused
 with exit 2, so a mistyped path cannot answer with a new, empty house.
 
-| Command                                             | What it does                                                                   |
-|-----------------------------------------------------|--------------------------------------------------------------------------------|
-| `switch [on\|off]`                                  | shows or sets the switch                                                       |
-| `channels export --output FILE`                     | writes the channel list as a JSON document to edit                             |
-| `channels import FILE`                              | replaces the channel list with the file's (refused while the service runs)     |
-| `prefs`, `prefs set NAME VALUE`, `prefs unset NAME` | the five house preferences (see [Configuration](configuration.md#preferences)) |
-| `library status`                                    | which station library the house holds; exit 1 before the first one is loaded   |
-| `library show NUMBER`                               | the station a library number plays now; exit 1 when it plays none              |
+| Command                                             | What it does                                                                  |
+|-----------------------------------------------------|-------------------------------------------------------------------------------|
+| `switch [on\|off]`                                  | shows or sets the switch                                                      |
+| `channels export --output FILE`                     | writes the channel list as a JSON document to edit                            |
+| `channels import FILE`                              | replaces the channel list with the file's (refused while the service runs)    |
+| `prefs`, `prefs set NAME VALUE`, `prefs unset NAME` | the six house preferences (see [Configuration](configuration.md#preferences)) |
+| `library status`                                    | which station library the house holds; exit 1 before the first one is loaded  |
+| `library show NUMBER`                               | the station a library number plays now; exit 1 when it plays none             |
 
 Every command also takes `--json` or `--json-bare` (before the command name) and then prints one
 JSON envelope on stdout; the exit codes are 0 done, 1 the answer is no, 2 it could not run.

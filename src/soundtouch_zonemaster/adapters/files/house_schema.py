@@ -152,7 +152,7 @@ PREFERENCE = Table(
 )
 """One row per preference somebody SET (``domain/preferences.py``); no row means the layers decide.
 
-``value`` is JSON text, because four of the five hold a number and one a list, and a column per
+``value`` is JSON text, because one of them holds a list and the others a number, and a column per
 preference would make every new one a migration. ``changed_at`` is ISO 8601 text, or empty for a
 calibration carried over from before the table existed, whose time was never recorded."""
 

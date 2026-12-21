@@ -435,14 +435,14 @@ class ServiceState:
         allowed mid-run is not even watched until the poll comes round, 30 s in the house."""
 
     def _no_preference_read_yet(self, options: ServiceOptions) -> None:
-        """The five preferences as the options give them, before the house database has been read.
+        """The six preferences as the options give them, before the house database has been read.
 
         One group because they are one subject: what the service runs on, which stored rows decided
         it, and what has already been said about them. The rows are laid over at start
         (``PreferenceBook._take_the_preferences``), which is also where each one is first said.
         """
         self._preferences = options.preferences
-        """The five preferences the service is using: the options, with the house database's rows laid over them."""
+        """The six preferences the service is using: the options, with the house database's rows laid over them."""
         self._set_by: dict[PreferenceName, PreferenceRow] = {}
         """Which preferences a stored row decides, and that row: what the log names as the source."""
         self._preference_rows: tuple[PreferenceRow, ...] = ()

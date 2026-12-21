@@ -1,4 +1,4 @@
-"""The house's preferences: the five settings a person may change while the service runs.
+"""The house's preferences: the six settings a person may change while the service runs.
 
 Each has a default in the configuration layers, and may have a value SET in the house database -
 by a person (``prefs set``), by a calibration at a speaker, or later by the web app. A value set
@@ -66,13 +66,14 @@ PreferenceValue = float | tuple[str, ...]
 
 
 class PreferenceName(StrEnum):
-    """The five preferences, named by the config path each one's default is written under."""
+    """The six preferences, named by the config path each one's default is written under."""
 
     WINDOW = "dialling.window_s"
     HOLD = "dialling.hold_threshold_s"
     REWIND = "mpd.rewind_s"
     FADE = "volume.fade_s"
     CONSOLES = "membership.consoles_allowed"
+    IDLE = "membership.idle_off_min"
 
 
 class PreferenceSource(StrEnum):
@@ -97,13 +98,14 @@ class PreferenceRefusedError(ValueError):
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class HousePreferences:
-    """The five values the running service uses, whichever source each came from."""
+    """The six values the running service uses, whichever source each came from."""
 
     window_s: float
     hold_threshold_s: float
     rewind_s: float
     fade_s: float
     consoles_allowed: tuple[str, ...]
+    idle_off_min: float
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -141,6 +143,7 @@ _FIELD: Mapping[PreferenceName, str] = {
     PreferenceName.REWIND: "rewind_s",
     PreferenceName.FADE: "fade_s",
     PreferenceName.CONSOLES: "consoles_allowed",
+    PreferenceName.IDLE: "idle_off_min",
 }
 
 
@@ -170,6 +173,9 @@ def checked(name: PreferenceName, value: object) -> PreferenceValue:
         raise PreferenceRefusedError(message)
     if name is PreferenceName.FADE and not FADE_FLOOR_S <= number <= FADE_CEILING_S:
         message = f"refused: the fade-in must be between {FADE_FLOOR_S} and {FADE_CEILING_S} s, not {number}"
+        raise PreferenceRefusedError(message)
+    if name is PreferenceName.IDLE and number < 0:
+        message = f"refused: {name} must be 0 (never) or more minutes, not {number}"
         raise PreferenceRefusedError(message)
     return number
 
@@ -290,7 +296,8 @@ def _number(name: PreferenceName, value: object) -> float:
     try:
         number = float(value)
     except OverflowError:
-        message = f"refused: {name} is too large to be a number of seconds"
+        unit = "minutes" if name is PreferenceName.IDLE else "seconds"
+        message = f"refused: {name} is too large to be a number of {unit}"
         raise PreferenceRefusedError(message) from None
     if not math.isfinite(number):
         message = f"refused: {name} must be finite, not {number}"

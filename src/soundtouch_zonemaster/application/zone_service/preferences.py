@@ -1,19 +1,19 @@
-"""The five preferences the service runs on: the options, with the house database's rows laid over.
+"""The six preferences the service runs on: the options, with the house database's rows laid over.
 
 Seventh in the chain, above the zone and below the dialling. Above the zone because the consoles a
 person allows change who belongs in it; below the dialling because a calibration ends there and
 writes what it measured as preferences, which this class then takes in.
 
-Rewind, fade and consoles are not dialling, which is why this is a class of its own rather than
-part of the one that reads numbers: the window and the hold are two of five, and the rule that
-decides between a stored row and the configuration is the same for all of them.
+Rewind, fade, consoles and the idle time are not dialling, which is why this is a class of its own
+rather than part of the one that reads numbers: the window and the hold are two of six, and the
+rule that decides between a stored row and the configuration is the same for all of them.
 
 The house database is read again every switch poll, on a worker of its own, so a value set while
 the service runs is taken in without a restart. Each one lands at its natural point: the consoles
 at the next pass (one first allowed asks for a registry read at once, which is where watching it is
-decided, and is asked what it is playing), a fade at the next join, and a window or hold once
-nobody is dialling or holding a key - which is the dialling worker's to decide, so this only wakes
-it.
+decided, and is asked what it is playing), a fade at the next join, the idle time at the idle watch's next look,
+and a window or hold once nobody is dialling or holding a key - which is the dialling worker's to
+decide, so this only wakes it.
 """
 
 import asyncio
@@ -39,12 +39,20 @@ _KIND: Mapping[PreferenceName, str] = {
     PreferenceName.REWIND: "prefs",
     PreferenceName.FADE: "prefs",
     PreferenceName.CONSOLES: "prefs",
+    PreferenceName.IDLE: "prefs",
 }
 """The log kind each preference's line is written under; the two dialling ones keep the kind they always had."""
 
 
 def _seconds(value: PreferenceValue) -> float:
     return cast("float", value)
+
+
+def _idle(value: PreferenceValue) -> str:
+    minutes = _seconds(value)
+    if minutes == 0:
+        return "an idle house keeps its speakers on"
+    return f"an idle house switches its speakers off after {minutes:g} min"
 
 
 def _device_ids(value: PreferenceValue) -> str:
@@ -57,6 +65,7 @@ _SAID: Mapping[PreferenceName, Callable[[PreferenceValue], str]] = {
     PreferenceName.REWIND: lambda v: f"an MPD channel starts {_seconds(v):g} s back",
     PreferenceName.FADE: lambda v: f"a joining box fades in over {_seconds(v):.1f} s",
     PreferenceName.CONSOLES: lambda v: f"consoles allowed into the zone: {_device_ids(v)}",
+    PreferenceName.IDLE: _idle,
 }
 """How each preference reads in the log. The window and hold wordings are the lines the house has always printed."""
 
@@ -67,8 +76,8 @@ class WhatATakeAsks:
 
     Each worker is woken only for what it acts on, so a take that moved nothing it reads costs it
     nothing: start and every calibration take the preferences in, and a pass asked for by a fade
-    would be a pass for nothing. The rewind and the fade wake nobody - they are read where they
-    are used, and a fade reads its length once, when it starts.
+    would be a pass for nothing. The rewind, the fade and the idle time wake nobody - they
+    are read where they are used, and a fade reads its length once, when it starts.
     """
 
     dial_numbers: tuple[float, float] | None

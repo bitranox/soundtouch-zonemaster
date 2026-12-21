@@ -10848,3 +10848,25 @@ async def test_an_idle_time_of_zero_never_switches_anybody_off(world: World, tmp
         assert await service.pause()
         await asyncio.sleep(1.5)
         assert len(_slaves(service)) == 2
+
+
+async def test_an_idle_time_set_during_a_pause_holds_for_that_pause(world: World, tmp_path: Path) -> None:
+    """Changed on the page or with ``prefs set`` while the house stands paused, and taken in without a restart."""
+    options = replace(_options(world, tmp_path), idle_off_min=0.2)
+    _one_and_twelve(world, options)
+    async with _running(options, []) as service:
+        await _playing_twelve(world, service)
+        assert await service.pause()
+        await service.store.set_preferences({PreferenceName.IDLE: 0.01}, source=PreferenceSource.APP)
+        await eventually(lambda: _slaves(service) == (), "both were released", timeout=8.0)
+
+
+async def test_an_idle_time_set_to_never_during_a_pause_keeps_the_speakers_on(world: World, tmp_path: Path) -> None:
+    options = replace(_options(world, tmp_path), idle_off_min=0.05)
+    _one_and_twelve(world, options)
+    async with _running(options, []) as service:
+        await _playing_twelve(world, service)
+        assert await service.pause()
+        await service.store.set_preferences({PreferenceName.IDLE: 0.0}, source=PreferenceSource.APP)
+        await asyncio.sleep(4.5)
+        assert len(_slaves(service)) == 2

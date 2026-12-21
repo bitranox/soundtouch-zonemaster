@@ -11,7 +11,9 @@ from soundtouch_zonemaster.domain.preferences import FADE_DEFAULT_S, HousePrefer
 
 CONSOLE = "AABBCC0000A5"
 OTHER_CONSOLE = "AABBCC0000A4"
-BASE = HousePreferences(window_s=0.8, hold_threshold_s=1.0, rewind_s=20.0, fade_s=FADE_DEFAULT_S, consoles_allowed=())
+BASE = HousePreferences(
+    window_s=0.8, hold_threshold_s=1.0, rewind_s=20.0, fade_s=FADE_DEFAULT_S, consoles_allowed=(), idle_off_min=30.0
+)
 NOTHING = WhatATakeAsks(dial_numbers=None, a_pass=False, a_registry_read=False)
 
 
@@ -19,9 +21,9 @@ def test_a_take_that_moved_nothing_asks_for_nothing() -> None:
     assert what_a_take_asks(BASE, BASE, in_the_book=()) == NOTHING
 
 
-def test_the_rewind_and_the_fade_wake_nobody() -> None:
-    """Both are read where they are used, so neither is any worker's business."""
-    moved = replace(BASE, rewind_s=5.0, fade_s=FADE_DEFAULT_S + 1.0)
+def test_the_rewind_the_fade_and_the_idle_time_wake_nobody() -> None:
+    """Each is read where it is used, so none is any worker's business."""
+    moved = replace(BASE, rewind_s=5.0, fade_s=FADE_DEFAULT_S + 1.0, idle_off_min=5.0)
     assert what_a_take_asks(BASE, moved, in_the_book=()) == NOTHING
 
 

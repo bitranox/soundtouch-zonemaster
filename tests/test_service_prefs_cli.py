@@ -59,7 +59,7 @@ def _stored_by_hand(database: str, name: str, text: str) -> None:
         raw.execute("INSERT INTO preference VALUES (?, ?, 'cli', '')", (name, text))
 
 
-def test_prefs_lists_all_five_from_the_configuration_on_a_new_database(
+def test_prefs_lists_all_six_from_the_configuration_on_a_new_database(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
 ) -> None:
     assert _run(monkeypatch, "--json", "--database", str(created_by_the_service(tmp_path / "db.sqlite")), "prefs") == 0
@@ -72,6 +72,7 @@ def test_prefs_lists_all_five_from_the_configuration_on_a_new_database(
         ("mpd.rewind_s", "configuration"),
         ("volume.fade_s", "configuration"),
         ("membership.consoles_allowed", "configuration"),
+        ("membership.idle_off_min", "configuration"),
     ]
 
 

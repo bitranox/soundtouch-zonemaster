@@ -186,7 +186,7 @@ library station only from public addresses; one that points into a private netwo
 
 ## Preferences
 
-Five settings are PREFERENCES: a value may be set in the house database, where it overrides every
+Six settings are PREFERENCES: a value may be set in the house database, where it overrides every
 config layer and the command line for as long as it stays set.
 
 | Name                          | What it decides                                                 |
@@ -196,9 +196,10 @@ config layer and the command line for as long as it stays set.
 | `mpd.rewind_s`                | how far back an MPD channel starts when the house returns to it |
 | `volume.fade_s`               | how long a joining speaker's volume takes to climb back up      |
 | `membership.consoles_allowed` | the Lifestyle consoles allowed into the zone (a JSON list)      |
+| `membership.idle_off_min`     | the minutes a paused house keeps its speakers on (0: always)    |
 
 ```bash
-soundtouch-zonemaster-service prefs                                # all five, and who decides each
+soundtouch-zonemaster-service prefs                                # all six, and who decides each
 soundtouch-zonemaster-service prefs set volume.fade_s 1.5
 soundtouch-zonemaster-service prefs set membership.consoles_allowed '["AABBCC000001"]'
 soundtouch-zonemaster-service prefs unset volume.fade_s            # the config layers decide again

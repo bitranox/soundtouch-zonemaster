@@ -13,7 +13,6 @@ house never touches, are questions about the machine rather than about the optio
 refused at the CLI boundary, with the same message and the same code.
 """
 
-import math
 import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
@@ -310,13 +309,6 @@ def _volume_step_or_refuse(step: int) -> None:
         raise OptionsError(message, exit_code=ExitCode.REFUSED)
 
 
-def _idle_off_or_refuse(minutes: float) -> None:
-    """Refuse an idle time that is no number of minutes, by its config key; 0 is never."""
-    if not (math.isfinite(minutes) and minutes >= 0):
-        message = f"refused: membership.idle_off_min must be 0 (never) or more minutes, not {minutes}"
-        raise OptionsError(message, exit_code=ExitCode.REFUSED)
-
-
 def _web_or_refuse(options: ServiceOptions) -> tuple[str, ...]:
     """Refuse a web port the zone or MPD uses, then hand back the subnets written canonically."""
     tcp_port_or_refuse(options.web_port, what="the web port")
@@ -442,7 +434,9 @@ class ServiceOptions:
     unreachable_timeout_s: float = UNREACHABLE_TIMEOUT_S
     idle_off_min: float = IDLE_OFF_MIN
     """Minutes the house may be paused, or an own channel stand at its end, before every speaker in
-    multiroom is switched off; 0 means never."""
+    multiroom is switched off; 0 means never.
+
+    A preference: a value set in the house database overrides this one while it is set."""
     channel_policy: ChannelPolicy = field(default_factory=ChannelPolicy)
     """Where a speaker's notification channel is and how patiently a lost one is retried."""
     mpd_host: str = MPD_HOST
@@ -514,7 +508,7 @@ class ServiceOptions:
         MPD port is checked between the window and the hold threshold, for that reason: it
         arrived with M3a, and putting it anywhere else would change which refusal an option
         set with two faults reports. The rewind, the fade-in and the consoles arrived later
-        still, so they are checked after the ones above them. The five preference bounds
+        still, so they are checked after the ones above them. The preference bounds
         themselves live in one place, ``domain/preferences.py``, so a value can never be legal
         from one source and refused from the other.
 
@@ -546,7 +540,7 @@ class ServiceOptions:
         _hold(self, "web_host_names", host_names_or_refuse(self.web_host_names))
         _hold(self, "web_bind_ip", _listen_address_or_refuse(self.web_bind_ip))
         _volume_step_or_refuse(self.web_volume_step)
-        _idle_off_or_refuse(self.idle_off_min)
+        preference_or_refuse(PreferenceName.IDLE, self.idle_off_min)
 
     @property
     def shelf_order(self) -> ShelfOrder:
@@ -586,11 +580,12 @@ class ServiceOptions:
 
     @property
     def preferences(self) -> HousePreferences:
-        """The five preferences as the options give them: what the house database's rows are laid over."""
+        """The six preferences as the options give them: what the house database's rows are laid over."""
         return HousePreferences(
             window_s=self.dial_window_s,
             hold_threshold_s=self.hold_threshold_s,
             rewind_s=self.mpd_rewind_s,
             fade_s=self.fade_s,
             consoles_allowed=self.consoles_allowed,
+            idle_off_min=self.idle_off_min,
         )

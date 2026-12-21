@@ -252,23 +252,23 @@ from anywhere else.
 The page reads the house and changes it through a small JSON API, which a script on an allowed
 computer can use too.
 
-| Request                                                       | Answer                                                                                            |
-|---------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
+| Request                                                       | Answer                                                                                                       |
+|---------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------|
 | `GET /api/v1/status`                                          | the library, whether the house is on and paused, what it is on, the speakers, the volume, the page languages |
-| `GET /api/v1/shelves`                                         | the shelf tiles: `styles` and `countries`, each with its number and station count                 |
-| `GET /api/v1/shelves/{style or country}/{key}`                | one page of a shelf; `?only=` narrows it, `?after=` pages on                                      |
-| `GET /api/v1/search?q=...`                                    | up to 30 stations                                                                                 |
-| `GET /api/v1/channels`                                        | the house's own channels                                                                          |
-| `GET /api/v1/favourites`                                      | the favourites, in the order they were starred                                                    |
-| `PUT` or `DELETE /api/v1/favourites/{station}/{kind}/{key}`   | star or unstar a station on that shelf (204)                                                      |
-| `POST /api/v1/play` with `{"number": "2111"}`                 | what came of it, see below                                                                        |
-| `POST /api/v1/step` with `{"steps": 1}` or `{"steps": -1}`    | what came of it, see below                                                                        |
-| `POST /api/v1/pause` with `{}`                                | `{"changed": true}`, or false when no speaker was in multiroom to pause                           |
-| `POST /api/v1/off` with `{}`                                  | `{"changed": true}`, or false when no speaker was in multiroom to switch off                      |
-| `POST /api/v1/volume` with `{"step": 2}`, -10 to 10 and not 0 | 204; the speakers follow on their own                                                             |
-| `POST /api/v1/speakers/{id}/power` with `{"on": true}`        | `{"changed": true}`, or false when the speaker was already so                                     |
-| `POST /api/v1/speakers/{id}/mode` with `{"mode": "alone"}`    | the same; the mode is `multiroom` or `alone`                                                      |
-| `POST /api/v1/speakers/{id}/volume` with `{"step": 2}`        | 204; that speaker alone, -10 to 10 and not 0                                                      |
+| `GET /api/v1/shelves`                                         | the shelf tiles: `styles` and `countries`, each with its number and station count                            |
+| `GET /api/v1/shelves/{style or country}/{key}`                | one page of a shelf; `?only=` narrows it, `?after=` pages on                                                 |
+| `GET /api/v1/search?q=...`                                    | up to 30 stations                                                                                            |
+| `GET /api/v1/channels`                                        | the house's own channels                                                                                     |
+| `GET /api/v1/favourites`                                      | the favourites, in the order they were starred                                                               |
+| `PUT` or `DELETE /api/v1/favourites/{station}/{kind}/{key}`   | star or unstar a station on that shelf (204)                                                                 |
+| `POST /api/v1/play` with `{"number": "2111"}`                 | what came of it, see below                                                                                   |
+| `POST /api/v1/step` with `{"steps": 1}` or `{"steps": -1}`    | what came of it, see below                                                                                   |
+| `POST /api/v1/pause` with `{}`                                | `{"changed": true}`, or false when no speaker was in multiroom to pause                                      |
+| `POST /api/v1/off` with `{}`                                  | `{"changed": true}`, or false when no speaker was in multiroom to switch off                                 |
+| `POST /api/v1/volume` with `{"step": 2}`, -10 to 10 and not 0 | 204; the speakers follow on their own                                                                        |
+| `POST /api/v1/speakers/{id}/power` with `{"on": true}`        | `{"changed": true}`, or false when the speaker was already so                                                |
+| `POST /api/v1/speakers/{id}/mode` with `{"mode": "alone"}`    | the same; the mode is `multiroom` or `alone`                                                                 |
+| `POST /api/v1/speakers/{id}/volume` with `{"step": 2}`        | 204; that speaker alone, -10 to 10 and not 0                                                                 |
 
 A `POST` must say `Content-Type: application/json`. For example, from a computer on an allowed
 network:

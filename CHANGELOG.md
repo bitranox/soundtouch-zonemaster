@@ -10,7 +10,8 @@ All notable changes to this project are documented here. The format follows
 
 - `membership.idle_off_min` (default 30 minutes, 0 never): a house paused from the page, or on a
   music channel that played to its end, for that long switches every speaker in multiroom off, the
-  way the page's power button does.
+  way the page's power button does. It is a preference like the other five: `prefs set
+  membership.idle_off_min 45` changes it while the service runs, also during a pause.
 - `POST /api/v1/pause` and `POST /api/v1/off` in the page's JSON API, `paused` in its status, and the
   play and step outcome `stopped` for one that a pause or a power off ended.
 

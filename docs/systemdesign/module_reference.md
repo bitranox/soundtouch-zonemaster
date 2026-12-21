@@ -377,9 +377,9 @@ target that is not a regular file (`/dev/stdout`, a FIFO, a link to a device) is
 **channels import** `PATH`: replace the channel list with a file's. Opens WITH the writer lock, so
 it is refused (exit 1) while the service holds it.
 
-**prefs**: every one of the five house preferences (`dialling.window_s`,
-`dialling.hold_threshold_s`, `mpd.rewind_s`, `volume.fade_s`, `membership.consoles_allowed`), its
-value, and whether a config layer or a stored row is deciding it. Opens the database without the
+**prefs**: every one of the six house preferences (`dialling.window_s`,
+`dialling.hold_threshold_s`, `mpd.rewind_s`, `volume.fade_s`, `membership.consoles_allowed`,
+`membership.idle_off_min`), its value, and whether a config layer or a stored row is deciding it. Opens the database without the
 writer lock, like `switch`. "configuration" means the config layers plus any `--set`: `prefs` cannot
 see the flags a service was started with (`--allow-console`, `--dial-window-s`, `--mpd-rewind-s`),
 so for a service started with one of those, the value it runs on is that flag's unless a stored row

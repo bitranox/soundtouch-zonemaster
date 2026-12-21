@@ -56,5 +56,7 @@ unreachable_timeout_s = 900.0
 # often lasts longer than half an hour.
 # Consequence of lowering it too far: a pause somebody meant to come back to switches the speakers
 # off before they do, and each has to be switched on again.
+# A preference: a value set on the web page or with `prefs set membership.idle_off_min` beats this
+# one, without a restart, until it is unset.
 #   env: SOUNDTOUCH_ZONEMASTER___MEMBERSHIP__IDLE_OFF_MIN
 idle_off_min = 30.0

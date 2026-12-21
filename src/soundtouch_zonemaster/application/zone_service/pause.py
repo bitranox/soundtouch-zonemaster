@@ -107,15 +107,17 @@ class HousePause(PreferenceBook):
 
         Idle is paused, or an own channel stopped at its end: either way the boxes stand on and play
         nothing. The clock of a pause starts when it began; that of an ended channel when the watch
-        first saw it ended. ``idle_off_min`` of 0 is never, and the watch then does not run at all.
+        first saw it ended. An idle time of 0 is never. It is a preference, read again at every look,
+        so a change - to or from never included - holds from the next one.
         """
-        idle_s = self.options.idle_off_min * 60
-        if idle_s <= 0:
-            return
-        look_s = min(IDLE_LOOK_S, idle_s / 4)
         ran_out_since: float | None = None
         while True:
-            await asyncio.sleep(look_s)
+            idle_s = self._preferences.idle_off_min * 60
+            await asyncio.sleep(min(IDLE_LOOK_S, idle_s / 4) if idle_s > 0 else IDLE_LOOK_S)
+            idle_s = self._preferences.idle_off_min * 60
+            if idle_s <= 0:
+                ran_out_since = None
+                continue
             now = time.monotonic()
             ran_out_since = (ran_out_since or now) if await self._own_channel_ran_out() else None
             since = self._paused_at if self._paused_at is not None else ran_out_since
