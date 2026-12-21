@@ -9967,8 +9967,12 @@ async def test_a_page_volume_step_while_paused_moves_the_level_the_pause_ends_on
         await eventually(lambda: (world.studio.volume, world.hallway.volume) == (32, 32), "both at the moved level")
 
 
-async def test_a_box_switched_on_while_the_house_is_paused_joins_muted(world: World, tmp_path: Path) -> None:
-    options = _options(world, tmp_path)
+@pytest.mark.parametrize("fade_s", [0.0, 0.8], ids=["no fade", "a fade"])
+async def test_a_box_switched_on_while_the_house_is_paused_joins_muted(
+    world: World, tmp_path: Path, fade_s: float
+) -> None:
+    """Never heard until the pause ends: no step of a climb, and no level put back in one write."""
+    options = replace(_options(world, tmp_path), fade_s=fade_s)
     _one_and_twelve(world, options)
     async with _running(options, []) as service:
         await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
@@ -9979,9 +9983,47 @@ async def test_a_box_switched_on_while_the_house_is_paused_joins_muted(world: Wo
         await eventually(lambda: len(joins(world.hallway)) == 1, "the hallway was taken in")
         await asyncio.sleep(MUTE_HOLD_S + options.fade_s + 0.3)  # a whole fade, had one climbed
         assert world.hallway.volume == 0, "it stays as quiet as the house"
+        assert set(world.hallway.volumes) == {0}, f"heard while paused: {world.hallway.volumes}"
 
         await service.play("12")
         await eventually(lambda: (world.studio.volume, world.hallway.volume) == (30, 30), "both put back")
+
+
+async def test_a_pause_in_the_middle_of_a_fade_stops_the_climb_at_zero(world: World, tmp_path: Path) -> None:
+    """A box climbing back after its join goes quiet with the house, and no later step of it is heard."""
+    options = replace(_options(world, tmp_path), fade_s=2.0)
+    _one_and_twelve(world, options)
+    async with _running(options, []) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: _faded_back(world.studio, 30), "the studio joined and faded back up")
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
+        await eventually(lambda: any(0 < level < 30 for level in world.hallway.volumes), "the hallway climbs")
+        climbed = len(world.hallway.volumes)
+
+        assert await service.pause()
+        await eventually(lambda: world.hallway.volume == 0, "the hallway went quiet with the house")
+        quiet_at = len(world.hallway.volumes)
+        await asyncio.sleep(options.fade_s + 0.5)  # the rest of the climb, had it gone on
+
+        assert world.hallway.volumes[quiet_at:] == [], "no step of the climb after the pause"
+        assert 30 not in world.hallway.volumes[climbed:], "the cut climb was not put back first, not even for a moment"
+        await service.play("12")
+        await eventually(lambda: (world.studio.volume, world.hallway.volume) == (30, 30), "both put back")
+
+
+async def test_a_step_inside_a_paused_music_channel_ends_the_pause(world: World, tmp_path: Path) -> None:
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _radio_and_mpd(world, tmp_path, fake)
+        async with _running(options, []) as service:
+            await _on_the_mpd_channel(world, service)
+            await eventually(lambda: _faded_back(world.studio, 30) and _faded_back(world.hallway, 30), "both up")
+            assert await service.pause()
+            await eventually(lambda: (world.studio.volume, world.hallway.volume) == (0, 0), "both quiet")
+
+            assert (await service.step(1)).outcome is PlayOutcome.STEPPED
+
+            await eventually(lambda: (world.studio.volume, world.hallway.volume) == (30, 30), "both put back")
+            assert not (await service.page_status()).paused
 
 
 async def test_a_pause_with_nobody_in_the_zone_changes_nothing(world: World, tmp_path: Path) -> None:
