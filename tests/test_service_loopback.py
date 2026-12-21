@@ -10944,12 +10944,48 @@ async def test_a_setting_the_rule_refuses_is_not_stored(world: World, tmp_path: 
         store.close()
 
 
+async def test_a_setting_the_database_does_not_take_in_time_is_answered_busy_within_the_bound(
+    world: World, tmp_path: Path
+) -> None:
+    logs: list[str] = []
+    async with _running_on_a_slow_store(_options(world, tmp_path), logs, stall_s=0.0) as (service, store):
+        await _up(logs)
+        held = threading.Event()
+        store.gates["set_preferences"] = held
+        try:
+            asked = asyncio.create_task(service.set_setting(PreferenceName.IDLE, 45, asked_by=PEER))
+            done, _ = await asyncio.wait({asked}, timeout=PAGE_READ_BOUND_S + 1.0)
+            assert asked in done, "the page is answered within the bound, the database or not"
+            assert isinstance(asked.exception(), TimeoutError)
+        finally:
+            held.set()
+
+
+async def test_an_idle_time_set_to_never_just_before_it_runs_out_keeps_the_speakers_on(
+    world: World, tmp_path: Path
+) -> None:
+    """Set while the watch sleeps on its look; the look after it must read the new time, not the old.
+
+    The look is a quarter of the idle time, so the change at 2.9 of 3 seconds lands inside the sleep
+    that ends at the switch-off in most runs, and never makes a correct watch switch anybody off.
+    """
+    options = replace(_options(world, tmp_path), idle_off_min=0.05)
+    _one_and_twelve(world, options)
+    async with _running(options, []) as service:
+        await _playing_twelve(world, service)
+        assert await service.pause()
+        await asyncio.sleep(2.9)
+        await service.set_setting(PreferenceName.IDLE, 0, asked_by=PEER)
+        await asyncio.sleep(1.5)
+        assert len(_slaves(service)) == 2
+
+
 async def test_the_page_lets_a_console_into_the_house_and_out_again(world: World, tmp_path: Path) -> None:
     options = replace(_options(world, tmp_path), registry_poll_s=30.0, switch_poll_s=30.0)
     async with _running(options, []) as service:
         await eventually(lambda: bool(service.settings().consoles), "the registry named the console")
-        (console,) = service.settings().consoles
-        assert (console.device_id, console.allowed) == (CONSOLE_ID, False)
+        consoles = service.settings().consoles
+        assert [(one.device_id, one.allowed) for one in consoles] == [(CONSOLE_ID, False)], "the console alone"
         settings = await service.set_setting(PreferenceName.CONSOLES, [CONSOLE_ID], asked_by=PEER)
         assert [known.allowed for known in settings.consoles] == [True]
         async with asyncio.timeout(10.0):  # far under the registry poll, which would let it in too
