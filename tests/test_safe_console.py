@@ -13,6 +13,7 @@ guard against is the line somebody adds next.
 
 import io
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -149,7 +150,7 @@ class TestNoModuleBypassesTheAdapter:
             for path in sorted(PKG.rglob("*.py"))
             if path.name != "safe_console.py"
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
-            if "Console(" in line and "safe_stream" not in line
+            if re.search(r"(?<![A-Za-z0-9_])Console\(", line) and "safe_stream" not in line
         ]
         assert not offenders, f"wrap the writer with safe_console.safe_stream(sys.stdout): {offenders}"
 
