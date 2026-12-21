@@ -259,6 +259,9 @@ class StoreWorker:
             functools.partial(self._store.set_preferences, dict(values), source=source), what="set_preferences"
         )
 
+    def unset_preference(self, name: PreferenceName) -> asyncio.Future[PreferenceRow | None]:
+        return self._write(functools.partial(self._store.unset_preference, name), what="unset_preference")
+
     async def load_alarm_book(self, *, since: date) -> AlarmBook:
         return await self._run(functools.partial(self._store.load_alarm_book, since=since))
 

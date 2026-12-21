@@ -99,7 +99,12 @@ from soundtouch_zonemaster.domain.library import MAX_BAD_FRACTION
 from soundtouch_zonemaster.domain.logfn import ERROR_KIND
 from soundtouch_zonemaster.domain.longpress import HOLD_THRESHOLD_DEFAULT_S
 from soundtouch_zonemaster.domain.membership import UNREACHABLE_TIMEOUT_S, WAKE_WINDOW_S
-from soundtouch_zonemaster.domain.preferences import FADE_DEFAULT_S, PreferenceName, PreferenceSource
+from soundtouch_zonemaster.domain.preferences import (
+    FADE_DEFAULT_S,
+    PreferenceName,
+    PreferenceRefusedError,
+    PreferenceSource,
+)
 from soundtouch_zonemaster.domain.presses import CONFIRM_BACK_WINDOW_S
 from soundtouch_zonemaster.domain.state import Place, ZoneState
 from soundtouch_zonemaster.domain.webaccess import PageAddress
@@ -128,6 +133,7 @@ if TYPE_CHECKING:
     from soundtouch_zonemaster.domain.alarm import Alarm, AlarmBook, AlarmDay
     from soundtouch_zonemaster.domain.browse import SearchHit, ShelfFilter, ShelfPage, ShelfSummary
     from soundtouch_zonemaster.domain.favourites import Favourite, FavouriteRow
+    from soundtouch_zonemaster.domain.housesettings import HouseSetting, HouseSettings
     from soundtouch_zonemaster.domain.library import LibraryPick, LibraryReport, LibraryStatus, Shelf, ShelfOrder
     from soundtouch_zonemaster.domain.logfn import LogFn
     from soundtouch_zonemaster.domain.preferences import PreferenceRow, PreferenceValue
@@ -10870,3 +10876,84 @@ async def test_an_idle_time_set_to_never_during_a_pause_keeps_the_speakers_on(wo
         await service.store.set_preferences({PreferenceName.IDLE: 0.0}, source=PreferenceSource.APP)
         await asyncio.sleep(4.5)
         assert len(_slaves(service)) == 2
+
+
+async def _up(logs: list[str]) -> None:
+    """Wait until the service has read its database, before which there is no page to ask from."""
+    await eventually(lambda: any(line.startswith("switch: ") for line in logs), "the service is up")
+
+
+def _setting(settings: HouseSettings, name: PreferenceName) -> HouseSetting:
+    return next(setting for setting in settings.settings if setting.name is name)
+
+
+async def test_the_page_reads_every_preference_with_its_default_and_who_set_it(world: World, tmp_path: Path) -> None:
+    options = replace(_options(world, tmp_path), idle_off_min=30.0, mpd_rewind_s=20.0)
+    _set_preference(options, PreferenceName.REWIND, 5.0)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _up(logs)
+        settings = service.settings()
+    assert [setting.name for setting in settings.settings] == list(PreferenceName)
+    rewind, idle = _setting(settings, PreferenceName.REWIND), _setting(settings, PreferenceName.IDLE)
+    assert (rewind.value, rewind.default, rewind.set_by) == (5.0, 20.0, PreferenceSource.CLI)
+    assert (idle.value, idle.default, idle.set_by) == (30.0, 30.0, None)
+
+
+async def test_a_setting_made_on_the_page_holds_at_once_and_after_a_restart(world: World, tmp_path: Path) -> None:
+    options = replace(_options(world, tmp_path), switch_poll_s=30.0)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _up(logs)
+        settings = await service.set_setting(PreferenceName.IDLE, 45, asked_by=PEER)
+        idle = _setting(settings, PreferenceName.IDLE)
+        assert (idle.value, idle.set_by) == (45.0, PreferenceSource.APP)
+        assert service.settings() == settings, "the service runs on it without waiting for the poll, 30 s off"
+    assert any(f"page: {PEER} set membership.idle_off_min" in line for line in logs)
+    logs.clear()
+    async with _running(options, logs) as service:
+        await _up(logs)
+        assert _setting(service.settings(), PreferenceName.IDLE).value == 45.0
+
+
+async def test_a_setting_put_back_on_the_page_is_the_configured_one_again(world: World, tmp_path: Path) -> None:
+    options = replace(_options(world, tmp_path), switch_poll_s=30.0, fade_s=0.0)
+    _set_preference(options, PreferenceName.FADE, 2.0)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _up(logs)
+        assert _setting(service.settings(), PreferenceName.FADE).value == 2.0, "the control: the row held"
+        fade = _setting(await service.reset_setting(PreferenceName.FADE, asked_by=PEER), PreferenceName.FADE)
+        assert (fade.value, fade.set_by) == (0.0, None)
+        again = await service.reset_setting(PreferenceName.FADE, asked_by=PEER)
+        assert _setting(again, PreferenceName.FADE) == fade, "putting back what is not set changes nothing"
+    assert sum("put volume.fade_s back" in line for line in logs) == 1
+
+
+async def test_a_setting_the_rule_refuses_is_not_stored(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    async with _running(options, []) as service:
+        before = service.settings()
+        with pytest.raises(PreferenceRefusedError):
+            await service.set_setting(PreferenceName.FADE, 60, asked_by=PEER)
+        assert service.settings() == before
+    store = _store_of(options)
+    try:
+        assert store.load_preferences() == ()
+    finally:
+        store.close()
+
+
+async def test_the_page_lets_a_console_into_the_house_and_out_again(world: World, tmp_path: Path) -> None:
+    options = replace(_options(world, tmp_path), registry_poll_s=30.0, switch_poll_s=30.0)
+    async with _running(options, []) as service:
+        await eventually(lambda: bool(service.settings().consoles), "the registry named the console")
+        (console,) = service.settings().consoles
+        assert (console.device_id, console.allowed) == (CONSOLE_ID, False)
+        settings = await service.set_setting(PreferenceName.CONSOLES, [CONSOLE_ID], asked_by=PEER)
+        assert [known.allowed for known in settings.consoles] == [True]
+        async with asyncio.timeout(10.0):  # far under the registry poll, which would let it in too
+            while CONSOLE_ID in {line.device_id for line in (await service.page_status()).speakers if line.protected}:
+                await asyncio.sleep(0.01)
+        settings = await service.set_setting(PreferenceName.CONSOLES, [], asked_by=PEER)
+        assert [known.allowed for known in settings.consoles] == [False], "listed still, and out"

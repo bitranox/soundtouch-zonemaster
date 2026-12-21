@@ -32,7 +32,9 @@ from ...domain.browse import (
     speaker_lines,
 )
 from ...domain.channellist import reserved_for_the_library
+from ...domain.housesettings import house_settings
 from ...domain.housevolume import mean_level
+from ...domain.preferences import PreferenceSource, checked
 from ..errors import DialsBusyError, DialsStoppedError, PageServerError
 from ..ports import PAGE_STOP_BOUND_S
 from .keys import KeyReading
@@ -45,7 +47,9 @@ if TYPE_CHECKING:
     from ...domain.browse import SearchHit, ShelfFilter, ShelfPage, ShelfSummary
     from ...domain.channellist import Channel
     from ...domain.favourites import Favourite, FavouriteRow
+    from ...domain.housesettings import HouseSettings
     from ...domain.library import LibraryPick, Shelf
+    from ...domain.preferences import PreferenceName
     from ...domain.speakers import Speaker
     from .dialling import Dial
 
@@ -127,6 +131,37 @@ class PageAnswers(KeyReading):
 
     async def remove_favourite(self, favourite: Favourite) -> None:
         await bounded(self.store.remove_favourite(favourite))
+
+    def settings(self) -> HouseSettings:
+        return house_settings(
+            in_use=self._preferences,
+            configured=self.options.preferences,
+            set_by=self._set_by,
+            speakers={**self._held_aside, **self._speakers}.values(),
+        )
+
+    async def set_setting(self, name: PreferenceName, value: object, *, asked_by: str) -> HouseSettings:
+        """Checked before it is stored, and taken in at once rather than at the next poll of the rows.
+
+        One bound over the write and the read behind it. Past it the write stays queued, and the
+        poll takes the row in.
+        """
+        held = checked(name, value)
+        await bounded(self._stored(self.store.set_preferences({name: held}, source=PreferenceSource.APP)))
+        self.log("page", f"page: {asked_by} set {name}")
+        return self.settings()
+
+    async def reset_setting(self, name: PreferenceName, *, asked_by: str) -> HouseSettings:
+        """Bounded and taken in as :meth:`set_setting`; one already the configuration's says nothing."""
+        if await bounded(self._stored(self.store.unset_preference(name))) is not None:
+            self.log("page", f"page: {asked_by} put {name} back to the configured value")
+        return self.settings()
+
+    async def _stored[T](self, write: Awaitable[T]) -> T:
+        """What ``write`` answers, once the rows behind it are what the service runs on."""
+        answer = await write
+        self._take_the_preferences(await self.store.load_preferences())
+        return answer
 
     async def play(self, number: str) -> PlayAnswer | None:
         return await self._asked_by_the_page(

@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from ..domain.enums import BoxKey, ChannelEnd, ChannelNotice
     from ..domain.events import SpeakerEvent
     from ..domain.favourites import Favourite, FavouriteRow
+    from ..domain.housesettings import HouseSettings
     from ..domain.library import LibraryDeadlines, LibraryPick, LibraryReport, LibraryStatus, Shelf, ShelfOrder
     from ..domain.logfn import LogFn
     from ..domain.mpd import MpdStatus
@@ -297,6 +298,10 @@ class ServiceStore(Protocol):
         self, values: Mapping[PreferenceName, PreferenceValue], *, source: PreferenceSource
     ) -> Awaitable[None]:
         """:meth:`HouseStore.set_preferences`, queued like the other writes: all or none."""
+        ...
+
+    def unset_preference(self, name: PreferenceName) -> Awaitable[PreferenceRow | None]:
+        """:meth:`HouseStore.unset_preference`, queued like the other writes: the row it removed."""
         ...
 
     def set_switch(self, *, on: bool) -> Awaitable[bool]:
@@ -832,6 +837,21 @@ class HouseFace(Protocol):
         """Move one speaker by ``step``; refused as above, and as off while it is in standby.
 
         ``asked_by`` is the browser's address, for the log, as for the other two."""
+        ...
+
+    def settings(self) -> HouseSettings:
+        """Every preference as the house runs on it, and the consoles it knows."""
+        ...
+
+    async def set_setting(self, name: PreferenceName, value: object, *, asked_by: str) -> HouseSettings:
+        """Store ``value`` for one preference and run on it at once; the settings as they are then.
+
+        Raises ``PreferenceRefusedError``, before anything is stored, for a value it cannot hold.
+        """
+        ...
+
+    async def reset_setting(self, name: PreferenceName, *, asked_by: str) -> HouseSettings:
+        """Let the configuration decide one preference again; the settings as they are then."""
         ...
 
 

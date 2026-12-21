@@ -20,6 +20,7 @@ from ...application.errors import DialsBusyError
 from ...domain.browse import SpeakerRefusal, SpeakerRefusedError, query_or_refuse
 from ...domain.favourites import FavouriteRefusal, FavouriteRefusedError
 from ...domain.library import ShelfKind
+from ...domain.preferences import PreferenceRefusedError
 from .guard import PageGuard
 from .lines import OncePer
 from .models import (
@@ -27,6 +28,7 @@ from .models import (
     ModeBody,
     PlayBody,
     RefusedError,
+    SettingBody,
     StepBody,
     SwitchBody,
     VolumeBody,
@@ -40,6 +42,8 @@ from .models import (
     only_or_refuse,
     page_json,
     play_json,
+    setting_name_or_refuse,
+    settings_json,
     shelf_or_refuse,
     status_json,
     summary_json,
@@ -97,6 +101,8 @@ def build_app(
             _answering(pages.favourite, failures=failures),
             methods=["PUT", "DELETE"],
         ),
+        Route("/api/v1/settings", _answering(pages.settings, failures=failures)),
+        Route("/api/v1/settings/{name}", _answering(pages.setting, failures=failures), methods=["PUT", "DELETE"]),
         Route("/api/v1/play", _answering(pages.play, failures=failures), methods=["POST"]),
         Route("/api/v1/step", _answering(pages.step, failures=failures), methods=["POST"]),
         Route("/api/v1/pause", _answering(pages.pause, failures=failures), methods=["POST"]),
@@ -180,6 +186,19 @@ class _Routes:
             await self._house.remove_favourite(chosen)
         return Response(status_code=204, headers=_NO_STORE)
 
+    async def settings(self, _request: Request) -> Response:
+        return _json(settings_json(self._house.settings()))
+
+    async def setting(self, request: Request) -> Response:
+        """One setting, set or put back; the answer is every setting as it is then."""
+        name = setting_name_or_refuse(str(request.path_params["name"]))
+        if request.method == "PUT":
+            asked = body_or_refuse(SettingBody, await request.body())
+            now = await self._house.set_setting(name, asked.value, asked_by=_peer(request))
+        else:
+            now = await self._house.reset_setting(name, asked_by=_peer(request))
+        return _json(settings_json(now))
+
     async def play(self, request: Request) -> Response:
         asked = body_or_refuse(PlayBody, await request.body())
         answer = await self._house.play(asked.number)
@@ -234,7 +253,7 @@ def _answering(handler: Handler, *, failures: _Failures) -> Handler:
     async def answered(request: Request) -> Response:
         try:
             return await handler(request)
-        except RefusedError:
+        except RefusedError, PreferenceRefusedError:
             return _error(400, "refused")
         except (FavouriteRefusedError, SpeakerRefusedError) as exc:
             return _error(_REFUSAL_STATUS[exc.refusal], exc.refusal.value)

@@ -37,6 +37,7 @@ from soundtouch_zonemaster.domain.browse import (
 from soundtouch_zonemaster.domain.channellist import Channel
 from soundtouch_zonemaster.domain.enums import ChannelKind
 from soundtouch_zonemaster.domain.favourites import Favourite, FavouriteRefusal, FavouriteRefusedError, FavouriteRow
+from soundtouch_zonemaster.domain.housesettings import HouseConsole, HouseSetting, HouseSettings
 from soundtouch_zonemaster.domain.library import (
     MAX_NUMBER_DIGITS,
     LibraryStation,
@@ -45,6 +46,7 @@ from soundtouch_zonemaster.domain.library import (
     ShelfKind,
     StationStatus,
 )
+from soundtouch_zonemaster.domain.preferences import PreferenceName, PreferenceSource, checked
 from soundtouch_zonemaster.domain.webaccess import AllowedSubnets, PageAddress
 
 if TYPE_CHECKING:
@@ -61,6 +63,7 @@ STATION_ID = "00000000-0000-0000-0000-000000000001"
 STATION = LibraryStation(
     id=STATION_ID, name="First <b>FM</b>", url="http://stream1.example.org/", country="AT", status=StationStatus.ACTIVE
 )
+ROOM5_ID = "AABBCC0000A5"
 INSIDE = ("192.0.2.5", 50000)
 SITE = PageAddress(host="192.0.2.1", port=8400, names=("radio.example.org",))
 
@@ -164,6 +167,24 @@ class FakeHouse:
 
     def speaker_turn(self, device_id: str, step: int, *, asked_by: str) -> None:
         self._speaker(f"speaker turn {device_id} {step:+d} {asked_by}", device_id)
+
+    def settings(self) -> HouseSettings:
+        self._ask("settings")
+        return HouseSettings(
+            settings=(
+                HouseSetting(name=PreferenceName.IDLE, value=45.0, default=30.0, set_by=PreferenceSource.APP),
+                HouseSetting(name=PreferenceName.CONSOLES, value=(ROOM5_ID,), default=(), set_by=None),
+            ),
+            consoles=(HouseConsole(device_id=ROOM5_ID, name="Room5", allowed=True),),
+        )
+
+    async def set_setting(self, name: PreferenceName, value: object, *, asked_by: str) -> HouseSettings:
+        self._ask(f"set {name} {checked(name, value)} {asked_by}")
+        return self.settings()
+
+    async def reset_setting(self, name: PreferenceName, *, asked_by: str) -> HouseSettings:
+        self._ask(f"reset {name} {asked_by}")
+        return self.settings()
 
     def _speaker(self, what: str, device_id: str) -> None:
         self._ask(what)
@@ -453,6 +474,67 @@ async def test_a_number_nothing_has_is_no_such_number() -> None:
         answer = await client.post("/api/v1/play", json={"number": "9" * MAX_NUMBER_DIGITS})
     assert answer.status_code == 404
     assert answer.json() == {"ok": False, "error": "no_such_number"}
+
+
+SETTINGS = {
+    "settings": {
+        "membership.idle_off_min": {"value": 45.0, "default": 30.0, "set_by": "app"},
+        "membership.consoles_allowed": {"value": [ROOM5_ID], "default": [], "set_by": None},
+    },
+    "consoles": [{"id": ROOM5_ID, "name": "Room5", "allowed": True}],
+}
+
+
+async def test_the_settings_are_read_set_and_put_back_and_each_answer_carries_them_all() -> None:
+    house = FakeHouse()
+    idle, consoles = "/api/v1/settings/membership.idle_off_min", "/api/v1/settings/membership.consoles_allowed"
+    async with _client(house) as client:
+        answers = [
+            await client.get("/api/v1/settings"),
+            await client.put(idle, json={"value": 45}),
+            await client.put(consoles, json={"value": [ROOM5_ID]}),
+            await client.delete(idle),
+        ]
+    assert [(answer.status_code, answer.json()) for answer in answers] == [(200, SETTINGS)] * 4
+    assert [asked for asked in house.asked if asked != "settings"] == [
+        f"set membership.idle_off_min 45.0 {INSIDE[0]}",
+        f"set membership.consoles_allowed ('{ROOM5_ID}',) {INSIDE[0]}",
+        f"reset membership.idle_off_min {INSIDE[0]}",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("name", "body"),
+    [
+        ("membership.idle_off_min", '{"value": -1}'),
+        ("membership.idle_off_min", '{"value": "45"}'),
+        ("membership.idle_off_min", '{"value": true}'),
+        ("membership.idle_off_min", '{"value": NaN}'),
+        ("membership.idle_off_min", '{"value": 1e400}'),
+        ("membership.idle_off_min", '{"value": null}'),
+        ("membership.idle_off_min", "{}"),
+        ("membership.idle_off_min", '{"value": 45, "name": "volume.fade_s"}'),
+        ("membership.idle_off_min", '{"value": ["AABBCC0000A5"]}'),
+        ("membership.consoles_allowed", '{"value": 1}'),
+        ("membership.consoles_allowed", '{"value": ["no speaker"]}'),
+        ("database.url", '{"value": 1}'),
+    ],
+)
+async def test_a_setting_nothing_can_hold_is_refused_and_says_nothing_of_why(name: str, body: str) -> None:
+    house = FakeHouse()
+    async with _client(house) as client:
+        answer = await client.put(
+            f"/api/v1/settings/{name}", content=body, headers={"content-type": "application/json"}
+        )
+    assert (answer.status_code, answer.json()) == (400, {"ok": False, "error": "refused"})
+    assert house.asked == []
+
+
+async def test_putting_back_what_is_no_setting_is_refused() -> None:
+    house = FakeHouse()
+    async with _client(house) as client:
+        answer = await client.delete("/api/v1/settings/database.url")
+    assert (answer.status_code, house.asked) == (400, [])
 
 
 async def test_a_step_a_pause_an_off_and_a_volume_step_reach_the_house() -> None:

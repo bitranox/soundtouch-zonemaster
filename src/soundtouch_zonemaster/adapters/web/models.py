@@ -19,6 +19,7 @@ from ...domain.device_id import normalized_device_id
 from ...domain.favourites import Favourite
 from ...domain.housevolume import MAX_PAGE_STEP
 from ...domain.library import MAX_NUMBER_DIGITS, SHELF_KEYS, Shelf, ShelfKind
+from ...domain.preferences import PreferenceName, plain_value
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -26,6 +27,7 @@ if TYPE_CHECKING:
     from ...domain.browse import Facet, PageStatus, PlayAnswer, SearchHit, ShelfPage, ShelfRow, ShelfSummary
     from ...domain.channellist import Channel
     from ...domain.favourites import FavouriteRow
+    from ...domain.housesettings import HouseSettings
     from ...domain.library import LibraryStation
 
 __all__ = [
@@ -33,6 +35,7 @@ __all__ = [
     "ModeBody",
     "PlayBody",
     "RefusedError",
+    "SettingBody",
     "StepBody",
     "SwitchBody",
     "VolumeBody",
@@ -41,6 +44,7 @@ __all__ = [
     "device_id_or_refuse",
     "favourite_or_refuse",
     "only_or_refuse",
+    "setting_name_or_refuse",
     "shelf_or_refuse",
 ]
 
@@ -99,6 +103,15 @@ class ModeBody(_Body):
     mode: SpeakerMode
 
 
+class SettingBody(_Body):
+    """``{"value": 45}``, or ``{"value": ["AABBCC0000A5"]}`` for the consoles.
+
+    Only the shape is held here; whether a preference can hold it is the domain's to say.
+    """
+
+    value: Annotated[float, Field(allow_inf_nan=False)] | list[str]
+
+
 class VolumeBody(_Body):
     """``{"step": 2}``: how far every speaker in multiroom moves, up or down."""
 
@@ -119,6 +132,13 @@ def device_id_or_refuse(raw: str) -> str:
     if device_id is None:
         raise SpeakerRefusedError(SpeakerRefusal.NO_SUCH_SPEAKER, raw)
     return device_id
+
+
+def setting_name_or_refuse(raw: str) -> PreferenceName:
+    try:
+        return PreferenceName(raw)
+    except ValueError:
+        raise RefusedError("setting") from None
 
 
 def shelf_or_refuse(kind: str, key: str) -> Shelf:
@@ -199,6 +219,22 @@ def favourite_json(row: FavouriteRow) -> dict[str, object]:
 
 def channel_json(channel: Channel) -> dict[str, object]:
     return {"number": channel.number, "name": channel.name, "kind": channel.kind.value}
+
+
+def settings_json(settings: HouseSettings) -> dict[str, object]:
+    return {
+        "settings": {
+            setting.name.value: {
+                "value": plain_value(setting.value),
+                "default": plain_value(setting.default),
+                "set_by": None if setting.set_by is None else setting.set_by.value,
+            }
+            for setting in settings.settings
+        },
+        "consoles": [
+            {"id": console.device_id, "name": console.name, "allowed": console.allowed} for console in settings.consoles
+        ],
+    }
 
 
 def play_json(answer: PlayAnswer) -> dict[str, object]:
