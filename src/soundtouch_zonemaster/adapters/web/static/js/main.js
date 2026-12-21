@@ -10,6 +10,7 @@ import { renderSearch } from "./views/search.js";
 import { renderFavourites } from "./views/favourites.js";
 import { renderOwn } from "./views/own.js";
 import { renderSpeakers } from "./views/speakers.js";
+import { renderSettings } from "./views/settings.js";
 
 const STATUS_EVERY_MS = 10000;
 
@@ -24,7 +25,7 @@ async function start() {
   wireToast();
   wireRefresh(refreshStatus);
   followHouse();
-  const screens = [["main", renderMain], ["browse", renderBrowse], ["shelf", renderShelf], ["search", renderSearch], ["favourites", renderFavourites], ["own", renderOwn], ["speakers", renderSpeakers]];
+  const screens = [["main", renderMain], ["browse", renderBrowse], ["shelf", renderShelf], ["search", renderSearch], ["favourites", renderFavourites], ["own", renderOwn], ["speakers", renderSpeakers], ["settings", renderSettings]];
   for (const [name, render] of screens) route(name, render);
   document.addEventListener("languagechange", () => {
     show();

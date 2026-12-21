@@ -1,8 +1,8 @@
-// The frame every screen shares: the screen's own root, its header and status line, the language
-// chip, the heart, and the bottom bar (phone) or the rail (tablet).
+// The frame every screen shares: the screen's own root, its header and status line, the heart, the
+// way into the settings, and the bottom bar (phone) or the rail (tablet).
 import { el, replace } from "./dom.js";
 import { icon } from "./icons.js";
-import { language, nextLanguage, t, use } from "./i18n.js";
+import { t } from "./i18n.js";
 import { beingStarred, follow, isFavourite, toggleFavourite } from "./house.js";
 import { oncePerDoubleTap } from "./press.js";
 import { hide as hideToast } from "./toast.js";
@@ -10,7 +10,7 @@ import { powerButton } from "./views/controls.js";
 import { soon } from "./views/overlay.js";
 
 // The bottom bar's tabs, in its order; a swipe across a phone's screen goes through them the same way.
-// Every screen but these two belongs to the browse tab.
+// The settings belong to no tab; every other screen that is not one of these belongs to the browse tab.
 export const TABS = [
   { name: "main", href: "#/", icon: "radio", label: "nav.playing" },
   { name: "browse", href: "#/browse", icon: "grid", label: "nav.browse" },
@@ -18,6 +18,7 @@ export const TABS = [
 ];
 
 export function tabOf(screen) {
+  if (screen === "settings") return null;
   return TABS.some((one) => one.name === screen) ? screen : "browse";
 }
 
@@ -42,13 +43,9 @@ export function mount(name) {
   return { root, alive: () => root.isConnected };
 }
 
-export function langChip() {
-  return el("button", { type: "button", class: "chip-lang", "aria-label": t("lang.label"), onclick: switchLanguage }, language().toUpperCase());
-}
-
-async function switchLanguage() {
-  await use(nextLanguage());
-  document.dispatchEvent(new Event("languagechange"));
+export function settingsButton() {
+  const here = document.body.dataset.screen === "settings";
+  return el("a", { class: "settings-button", href: "#/settings", "aria-label": t("settings.title"), "aria-current": here ? "page" : false }, icon("tune"));
 }
 
 // ``sub`` is a text, or an element whose text its maker keeps up to date.
@@ -57,18 +54,12 @@ export function header(title, sub = null, ...after) {
     "header",
     { class: "page-head" },
     el("div", { class: "page-head-text" }, el("h1", { class: "page-title" }, title), sub && (sub instanceof Node ? sub : el("p", { class: "page-sub" }, sub))),
-    langChip(),
     ...after,
   );
 }
 
-export function backHeader() {
-  return el(
-    "div",
-    { class: "back-row" },
-    el("a", { class: "back-link", href: "#/browse" }, icon("back"), t("nav.browse")),
-    langChip(),
-  );
+export function backHeader(href = "#/browse", label = t("nav.browse")) {
+  return el("div", { class: "back-row" }, el("a", { class: "back-link", href }, icon("back"), label));
 }
 
 // The screen's status line: one polite live region whose text is a request's failure, never its raw code.
@@ -121,6 +112,6 @@ export function paintChrome() {
     ...TABS.filter((one) => one.name !== "speakers").map(tab),
     soon({ class: "tab tab-books" }, icon("book"), el("span", {}, t("nav.books"))),
     soon({ class: "tab tab-phone" }, icon("phone"), el("span", {}, t("nav.phone"))),
-    el("div", { class: "rail-lang" }, langChip()),
+    el("div", { class: "rail-settings" }, settingsButton()),
   );
 }

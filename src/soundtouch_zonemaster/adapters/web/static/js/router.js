@@ -1,4 +1,4 @@
-// Hash routes, so a reload or the back button keeps the screen: #/, #/browse, #/shelf/style/11?only=AT, #/search, #/favourites, #/own, #/speakers.
+// Hash routes, so a reload or the back button keeps the screen: #/, #/browse, #/shelf/style/11?only=AT, #/search, #/favourites, #/own, #/speakers, #/settings/house.
 const views = new Map();
 
 export function route(name, render) {

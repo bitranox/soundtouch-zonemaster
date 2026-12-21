@@ -24,8 +24,7 @@ const regions = installDom(async (path, { method = "GET", headers = {}, body } =
 });
 
 const page = (name) => import(pathToFileURL(join(staticDir, "js", name)).href);
-const { startI18n, language } = await page("i18n.js");
-const { langChip } = await page("chrome.js");
+const { startI18n, language, use } = await page("i18n.js");
 const { route, show } = await page("router.js");
 const { renderSearch } = await page("views/search.js");
 const { renderBrowse } = await page("views/browse.js");
@@ -90,6 +89,15 @@ function heldTimers(from = 500) {
   };
 }
 
+const box = (index, state) => ({ id: `AABBCC0000A${index}`, name: `Room${index}`, state, power: "on", volume: 20, protected: false });
+
+// The house's settings as configured, but for each ``name, value`` pair somebody set.
+function settingsWith(...set) {
+  const settings = structuredClone(answers["configured settings"]);
+  for (let at = 0; at < set.length; at += 2) Object.assign(settings.settings[set[at]], { value: set[at + 1], set_by: "app" });
+  return settings;
+}
+
 const never = () => new Promise(() => {}); // a house that takes the request and never answers it
 const askedFor = () => asked.map(([, path, , body]) => [path, body]);
 
@@ -129,15 +137,14 @@ const scenarios = {
     return { raised, after: regions.toast.textContent };
   },
   // A person who chose German comes back while the house cannot say which languages it offers,
-  // then again once it can; then taps the language chip.
+  // then again once it can; then picks another.
   async language() {
     localStorage.setItem("zonemaster.language", "de");
     await startI18n(["en"]);
     const unanswered = { shown: language(), kept: localStorage.getItem("zonemaster.language") };
     await startI18n(["en", "de", "ru"]);
     const recovered = { shown: language(), kept: localStorage.getItem("zonemaster.language") };
-    langChip().click();
-    for (let turn = 0; turn < 5; turn += 1) await settle();
+    await use("ru");
     return { unanswered, recovered, picked: { shown: language(), kept: localStorage.getItem("zonemaster.language") } };
   },
   // A tap on the first hit while nothing plays: what is asked, and what the page shows while the
@@ -451,8 +458,8 @@ const scenarios = {
     await settled();
     return [regions.app, regions.aside].map((region) => heartOf(region.byClass("heart")[0]));
   },
-  // Everything a person can press that belongs to one speaker, and the Speakers screen's language
-  // chip, held by the keyboard across a status read that moves the speakers.
+  // Everything a person can press that belongs to one speaker, held by the keyboard across a status
+  // read that moves the speakers.
   async speakersHeld() {
     const box = (state, index) => ({ id: `AABBCC0000A${index + 1}`, name: `Room${index + 1}`, state, power: "on", volume: 20, protected: false });
     const speakers = (...states) => ({ house_on: true, volume_step: 2, speakers: states.map(box) });
@@ -480,7 +487,7 @@ const scenarios = {
     answers["/api/v1/status"] = statusOf(before);
     await refreshStatus();
     await open("#/speakers");
-    const cards = await acrossARead(() => within(regions.app, "chip-lang", "power-pill", "pair-button", "volume-step"));
+    const cards = await acrossARead(() => within(regions.app, "power-pill", "pair-button", "volume-step"));
     shown.cards = states(regions.app, "speaker-card");
     shown.pairs = within(regions.app, "pair-button").map(pressed);
     shown.summary = regions.app.byClass("page-sub")[0].textContent;
@@ -658,6 +665,8 @@ const scenarios = {
     for (const way of [left, left, left, right, right]) round.push(await stroke(...way));
     await open("#/search");
     const fromSearch = await stroke(...left);
+    await open("#/settings/house");
+    const fromSettings = (await stroke(...left))[0];
     await open("#/");
     const none = {
       short: (await stroke([300, 400], [260, 400]))[0],
@@ -683,7 +692,7 @@ const scenarios = {
     await open("#/");
     passTime(500);
     regions.app.byClass("speaker-tile")[0].click();
-    return { round, fromSearch, none, onTile, tapLater: askedFor() };
+    return { round, fromSearch, fromSettings, none, onTile, tapLater: askedFor() };
   },
   // The volume slider of the house and of a speaker: a drag shows its level and keeps it across a
   // status read, quieter goes at once, louder a step of at most 10 every 0.3 s, a - or + press or a
@@ -775,15 +784,210 @@ const scenarios = {
     const playing = await tap(row().byClass("row-meta")[0]);
     return { own, shelf, gone, playing };
   },
-  // The tablet's column after the language chip was tapped.
+  // The tablet's column, and the settings screen itself, after another language was picked there.
   async columnLanguage() {
     localStorage.setItem("zonemaster.language", "en");
-    await startPage({ ...statusOf(PLAYING), languages: ["en", "de"] }, "#/browse");
+    await startPage({ ...statusOf(PLAYING), languages: ["en", "de", "ru"] }, "#/settings");
     const titles = () => [...regions.aside.byClass("card-title"), ...regions.aside.byClass("section-title")].map((node) => node.textContent);
     const english = titles();
-    regions.app.byClass("chip-lang")[0].click();
+    const offered = () => regions.app.byClass("lang-button").map((node) => [node.textContent, pressed(node)]);
+    const before = offered();
+    regions.app.byClass("lang-button")[1].click();
     await settled();
-    return { english, german: titles() };
+    return { english, german: titles(), before, after: offered(), title: regions.app.byClass("page-title")[0].textContent };
+  },
+  // The way into the settings: the button in the main screen's head and in the tablet's rail, and
+  // which tab the bar marks while they are open.
+  async settingsEntry() {
+    await startPage(statusOf(PLAYING), "#/");
+    const links = [regions.app, regions.rail].map((region) => region.byClass("settings-button").map((node) => [node.getAttribute("href"), node.getAttribute("aria-label")]));
+    const marked = () => regions.tabs.byClass("tab").map((node) => node.getAttribute("aria-current"));
+    const onMain = marked();
+    await open("#/settings");
+    return { links, onMain, onSettings: marked(), rail: regions.rail.byClass("settings-button")[0].getAttribute("aria-current") };
+  },
+  // The overview: every row with where it leads and what it says, and a page nobody has.
+  async settingsOverview() {
+    const speakers = [box(1, "in_multiroom"), { ...box(5, "not_in_multiroom"), protected: true, power: "unknown" }];
+    await startPage(statusOf({ house_on: true, speakers }), "#/settings");
+    house = () => ({});
+    const rows = () => regions.app.byClass("settings-row").map((node) => [node.getAttribute("href"), node.byClass("row-name")[0].textContent, node.byClass("row-meta")[0].textContent]);
+    const shown = rows();
+    await open("#/settings/constructor");
+    return { shown, unknown: rows().length };
+  },
+  // The steppers: what each shows, two quick taps while the house has not answered, a stroke past
+  // either end, a value between two steps, and one a house refuses.
+  async settingsSteppers() {
+    await startPage(statusOf(PLAYING), "#/settings/house");
+    const parts = (index) => {
+      const node = regions.app.byClass("stepper")[index];
+      const [less, more] = node.byClass("stepper-button");
+      return { less, more, value: () => node.byClass("stepper-value")[0].textContent };
+    };
+    const shown = regions.app.byClass("stepper").map((_node, index) => parts(index).value());
+    const labels = [parts(0).less, parts(0).more].map((node) => node.getAttribute("aria-label"));
+    const waiting = [];
+    house = (path, sent) => new Promise((resolve) => waiting.push(() => resolve(settingsWith(decodeURIComponent(path.split("/").at(-1)), sent.value))));
+    const idle = parts(0);
+    for (let taps = 0; taps < 3; taps += 1) idle.more.click();
+    const atOnce = [idle.value(), asked.length];
+    await settled();
+    waiting.shift()();
+    await settled();
+    const newest = [idle.value(), asked.map(([, , , sent]) => sent.value)];
+    waiting.shift()();
+    await settled();
+    house = (path, sent) => settingsWith(decodeURIComponent(path.split("/").at(-1)), sent.value);
+    const press = async (index, name, value, side) => {
+      answers["/api/v1/settings"] = settingsWith(name, value);
+      await open("#/settings/house");
+      asked.length = 0;
+      parts(index)[side].click();
+      await settled();
+      return [parts(index).value(), asked.map(([, , , sent]) => sent.value)];
+    };
+    const idleOff = "membership.idle_off_min";
+    const ends = {
+      never: await press(0, idleOff, 5, "less"),
+      least: await press(0, idleOff, 0, "less"),
+      most: await press(0, idleOff, 240, "more"),
+      beyondUp: await press(0, idleOff, 500, "more"),
+      beyondDown: await press(0, idleOff, 500, "less"),
+      betweenUp: await press(3, "dialling.window_s", 0.68, "more"),
+      betweenDown: await press(3, "dialling.window_s", 0.62, "less"),
+      tenths: await press(3, "dialling.window_s", 0.7, "less"),
+      fifths: await press(2, "volume.fade_s", 0.4, "more"),
+    };
+    house = () => new Refusal(503, "busy");
+    const refused = [await press(1, "mpd.rewind_s", 20, "more"), toast()];
+    return { shown, labels, atOnce, newest, ends, refused };
+  },
+  // The table the steppers go by, as the page holds it.
+  async settingsRanges() {
+    const { STEPPERS } = await page("settings.js");
+    return STEPPERS;
+  },
+  // A house that cannot say its settings: nothing is guessed and a tap asks for nothing.
+  async settingsUnread() {
+    delete answers["/api/v1/settings"];
+    await startPage(statusOf(PLAYING), "#/settings/house");
+    const [node] = regions.app.byClass("stepper");
+    const says = [];
+    for (const one of [node.byClass("stepper-button")[1], regions.app.byClass("reset-button")[0]]) {
+      regions.toast.textContent = "";
+      one.click();
+      await settled();
+      says.push(toast());
+    }
+    return { value: node.byClass("stepper-value")[0].textContent, line: regions.app.byClass("status-line")[0].textContent, asked, says, consoles: regions.app.byClass("switch-button").length };
+  },
+  // A read of the settings that comes back after a change: one that began before the change, and one
+  // that began while it was under way. Then a change refused while a newer one waited behind it.
+  async settingsLate() {
+    await startPage(statusOf(PLAYING), "#/settings/house");
+    const idle = () => {
+      const [node] = regions.app.byClass("stepper");
+      return { more: node.byClass("stepper-button")[1], value: node.byClass("stepper-value")[0] };
+    };
+    const later = () => {
+      let answer;
+      const promise = new Promise((resolve) => (answer = resolve));
+      return { promise, answer };
+    };
+    const asIs = settingsWith();
+    const reopen = async (read) => {
+      answers["/api/v1/settings"] = read.promise;
+      await open("#/settings");
+      await open("#/settings/house");
+    };
+    const shown = [];
+    let read = later();
+    await reopen(read);
+    house = (_path, { value }) => settingsWith("membership.idle_off_min", value);
+    idle().more.click();
+    await settled();
+    read.answer(asIs);
+    await settled();
+    shown.push(idle().value.textContent);
+    let change = later();
+    house = () => change.promise;
+    idle().more.click();
+    read = later();
+    await reopen(read);
+    change.answer(settingsWith("membership.idle_off_min", 40));
+    await settled();
+    read.answer(asIs);
+    await settled();
+    shown.push(idle().value.textContent);
+    answers["/api/v1/settings"] = settingsWith("membership.idle_off_min", 60);
+    change = later();
+    asked.length = 0;
+    idle().more.click();
+    idle().more.click();
+    await settled();
+    change.answer(new Refusal(400, "refused"));
+    await settled();
+    return { shown, refused: [idle().value.textContent, asked.length, toast()] };
+  },
+  // Everything back to the configured values: only what somebody set is put back, and what is said.
+  async settingsReset() {
+    answers["/api/v1/settings"] = settingsWith("volume.fade_s", 2, "mpd.rewind_s", 5);
+    await startPage(statusOf(PLAYING), "#/settings/house");
+    const values = () => regions.app.byClass("stepper-value").map((one) => one.textContent);
+    const before = values();
+    let left = 2;
+    house = () => ((left -= 1) ? settingsWith("volume.fade_s", 2) : settingsWith());
+    regions.app.byClass("reset-button")[0].click();
+    const atOnce = values();
+    await settled();
+    const after = [values(), toast(), asked.map(([method, path]) => [method, path])];
+    asked.length = 0;
+    passTime(1000);
+    regions.app.byClass("reset-button")[0].click();
+    await settled();
+    return { before, atOnce, after, again: [toast(), asked] };
+  },
+  // The console let into the house and out again, on the house's page and on its own.
+  async settingsConsole() {
+    await startPage(statusOf(PLAYING), "#/settings/house");
+    house = (_path, { value }) => ({ ...settingsWith("membership.consoles_allowed", value), consoles: [{ id: "AABBCC0000A5", name: "Room5", allowed: value.length > 0 }] });
+    const pressSwitch = async () => {
+      passTime(1000);
+      const [button] = regions.app.byClass("switch-button");
+      button.click();
+      await settled();
+      return [button.getAttribute("aria-checked"), button.textContent, asked.at(-1)[3]];
+    };
+    const title = regions.app.byClass("card-title").at(-1).textContent;
+    const first = [await pressSwitch(), await pressSwitch()];
+    answers["/api/v1/status"] = statusOf({ house_on: true, speakers: [{ ...box(5, "not_in_multiroom"), protected: true, power: "unknown" }] });
+    await refreshStatus();
+    await open("#/settings/speaker/AABBCC0000A5");
+    const own = [regions.app.byClass("page-title")[0].textContent, await pressSwitch(), regions.app.byClass("is-planned").length];
+    return { title, first, own };
+  },
+  // Every page whose feature is not built: each button raises the notice and asks for nothing, and
+  // no value is shown as if one were set.
+  async settingsPlanned() {
+    await startPage(statusOf({ house_on: true, speakers: [box(1, "in_multiroom")] }), "#/settings");
+    const shown = {};
+    for (const name of ["display", "sound", "alarm", "group", "speaker/AABBCC0000A1"]) {
+      await open(`#/settings/${name}`);
+      const buttons = regions.app.byClass("is-planned");
+      let raised = 0;
+      for (const button of buttons) {
+        button.click();
+        await settle();
+        if (toast()) raised += 1;
+        regions.toast.click();
+      }
+      const values = [...regions.app.byClass("stepper-value"), ...regions.app.byClass("planned-value")].map((node) => node.textContent);
+      shown[name] = { title: regions.app.byClass("page-title")[0].textContent, buttons: buttons.length, raised, values: [...new Set(values)], badges: regions.app.byClass("planned-badge").length, cards: regions.app.byClass("card").length, untranslated: regions.app.textContent.includes("settings.") };
+    }
+    await open("#/settings/speaker/AABBCC0000A9");
+    const nobody = [regions.app.byClass("page-title")[0].textContent, regions.app.byClass("card").length];
+    return { shown, asked, nobody };
   },
   // A pause, and the buttons tapped before any status shows it: the main button, then a row's.
   async afterPause() {
@@ -1028,6 +1232,7 @@ const ownStart = new Set([
   "speakerTiles",
   "volumeSlide",
   "doublePress",
+  ...["settingsEntry", "settingsOverview", "settingsSteppers", "settingsUnread", "settingsReset", "settingsConsole", "settingsPlanned", "settingsLate"],
 ]);
 
 if (!ownStart.has(scenario)) await startI18n(["en"]);

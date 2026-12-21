@@ -86,6 +86,9 @@ export const api = {
   speakerPower: (id, on) => call("POST", `/api/v1/speakers/${enc(id)}/power`, { body: { on } }),
   speakerMode: (id, mode) => call("POST", `/api/v1/speakers/${enc(id)}/mode`, { body: { mode } }),
   speakerVolume: (id, step) => call("POST", `/api/v1/speakers/${enc(id)}/volume`, { body: { step } }),
+  settings: () => call("GET", "/api/v1/settings"),
+  setSetting: (name, value) => call("PUT", `/api/v1/settings/${enc(name)}`, { body: { value } }),
+  resetSetting: (name) => call("DELETE", `/api/v1/settings/${enc(name)}`),
   star: (station, kind, key) => call("PUT", `/api/v1/favourites/${enc(station)}/${enc(kind)}/${enc(key)}`),
   unstar: (station, kind, key) => call("DELETE", `/api/v1/favourites/${enc(station)}/${enc(kind)}/${enc(key)}`),
 };

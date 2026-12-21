@@ -3,7 +3,7 @@
 import { add, el, replace } from "../dom.js";
 import { icon } from "../icons.js";
 import { ago, language, plural, t } from "../i18n.js";
-import { header, heart, mount, sayError, statusLine } from "../chrome.js";
+import { header, heart, mount, sayError, settingsButton, statusLine } from "../chrome.js";
 import { follow, lastStatus, loadFavourites, loadShelves, loadStatus, shelfName, zonePlays } from "../house.js";
 import { houseVolume, powerButton, stepButton } from "./controls.js";
 import { oncePerDoubleTap, tapOrHold } from "../press.js";
@@ -22,7 +22,7 @@ export async function renderMain() {
   const library = el("p", { class: "muted small" });
   const line = statusLine();
   shown = { view, line, house, library };
-  const head = header(t("main.title"), house, powerButton("power"));
+  const head = header(t("main.title"), house, settingsButton(), powerButton("power"));
   add(view.root, head, nowCard(line), transport(), houseVolume(), speakersSection(eachSpeaker({ class: "speaker-grid" }, speakerTile)), library, line);
   if (lastStatus()) paintMain(lastStatus());
   await Promise.allSettled([loadFavourites(), loadShelves()]);

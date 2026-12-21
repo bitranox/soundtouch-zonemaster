@@ -31,7 +31,7 @@ export async function startI18n(offered) {
   await show(pickLanguage(languages, wanted));
 }
 
-// The person's own choice (the language chip): shown, and kept for the next visit.
+// The person's own choice (in the settings): shown, and kept for the next visit.
 export async function use(code) {
   await show(code);
   try {
@@ -58,8 +58,18 @@ function stored() {
   }
 }
 
-export function nextLanguage() {
-  return languages[(languages.indexOf(current) + 1) % languages.length];
+export function offeredLanguages() {
+  return languages;
+}
+
+// A language's name in that language, so that a person finds theirs whatever the page speaks now.
+export function languageName(code) {
+  try {
+    const name = new Intl.DisplayNames([code], { type: "language" }).of(code);
+    return name.charAt(0).toLocaleUpperCase(code) + name.slice(1);
+  } catch {
+    return code;
+  }
 }
 
 export function language() {
@@ -69,6 +79,11 @@ export function language() {
 export function t(key, values = {}) {
   const text = chosen[key] ?? english[key] ?? key;
   return text.replace(/\{([a-z_]+)\}/g, (whole, name) => (name in values ? String(values[name]) : whole));
+}
+
+/** ``value`` as this language writes it, with ``least`` to two decimals. */
+export function decimal(value, least = 0) {
+  return new Intl.NumberFormat(current, { minimumFractionDigits: least, maximumFractionDigits: 2 }).format(value);
 }
 
 export function countryName(code) {

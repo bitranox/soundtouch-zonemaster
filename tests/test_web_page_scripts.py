@@ -17,6 +17,7 @@ import pytest
 from soundtouch_zonemaster.adapters.web.static import STATIC_ROOT
 from soundtouch_zonemaster.application.zone_service.page import PAGE_READ_BOUND_S
 from soundtouch_zonemaster.domain.browse import PlayOutcome
+from soundtouch_zonemaster.domain.preferences import PreferenceName, checked
 
 PAUSED = "The house is paused. Play goes on from here."
 ALL_OFF = "Every speaker in multiroom is switched off."
@@ -36,7 +37,23 @@ SHELVES: dict[str, object] = {
     "styles": [{"kind": "style", "key": "11", "number": "211", "name": "Pop", "stations": 3}],
     "countries": [{"kind": "country", "key": "1", "number": "31", "name": "DE", "stations": 2, "code": "DE"}],
 }
+SETTINGS: dict[str, object] = {
+    "settings": {
+        name: {"value": value, "default": value, "set_by": None}
+        for name, value in {
+            "dialling.window_s": 0.8,
+            "dialling.hold_threshold_s": 1.0,
+            "mpd.rewind_s": 20.0,
+            "volume.fade_s": 0.8,
+            "membership.consoles_allowed": list[str](),
+            "membership.idle_off_min": 30.0,
+        }.items()
+    },
+    "consoles": [{"id": "AABBCC0000A5", "name": "Room5", "allowed": False}],
+}
 ANSWERS: dict[str, object] = {
+    "/api/v1/settings": SETTINGS,
+    "configured settings": SETTINGS,
     "/api/v1/shelves": SHELVES,
     "/api/v1/favourites": {
         "favourites": [
@@ -117,7 +134,7 @@ def test_only_a_language_the_person_picked_is_kept_for_the_next_visit(tmp_path: 
     shown = _run(tmp_path, "language")
     assert shown["unanswered"] == {"shown": "en", "kept": "de"}, "the fallback overwrote the choice"
     assert shown["recovered"] == {"shown": "de", "kept": "de"}
-    assert shown["picked"] == {"shown": "ru", "kept": "ru"}, "the chip's choice is kept"
+    assert shown["picked"] == {"shown": "ru", "kept": "ru"}, "the choice is kept"
 
 
 def test_a_tap_on_play_asks_for_the_number_shown_and_says_what_came_of_it(tmp_path: Path) -> None:
@@ -246,7 +263,7 @@ def test_what_belongs_to_a_speaker_stays_across_a_status_read_that_moves_it(tmp_
     shown = _run(tmp_path, "speakersHeld")
     assert shown["tiles"] == [True] * 2, "each speaker's tile on the main screen"
     assert shown["rows"] == [True] * 8, "quieter, louder, multiroom and power in the right-hand column"
-    assert shown["cards"] == [True] * 11, "the language chip and the five buttons of each card"
+    assert shown["cards"] == [True] * 10, "the five buttons of each card"
     out, inside = "Not in multiroom", "In multiroom"
     assert shown["shown"] == {
         "tiles": [out, inside],
@@ -340,6 +357,7 @@ def test_a_swipe_goes_round_the_three_tabs_and_nothing_else_is_a_swipe(tmp_path:
         ["#/browse", came("browse", "left")],
     ], "left goes on to the next tab and right back, both round past the ends"
     assert shown["fromSearch"] == ["#/speakers", came("speakers", "right")], "the search is part of Stoebern"
+    assert shown["fromSettings"] == "#/settings/house", "the settings belong to no tab, so a stroke there goes nowhere"
     assert shown["none"] == {
         "short": "#/",
         "slanted": "#/",
@@ -390,6 +408,10 @@ def test_the_right_hand_column_follows_the_language_chosen_on_the_page(tmp_path:
     shown = _run(tmp_path, "columnLanguage")
     assert shown["english"] == ["House volume", "Speakers"]
     assert shown["german"] == ["Hauslautstärke", "Lautsprecher"]
+    names = ["English", "Deutsch", "\u0420\u0443\u0441\u0441\u043a\u0438\u0439"]
+    assert shown["before"] == [[names[0], "true"], [names[1], "false"], [names[2], "false"]]
+    assert shown["after"] == [[names[0], "false"], [names[1], "true"], [names[2], "false"]]
+    assert shown["title"] == "Einstellungen", "the settings themselves are in the language just picked"
 
 
 def test_after_a_pause_every_button_acts_on_it_before_a_status_says_so(tmp_path: Path) -> None:
@@ -507,3 +529,109 @@ def test_the_now_card_says_playing_only_while_a_box_is_in_multiroom(tmp_path: Pa
     assert shown["paused"] == {"label": "Paused", "plays": False}, "every box still in the zone, and silent"
     assert shown["nobody"] == {"label": "Selected", "plays": False}, "a box on its own does not play the zone"
     assert shown["one"] == {"label": "Now playing", "plays": True}
+
+
+NOT_BUILT = "Not integrated yet"
+
+
+def test_the_settings_button_stands_where_the_language_did_and_marks_no_tab(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "settingsEntry")
+    link = ["#/settings", "Settings"]
+    assert shown["links"] == [[link], [link]], "one in the head, one in the rail"
+    assert shown["onMain"] == ["page", None, None]
+    assert shown["onSettings"] == [None, None, None]
+    assert shown["rail"] == "page", "the rail says where one is"
+
+
+def test_the_settings_overview_names_every_page_and_every_speaker(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "settingsOverview")
+    assert shown["shown"] == [
+        ["#/settings/house", "Playing and remote control", "A pause ends after 30 min"],
+        ["#/settings/display", "Display", NOT_BUILT],
+        ["#/settings/sound", "Sound", NOT_BUILT],
+        ["#/settings/alarm", "Alarm", NOT_BUILT],
+        ["#/settings/speaker/AABBCC0000A1", "Room1", NOT_BUILT],
+        ["#/settings/speaker/AABBCC0000A5", "Room5", "Console without display and bass, does not play with the house"],
+        ["#/settings/group", "Combine speakers", NOT_BUILT],
+    ]
+    assert shown["unknown"] == len(shown["shown"]), "an address nobody has shows the overview"
+
+
+def test_a_stepper_shows_every_tap_at_once_and_sends_one_request_at_a_time(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "settingsSteppers")
+    assert shown["shown"] == ["30 min", "20 s", "0.8 s", "0.8 s", "1.0 s"]
+    assert shown["labels"] == ["Less: A pause ends after", "More: A pause ends after"]
+    assert shown["atOnce"] == ["45 min", 1], "three taps are three steps on the screen and one request under way"
+    assert shown["newest"] == ["45 min", [35, 45]], "the next request carries the newest value, not the one between"
+    assert shown["ends"] == {
+        "never": ["never", [0]],
+        "least": ["never", []],
+        "most": ["240 min", []],
+        "beyondUp": ["500 min", []],
+        "beyondDown": ["495 min", [495]],
+        "betweenUp": ["0.7 s", [0.7]],
+        "betweenDown": ["0.6 s", [0.6]],
+        "tenths": ["0.6 s", [0.6]],
+        "fifths": ["0.6 s", [0.6]],
+    }, "a value set elsewhere, past the page's own end or between two steps, is stepped from where it is"
+    (value, sent), said = shown["refused"]
+    assert (value, sent) == ("20 s", [25]), "a refused change goes back to what the house runs on"
+    assert said == "The house is busy. Try again in a moment."
+
+
+def test_every_step_the_page_offers_is_one_the_house_can_hold(tmp_path: Path) -> None:
+    ranges = _run(tmp_path, "settingsRanges")
+    assert set(ranges) == {name.value for name in PreferenceName} - {PreferenceName.CONSOLES.value}
+    for name, one in ranges.items():
+        for end in (one["least"], one["most"]):
+            assert checked(PreferenceName(name), end) == end, f"{name} cannot hold {end}"
+
+
+def test_settings_the_house_did_not_say_are_neither_guessed_nor_changed(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "settingsUnread")
+    assert shown.pop("says") == ["The house is not answering right now."] * 2, "either button says why nothing happens"
+    assert shown == {"value": "-", "line": "Not found.", "asked": [], "consoles": 0}
+
+
+def test_a_late_answer_never_puts_an_old_setting_back_on_the_screen(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "settingsLate")
+    assert shown["shown"] == ["35 min", "40 min"]
+    value, sent, said = shown["refused"]
+    assert (value, sent) == ("60 min", 1), "what waited is dropped, and the house is asked what it runs on"
+    assert said == "The house did not accept this request."
+
+
+def test_everything_back_puts_back_only_what_somebody_set(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "settingsReset")
+    assert shown["before"] == ["30 min", "5 s", "2.0 s", "0.8 s", "1.0 s"]
+    assert shown["atOnce"] == ["30 min", "20 s", "0.8 s", "0.8 s", "1.0 s"], "shown before the house has answered"
+    values, said, asked = shown["after"]
+    assert values == ["30 min", "20 s", "0.8 s", "0.8 s", "1.0 s"]
+    assert said == "Everything here is back to its default."
+    assert sorted(asked) == [
+        ["DELETE", "/api/v1/settings/mpd.rewind_s"],
+        ["DELETE", "/api/v1/settings/volume.fade_s"],
+    ]
+    assert shown["again"] == ["Everything here is at its default already.", []]
+
+
+def test_a_console_is_let_into_the_house_and_out_again(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "settingsConsole")
+    into = ["true", "On", {"value": ["AABBCC0000A5"]}]
+    assert shown["title"] == "Room5"
+    assert shown["first"] == [into, ["false", "Off", {"value": []}]]
+    assert shown["own"] == ["Room5", into, 0], "its own page has the same switch, and no display or sound to set"
+
+
+def test_a_setting_that_is_not_built_says_so_and_shows_no_value(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "settingsPlanned")
+    pages = shown["shown"]
+    assert [one["title"] for one in pages.values()] == ["Display", "Sound", "Alarm", "Combine speakers", "Room1"]
+    for name, one in pages.items():
+        assert one["buttons"] > 0, name
+        assert one["raised"] == one["buttons"], f"{name}: every button says that it is not built"
+        assert one["badges"] == one["cards"], f"{name}: every card says so before it is pressed"
+        assert set(one["values"]) <= {"-"}, f"{name} shows a value nobody set"
+        assert not one["untranslated"], f"{name} shows a text's key: the catalogs miss it"
+    assert shown["asked"] == []
+    assert shown["nobody"] == ["The house does not know this speaker.", 0]

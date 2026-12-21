@@ -1,6 +1,6 @@
 // A stroke across a phone's screen goes to the bottom bar's next tab (to the left) or the one before it
 // (to the right), round from the last to the first. It is a second way only: the bar's tabs stay, a
-// tablet (whose bar is hidden) never swipes, and a mouse never does. Touch events, not pointer events,
+// tablet (whose bar is hidden) never swipes, a mouse never does, and the settings, which are no tab, have none. Touch events, not pointer events,
 // so that the browser keeps its own vertical scroll and its pinch zoom.
 import { enterFrom, tabOf, TABS } from "./chrome.js";
 import { go } from "./router.js";
@@ -35,7 +35,7 @@ export function wireSwipe(area) {
   let stroke = null;
   let quietUntil = -Infinity;
   const begin = (event) => {
-    if (event.touches.length !== 1 || !barShown() || strokeOwnedBy(event.target, area)) return null;
+    if (event.touches.length !== 1 || !barShown() || tabOf(document.body.dataset.screen) === null || strokeOwnedBy(event.target, area)) return null;
     const { clientX: x, clientY: y } = event.touches[0];
     if (x < EDGE_PX || x > innerWidth - EDGE_PX) return null;
     return { x, y, at: event.timeStamp };

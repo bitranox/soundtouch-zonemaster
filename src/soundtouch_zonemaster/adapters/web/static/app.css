@@ -234,15 +234,20 @@ button {
   line-height: 1.4;
 }
 
-.chip-lang {
-  height: 48px;
-  min-width: 52px;
-  padding: 0 12px;
-  border-radius: 24px;
-  border: 2px solid var(--line);
-  font-size: 14px;
-  font-weight: 600;
+.settings-button {
+  width: 52px;
+  height: 52px;
   flex-shrink: 0;
+  border-radius: 26px;
+  border: 2px solid var(--amber);
+  color: var(--amber);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.settings-button[aria-current="page"] {
+  background: var(--amber-deep);
 }
 
 .power {
@@ -1557,6 +1562,264 @@ button.speaker-tile:hover {
   outline-offset: -2px;
 }
 
+/* ---- the settings ---- */
+
+.settings-head,
+.settings-rows,
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.settings-head {
+  gap: 4px;
+}
+
+.settings-group-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.settings-row {
+  min-height: 60px;
+  padding: 10px 14px 10px 16px;
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.settings-row:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.settings-row .icon {
+  width: 20px;
+  height: 20px;
+  color: var(--muted);
+}
+
+.row-meta.is-later,
+.planned-badge {
+  color: var(--purple);
+}
+
+.settings-later {
+  padding: 14px 16px;
+  border-radius: 18px;
+  border: 2px dashed var(--line);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.4;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.planned-badge {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.lang-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lang-button {
+  min-height: 52px;
+  padding: 6px 8px;
+  border-radius: 16px;
+  background: var(--surface);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.lang-button[aria-pressed="true"] {
+  background: var(--amber);
+  color: var(--amber-ink);
+}
+
+.settings-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.settings-cards:empty {
+  display: none;
+}
+
+.settings-card {
+  gap: 16px;
+}
+
+.settings-card .card-head {
+  flex-wrap: wrap;
+}
+
+.settings-hint,
+.settings-note {
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.stepper {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stepper-row,
+.switch-row,
+.planned-level-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.stepper-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.stepper-button {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  border-radius: 16px;
+  background: var(--raised);
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.stepper-button[aria-disabled="true"] {
+  color: var(--off);
+}
+
+.stepper-value.planned-value {
+  color: var(--muted);
+}
+
+.stepper-value {
+  width: 68px;
+  flex-shrink: 0;
+  text-align: center;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--amber);
+}
+
+.switch-row {
+  gap: 14px;
+}
+
+.switch-button {
+  height: 52px;
+  min-width: 84px;
+  padding: 0 14px;
+  flex-shrink: 0;
+  border-radius: 26px;
+  border: 2px solid #3a3f4d;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.switch-button[aria-checked="true"] {
+  border-color: var(--amber);
+  background: var(--amber-deep);
+  color: var(--amber);
+}
+
+/* What is not built yet keeps its place and its size, and is drawn quieter than what works. */
+.is-planned {
+  color: var(--muted);
+}
+
+.planned-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.planned-field {
+  min-height: 60px;
+  padding: 8px 14px;
+  border-radius: 16px;
+  border: 2px solid var(--line);
+  text-align: start;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+
+.planned-label {
+  font-size: 13px;
+}
+
+.planned-value {
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.planned-level {
+  min-height: 48px;
+  text-align: start;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+}
+
+.planned-track {
+  height: 14px;
+  border-radius: 7px;
+  background: var(--line);
+}
+
+.room-plan {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border-radius: 18px;
+  border: 2px solid var(--line);
+}
+
+.place {
+  min-height: 56px;
+  padding: 6px;
+  border-radius: 14px;
+  border: 2px dashed var(--line);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.place-seat {
+  grid-column: 1 / -1;
+  padding: 14px 0;
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted);
+}
+
 /* Tablet and larger: rail, screen and the now-playing column side by side. */
 @media (min-width: 1000px) {
   :root {
@@ -1606,7 +1869,7 @@ button.speaker-tile:hover {
     margin-bottom: 16px;
   }
 
-  .rail-lang {
+  .rail-settings {
     margin-top: auto;
   }
 
@@ -1615,8 +1878,14 @@ button.speaker-tile:hover {
     padding: 20px 24px 32px;
   }
 
-  .screen .chip-lang {
+  .screen .settings-button {
     display: none;
+  }
+
+  [data-screen="settings"] .view {
+    width: 100%;
+    max-width: 640px;
+    margin: 0 auto;
   }
 
   .aside {
