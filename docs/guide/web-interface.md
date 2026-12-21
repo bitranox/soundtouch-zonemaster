@@ -187,7 +187,7 @@ page; the page cannot tell them apart.
   shows the pause picture, and so does the main one. Play goes on from there: on the same number,
   at the level each speaker had, and a music channel a little before where it paused
   (`mpd.rewind_s`). A number dialled at a speaker, a step, switching a speaker on (there or from the
-  page) and a volume key at a quiet speaker end a pause too, for the whole house (see
+  page) and volume up at a quiet speaker end a pause too, for the whole house (see
   [the remote](remote.md#while-the-house-is-paused)). The page's volume buttons do not: they move
   the level a speaker comes back at. A speaker that is already playing on its own and is put into
   multiroom from the page while the house is paused joins it quietly.

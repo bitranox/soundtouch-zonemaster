@@ -11,9 +11,9 @@ is LET GO because the same key carries two gestures, and a box that is asleep ch
 only while nothing is playing.
 
 A volume key at a box is never forwarded: the box moves itself and reports its level. While the
-house is paused, such a report from a box in the zone ends the pause for the house, and the box
-stays at the level the hand gave it (``_a_volume_report``). The reports of our own mutes come in the
-same frame and never end it (``HouseVolume.turned_by_hand``).
+house is paused, such a report from a box in the zone ends the pause for the house: the first only
+brings every box back to its own level, those after it count (``_a_volume_report``). The reports of
+our own mutes come in the same frame and never end it (``HouseVolume.turned_by_hand``).
 """
 
 from typing import TYPE_CHECKING
@@ -152,20 +152,21 @@ class KeyReading(Dialling):
         zone and not fading in: a box being faded reports every level WE set, and those would come
         back as steps nobody made.
 
-        The report of a hand at a box the pause holds at zero ends the pause and moves the level that
-        box is about to get back. After a tapped thumb it is the house's step as well, and moves the
-        others' levels too. So does every later report of the same hold, although the box has a note.
+        The first report of a hand at a box the pause holds at zero ends the pause and is no step,
+        neither for that box nor, after a tapped thumb, for the house: every box comes back at its
+        own level. Each later report counts, although the box may still have a note: it moves the
+        level that box is about to get back, and after a tapped thumb the others' levels too.
         """
         if event.volume is None:
             return
         by_hand = self._house_volume.turned_by_hand(event.device_id, event.volume, at=event.received_at)
         turned_by = self._house_volume.turned_by(event.device_id, event.volume, at=event.received_at)
         step = self._house_volume.reported(event.device_id, event.volume, at=event.received_at)
-        if by_hand:
-            self._a_hand_ends_the_pause(event.device_id, at=event.received_at)
+        if by_hand and self._a_hand_ends_the_pause(event.device_id, at=event.received_at):
+            return
         turned = event.device_id in self._turned
         if turned:
-            self._the_hand_moves_it(event.device_id, event.volume, turned_by, at=event.received_at)
+            self._the_hand_moves_it(event.device_id, turned_by, at=event.received_at)
         if step is None or event.device_id not in self._joined:
             return
         if event.device_id in self._muted and not turned:

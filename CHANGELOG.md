@@ -53,9 +53,9 @@ All notable changes to this project are documented here. The format follows
   and Play, a step or a number dialled at a speaker goes on, at each speaker's level and a music
   channel a little before its place (`mpd.rewind_s`). The round power button switches every speaker
   in multiroom off, each keeping its level; a speaker on its own is left alone. Switching a speaker
-  on, at the speaker or from the page, ends a pause for the whole house. So does a volume key at a
-  paused speaker, which comes back at the level it had before the pause moved by the presses, while
-  the others get their own back, moved by the same step after a tapped thumb. A speaker taken out of
+  on, at the speaker or from the page, ends a pause for the whole house. So does volume up at a
+  paused speaker: the first press only brings every speaker back at the level it had before the
+  pause, and holding the key or pressing again counts from there as usual. A speaker taken out of
   multiroom while paused gets its own level back (`docs/guide/remote.md`). `POST /api/v1/switch` is
   gone from the JSON API; `soundtouch-zonemaster-service switch` stays the operator's way to switch
   the house.

@@ -15,9 +15,13 @@ the house stopped and not where a muted stream had run on to.
 
 Somebody switching a box on, or turning up one the pause made quiet, wants to hear it, and the house
 has one stream for every room: either ends the pause for the whole house (user, 2026-12-21). The
-turned box comes back at its own level moved by the turn, the others at their own, moved by the same
-step after a tapped thumb. What the service does by itself ends nothing: a join it tries again, the
-station it hands a box out of multiroom, and the reports of its own mutes.
+press that ends it only brings the levels back, every box at its own, and is no step, also after a
+tapped thumb. What follows, of the same hold or a new press, counts as it always does. What the
+service does by itself ends nothing: a join it tries again, the station it hands a box out of
+multiroom, and the reports of its own mutes.
+
+Volume down at a box standing at zero ends nothing: what a box says of it has not been measured, and
+a zero is what our own mute reports.
 
 The page's power button is here too: every box in the zone to standby, the way the page switches
 one off, which also ends a pause. So is the idle watch, which does the same once the house has been
@@ -229,18 +233,21 @@ class HousePause(PreferenceBook):
         if self._paused_at is not None and device_id not in self._out_of_multiroom:
             self._end_the_pause_soon(why=f"{self._name(device_id)} was switched on")
 
-    def _a_hand_ends_the_pause(self, device_id: str, *, at: float) -> None:
-        """A person turned a box the pause holds at zero: the pause ends.
+    def _a_hand_ends_the_pause(self, device_id: str, *, at: float) -> bool:
+        """A person turned a box the pause holds at zero: the pause ends. Whether this was the first press.
 
-        How far the box was turned is ``_the_hand_moves_it``'s, for this report and the next ones.
+        The first one brings the old levels back and moves nothing. The reports after it, which can
+        come before the levels are back, are ``_the_hand_moves_it``'s.
         """
         if self._quiet_since is None or at < self._quiet_since or not self._held_by_the_pause(device_id):
-            return
+            return False
+        first = device_id not in self._turned
         self._turned.add(device_id)
         self._end_the_pause_soon(why=f"{self._name(device_id)} was turned by hand")
+        return first
 
-    def _the_hand_moves_it(self, device_id: str, level: int, turned_by: int | None, *, at: float) -> None:
-        """One report of the box whose turn ended the pause: its own level moves by what the hand did.
+    def _the_hand_moves_it(self, device_id: str, turned_by: int | None, *, at: float) -> None:
+        """A report after the one that ended the pause: the box's own level moves by what the hand did.
 
         A held key goes on reporting while the level is on its way back, so each report is given to
         whatever still has to be written:
@@ -252,14 +259,12 @@ class HousePause(PreferenceBook):
           that write's level, and would go over this one;
         - nothing, once the box has named our level: from then on the hand moves it by itself.
 
-        A turn from a level nobody knows is taken from zero, where the pause put the box, or from
-        its own level, where it stands if it could not be muted: whichever is nearer.
+        A report with no known level before it has no length, and moves nothing.
         """
         if device_id in self._muted:
-            noted = self._muted[device_id]
-            step = min(level, level - noted, key=abs) if turned_by is None else turned_by
-            self._muted[device_id] = stepped(noted, step)
-            self._queue_the_state()
+            if turned_by:
+                self._muted[device_id] = stepped(self._muted[device_id], turned_by)
+                self._queue_the_state()
         elif self._house_volume.write_is_out(device_id, at=at) or self._a_step_waits_behind_a_write(device_id):
             if turned_by:
                 self._house_steps[device_id] = self._house_steps.get(device_id, 0) + turned_by

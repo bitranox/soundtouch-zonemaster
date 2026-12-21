@@ -92,9 +92,10 @@ where it was. The remote still works at every speaker:
 - **A number, next or previous** ends the pause and plays it, each speaker at its own volume. The
   music channel that was paused goes on a little before its place; any other channel starts as usual.
 - **Power on** at a speaker that is off ends the pause for the whole house.
-- **A volume key** at a quiet speaker ends the pause for the whole house too. That speaker comes back
-  at the volume it had before the pause, moved by your presses; the others come back at their own.
-  After a tapped thumb the others move by the same step, as house volume does while the house plays.
+- **Volume up** at a quiet speaker ends the pause for the whole house too. The first press only brings
+  the music back, every speaker at the volume it had before the pause. Keep the key down, or press
+  again, and that speaker gets louder from there as usual; after a tapped thumb the others move
+  with it. Volume down at a quiet speaker does not end the pause.
 - **Thumbs** do what they always do. A speaker taken out of multiroom while the house is paused gets
   its own volume back; the others stay quiet. On a music channel it stays silent until the pause
   ends, because the house has one player for it.
