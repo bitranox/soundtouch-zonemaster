@@ -569,7 +569,7 @@ button {
 }
 
 .zone-plays .play-stop .icon-play,
-body:not(.zone-plays) .play-stop .icon-stop {
+body:not(.zone-plays) .play-stop .icon-pause {
   display: none;
 }
 

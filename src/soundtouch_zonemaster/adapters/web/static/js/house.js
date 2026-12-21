@@ -4,12 +4,12 @@
 import { api } from "./api.js";
 import { countryName } from "./i18n.js";
 
-// How long the answer to the house's switch stands in for a status that does not agree with it yet:
-// the service looks at its switch every second or so (switch.poll_s) and its speakers follow.
-const SWITCH_STANDS_MS = 5000;
+// How long an answered pause, or a play that ended one, stands in for a status that does not agree
+// with it yet: the house's speakers follow its answer a moment later.
+const ANSWER_STANDS_MS = 5000;
 
 let status = null; // as the house last said it
-let switched = null; // {on, timer} from an answered switch until a status agrees with it
+let answered = null; // {fields, timer}: what the house answered, until a status agrees with it
 let shelves = null;
 const favourites = new Set();
 const starring = new Set(); // the keys of the stars and unstars the house has not answered yet
@@ -21,41 +21,46 @@ export function favouriteKey(station, shelf) {
   return `${station}/${shelf.kind}/${shelf.key}`;
 }
 
-// What the page shows and its buttons act on: the last status, with the switch as it was answered
-// since. Without that, Play tapped right after Off would still be the button that stops the house.
+// What the page shows and its buttons act on: the last status, with what the house answered since.
+// Without that, Play tapped right after Pause would still be the button that pauses the house.
 export function lastStatus() {
-  return status && switched ? { ...status, house_on: switched.on } : status;
+  return status && answered ? { ...status, ...answered.fields } : status;
 }
 
 export async function loadStatus() {
   status = await api.status();
-  if (switched && switched.on === status.house_on) stopStandingIn();
+  if (answered && agrees(status, answered.fields)) stopStandingIn();
   repaint();
   return lastStatus();
 }
 
-/** The house has answered that it is now switched ``on`` or off; every button acts on that from here. */
-export function houseSwitched(on) {
+// A status that does not name a field says it is false: an older house sends no ``paused``.
+function agrees(said, fields) {
+  return Object.entries(fields).every(([name, value]) => Boolean(said[name]) === value);
+}
+
+/** The house has answered ``fields`` (``{paused: true}``, ``{house_on: true}``); every button acts on them from here. */
+export function houseAnswered(fields) {
   stopStandingIn();
   const timer = setTimeout(async () => {
-    switched = null;
+    answered = null;
     await refresh();
     repaint(); // also when the house did not answer: what it said last is all the page has
-  }, SWITCH_STANDS_MS);
-  switched = { on, timer };
+  }, ANSWER_STANDS_MS);
+  answered = { fields, timer };
   repaint();
 }
 
 function stopStandingIn() {
-  clearTimeout(switched?.timer);
-  switched = null;
+  clearTimeout(answered?.timer);
+  answered = null;
 }
 
-/** Whether the zone is audible: the house is on and at least one box is in multiroom. A box on its
- * own plays its own channel, never the zone's, so it does not count. Nothing plays before the first
- * status was read. */
+/** Whether the zone is audible: the house is on, not paused, and at least one box is in multiroom.
+ * A box on its own plays its own channel, never the zone's, so it does not count. Nothing plays
+ * before the first status was read. */
 export function zonePlays(status) {
-  return Boolean(status?.house_on) && status.speakers.some((one) => one.state === "in_multiroom");
+  return Boolean(status?.house_on) && !status.paused && status.speakers.some((one) => one.state === "in_multiroom");
 }
 
 // Paint ``node`` from the last status now, and again after every status read while it is on the

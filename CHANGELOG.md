@@ -8,6 +8,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- `membership.idle_off_min` (default 30 minutes, 0 never): a house paused from the page, or on a
+  music channel that played to its end, for that long switches every speaker in multiroom off, the
+  way the page's power button does.
+- `POST /api/v1/pause` and `POST /api/v1/off` in the page's JSON API, `paused` in its status, and the
+  play and step outcome `stopped` for one that a pause or a power off ended.
+
 - The service log now has a `said` line for every report in which a speaker says what it plays, naming
   whose stream it is: the house's, the speaker's own, or another device's. The answers the service
   asks for (`probe` lines) name the owner too. Membership is decided from these reports, so a speaker
@@ -39,6 +45,16 @@ All notable changes to this project are documented here. The format follows
 - `POST /api/v1/speakers/{id}/power`, `/mode` and `/volume` in the page's JSON API, refused as
   `no_such_speaker` (404), `protected` (423), `off` and `unknown` (409), and each speaker's `id`,
   `power`, `volume` and `protected` in its status.
+
+### Changed
+
+- The web page never switches the house off any more. Its Stop buttons pause the house instead:
+  every speaker in multiroom goes quiet and stays in the zone, a music channel stops where it is,
+  and Play, a step or a number dialled at a speaker goes on, at each speaker's level and a music
+  channel a little before its place (`mpd.rewind_s`). The round power button switches every speaker
+  in multiroom off, each keeping its level; a speaker on its own is left alone. `POST
+  /api/v1/switch` is gone from the JSON API; `soundtouch-zonemaster-service switch` stays the
+  operator's way to switch the house.
 
 ### Fixed
 

@@ -30,7 +30,7 @@ const { route, show } = await page("router.js");
 const { renderSearch } = await page("views/search.js");
 const { renderBrowse } = await page("views/browse.js");
 const { refreshStatus } = await page("views/main.js");
-const { play, switchHouse } = await page("views/play.js");
+const { play, pauseHouse } = await page("views/play.js");
 const { api } = await page("api.js");
 const { zonePlays } = await page("house.js");
 
@@ -104,8 +104,9 @@ function unanswering(path, options, answering) {
 
 // A house that does at once what it is asked, and says so in its next status.
 function quickHouse(now) {
-  return (path, sent) => {
-    if (path.endsWith("/switch")) answers["/api/v1/status"] = { ...answers["/api/v1/status"], house_on: sent.on };
+  return (path) => {
+    if (path.endsWith("/pause")) answers["/api/v1/status"] = { ...answers["/api/v1/status"], paused: true };
+    if (path.endsWith("/off")) answers["/api/v1/status"] = statusOf(SILENT, now);
     if (path.endsWith("/play")) answers["/api/v1/status"] = statusOf(PLAYING, now);
     return path.endsWith("/play") ? played("playing") : { changed: true };
   };
@@ -158,7 +159,7 @@ const scenarios = {
     answer(played("playing"));
     await settled();
     const row = regions.app.byClass("row-station")[0].classList.contains("is-playing");
-    const icons = ["icon-stop", "icon-bars", "icon-play"].filter((name) => first.byClass(name).length);
+    const icons = ["icon-pause", "icon-stop", "icon-bars", "icon-play"].filter((name) => first.byClass(name).length);
     return { asked, before, asking, after: { ...button(first), toast: toast(), row }, icons, later: later.delays() };
   },
   // What a person reads for every answer the house can give.
@@ -173,6 +174,7 @@ const scenarios = {
       no_audio: played("no_audio"),
       overtaken: played("overtaken"),
       switched_off: played("switched_off"),
+      stopped: played("stopped"),
       still_asking: played("still_asking", { name: null }),
       no_such_number: new Refusal(404, "no_such_number"),
       busy: new Refusal(429, "busy"),
@@ -219,8 +221,8 @@ const scenarios = {
     await press("#/", "play-stop");
     return asked.map(([, , , body]) => body.number);
   },
-  // The power button of the main screen and of the tablet's rail: pressed while the house is on,
-  // what a tap asks for in each state, and when the status is read again.
+  // The power button of the main screen and of the tablet's rail: pressed while a speaker is in
+  // multiroom, what a tap asks for and what is said, and when the status is read again.
   async power() {
     const later = heldTimers();
     await startPage(statusOf(PLAYING), "#/");
@@ -233,25 +235,27 @@ const scenarios = {
     await settled();
     const said = [toast()];
     const looks = later.delays();
-    answers["/api/v1/status"] = statusOf({ ...PLAYING, house_on: false });
+    answers["/api/v1/status"] = statusOf(SILENT);
     await open("#/");
     const off = [pressed(regions.app.byClass("power")[0]), pressed(regions.rail.byClass("power")[0])];
+    house = () => ({ changed: false });
+    passTime(1000);
     regions.rail.byClass("power")[0].click();
     await settled();
     said.push(toast());
-    return { on, off, asked: asked.map(([, path, , body]) => [path, body]), said, looks };
+    return { on, off, asked: askedFor(), said, looks };
   },
   // Every button that stops: the main one, a playing row's and the one under it; then the main
-  // button of a house that is on no number yet, which only switches it on.
+  // button of a house that is on no number yet and plays nothing, which asks for nothing.
   async stop() {
     const now = { number: "21117", name: "Wahl", station: "s2", shelf: { kind: "style", key: "11" } };
     await startPage(statusOf(PLAYING, now), "#/");
     house = () => ({ changed: true });
-    // The house followed the switch, and somebody switched it on again: there is something to stop.
+    // The house showed its pause, and somebody played on: there is something to pause again.
     const playsAgain = async () => {
       await settled();
-      for (const house_on of [false, true]) {
-        answers["/api/v1/status"] = statusOf({ ...PLAYING, house_on }, now);
+      for (const paused of [true, false]) {
+        answers["/api/v1/status"] = statusOf({ ...PLAYING, paused }, now);
         await refreshStatus();
       }
     };
@@ -263,11 +267,28 @@ const scenarios = {
     await playsAgain();
     regions.app.byClass("stop-button")[0].click();
     await settled();
-    answers["/api/v1/status"] = statusOf({ ...SILENT, house_on: false });
+    const paused = toast();
+    answers["/api/v1/status"] = statusOf(SILENT);
+    await open("#/");
+    passTime(1000);
+    regions.app.byClass("play-stop")[0].click();
+    await settled();
+    return { label, asked: askedFor(), paused, toast: toast() };
+  },
+  // A paused house: nothing counts as playing, the card says so, a row offers Play, and the main
+  // button plays the number the house is on.
+  async paused() {
+    const now = { number: "21117", name: "Wahl", station: "s2", shelf: { kind: "style", key: "11" } };
+    await startPage(statusOf({ ...PLAYING, paused: true }, now), "#/");
+    house = () => played("playing", { number: "21117" });
+    const shown = { plays: document.body.classList.contains("zone-plays"), label: regions.app.byClass("now-label")[0].textContent };
+    await open("#/shelf/style/11");
+    shown.row = button(regions.app.byClass("play")[0]).label;
+    shown.stops = regions.app.byClass("stop-button").length;
     await open("#/");
     regions.app.byClass("play-stop")[0].click();
     await settled();
-    return { label, asked: asked.map(([, path, , body]) => [path, body]), toast: toast() };
+    return { ...shown, asked: askedFor() };
   },
   // Previous and next: what they ask for, and what a person reads for every answer.
   async steps() {
@@ -282,6 +303,7 @@ const scenarios = {
       nobody: played("nobody", { name: "Book" }),
       not_ready: played("not_ready", { name: "Book" }),
       switched_off: played("switched_off", { name: null }),
+      stopped: played("stopped", { name: null }),
       still_asking: played("still_asking", { name: null }),
     };
     for (const [name, answer] of Object.entries(cases)) {
@@ -763,12 +785,12 @@ const scenarios = {
     await settled();
     return { english, german: titles() };
   },
-  // Off, and the buttons tapped before any status says so: the main button, a row's, and the power button.
-  async afterOff() {
+  // A pause, and the buttons tapped before any status shows it: the main button, then a row's.
+  async afterPause() {
     const later = heldTimers();
     const now = { number: "21117", name: "Wahl", station: "s2", shelf: { kind: "style", key: "11" } };
     await startPage(statusOf(PLAYING, now), "#/");
-    house = (path) => (path.endsWith("switch") ? { changed: true } : new Refusal(404, "no_such_number"));
+    house = (path) => (path.endsWith("pause") ? { changed: true } : new Refusal(404, "no_such_number"));
     const press = async (name) => {
       asked.length = 0;
       passTime(1000);
@@ -778,11 +800,11 @@ const scenarios = {
     };
     const tapped = [await press("play-stop")];
     const shown = [document.body.classList.contains("zone-plays"), regions.app.byClass("now-label")[0].textContent];
-    await refreshStatus(); // the house has not followed its switch yet, and says so
-    tapped.push(await press("play-stop"), await press("power"), await press("power"));
+    await refreshStatus(); // the house does not show its pause yet
+    tapped.push(await press("play-stop"));
     await open("#/shelf/style/11");
     tapped.push(await press("play"));
-    await later.pass(5000); // and it never does: somebody switched it on again elsewhere
+    await later.pass(5000); // and it never does: somebody played on elsewhere
     tapped.push(await press("play"));
     return { tapped, shown };
   },
@@ -792,12 +814,10 @@ const scenarios = {
   async doublePress() {
     const later = heldTimers();
     const [own, hit] = [nowOn("s2", "21117", "Wahl"), nowOn("s1", "31211", "Wahl")];
-    const off = { ...PLAYING, house_on: false };
     const cases = {
       mainStop: [PLAYING, "#/", own, "play-stop"],
       mainPlay: [SILENT, "#/", own, "play-stop"],
-      powerOff: [PLAYING, "#/", own, "power"],
-      powerOn: [off, "#/", own, "power"],
+      power: [PLAYING, "#/", own, "power"],
       rowPlay: [SILENT, "#/search?q=wahl", hit, "play"],
       rowStop: [PLAYING, "#/search?q=wahl", hit, "play"],
       star: [PLAYING, "#/search?q=wahl", hit, "heart"],
@@ -841,11 +861,11 @@ const scenarios = {
     await settled();
     return { byFinger, byKeyboard, rows: requests() };
   },
-  // Off, then Play, whose answer says it switched the house on: the main button stops it again.
-  async offThenPlay() {
+  // Pause, then Play, whose answer says it plays: the main button pauses it again.
+  async pauseThenPlay() {
     heldTimers();
     await startPage(statusOf(PLAYING, { number: "12", name: "Twelve" }), "#/");
-    house = (path) => (path.endsWith("switch") ? { changed: true } : played("playing", { switched_on: true }));
+    house = (path) => (path.endsWith("pause") ? { changed: true } : played("playing"));
     for (let tap = 0; tap < 3; tap += 1) {
       passTime(1000);
       regions.app.byClass("play-stop")[0].click();
@@ -853,38 +873,38 @@ const scenarios = {
     }
     return askedFor();
   },
-  // A status that agrees with the switch ends the wait for one: the next that differs is believed.
+  // A status that agrees with the pause ends the wait for one: the next that differs is believed.
   async agreed() {
     const later = heldTimers();
-    await startPage(statusOf(PLAYING), "#/");
+    const now = { number: "12", name: "Twelve" };
+    await startPage(statusOf(PLAYING, now), "#/");
     house = () => ({ changed: true });
-    regions.app.byClass("power")[0].click();
+    regions.app.byClass("play-stop")[0].click();
     await settled();
-    const states = [pressed(regions.app.byClass("power")[0])];
-    for (const on of [false, true]) {
-      answers["/api/v1/status"] = statusOf({ ...PLAYING, house_on: on });
+    const plays = () => document.body.classList.contains("zone-plays");
+    const states = [plays()];
+    for (const paused of [true, false]) {
+      answers["/api/v1/status"] = statusOf({ ...PLAYING, paused }, now);
       await refreshStatus();
-      states.push(pressed(regions.app.byClass("power")[0]));
+      states.push(plays());
     }
     return { states, waiting: later.delays().filter((ms) => ms === 5000).length };
   },
-  // The house switched on, or off, while a play is still being asked: what is said, and at the end.
-  async switchWhileAsking() {
+  // A pause, or every speaker switched off, while a play is still being asked: what is said, and at the end.
+  async whileAsking() {
     const said = {};
-    await startPage(statusOf({ ...SILENT, house_on: false }), "#/own");
-    for (const [name, outcome] of [["on", "waiting"], ["off", "switched_off"]]) {
+    await startPage(statusOf(SILENT), "#/own");
+    for (const [name, press] of [["pause", () => pauseHouse()], ["off", () => regions.rail.byClass("power")[0].click()]]) {
       let answer;
-      house = (path) => (path.endsWith("switch") ? { changed: true } : new Promise((resolve) => (answer = resolve)));
-      answers["/api/v1/status"] = statusOf({ ...SILENT, house_on: name === "off" });
-      await refreshStatus();
+      house = (path) => (path.endsWith(name) ? { changed: true } : new Promise((resolve) => (answer = resolve)));
       passTime(1000);
       regions.app.byClass("play")[0].click();
       await settled();
-      regions.rail.byClass("power")[0].click();
+      press();
       await settled();
       const between = toast();
       const busy = button(regions.app.byClass("play")[0]).busy;
-      answer(played(outcome, { name: "Twelve" }));
+      answer(played("stopped", { name: "Twelve" }));
       await settled();
       said[name] = { between, busy, after: toast() };
     }
@@ -917,33 +937,31 @@ const scenarios = {
     told.status = { waits, said: regions.app.byClass("status-line")[0].textContent };
     return told;
   },
-  // Off and On tapped one after the other, answered the other way round; then a play that switched
-  // the house on before a later one overtook it. What the power button shows after each.
-  async lastSwitchHolds() {
+  // Pause and Play tapped one after the other and answered the other way round, then the same the
+  // other way: the later tap is what the page shows, whichever answer comes last.
+  async lastWordHolds() {
     heldTimers();
     await startPage(statusOf(PLAYING), "#/");
     const answered = [];
     house = () => new Promise((resolve) => answered.push(resolve));
-    switchHouse(false);
-    switchHouse(true);
+    const plays = () => document.body.classList.contains("zone-plays");
+    pauseHouse();
+    play("12", "Twelve");
     await settled();
-    answered[1]({ changed: true });
+    answered[1](played("playing"));
     await settled();
     answered[0]({ changed: true });
     await settled();
-    const shown = () => pressed(regions.app.byClass("power")[0]);
-    const twoTaps = shown();
-    house = () => ({ changed: true });
-    await switchHouse(false);
-    const off = shown();
+    const playLast = plays();
     answered.length = 0;
-    house = () => new Promise((resolve) => answered.push(resolve));
-    play("12", "Twelve");
     play("13", "Thirteen");
+    pauseHouse();
     await settled();
-    answered[0](played("overtaken", { switched_on: true }));
+    answered[1]({ changed: true });
     await settled();
-    return { twoTaps, off, overtaken: shown() };
+    answered[0](played("playing"));
+    await settled();
+    return { playLast, pauseLast: plays() };
   },
   // An answer whose head arrives and whose body never does.
   async halfAnAnswer() {
@@ -985,6 +1003,7 @@ const scenarios = {
     const speakers = (states) => states.map((state, index) => ({ name: `Box ${index}`, state }));
     const cases = {
       off: { house_on: false, now, speakers: speakers(["in_multiroom"]) },
+      paused: { house_on: true, paused: true, now, speakers: speakers(["in_multiroom"]) },
       nobody: { house_on: true, now, speakers: speakers(["not_in_multiroom", "on_its_own"]) },
       one: { house_on: true, now, speakers: speakers(["not_in_multiroom", "in_multiroom"]) },
     };
@@ -1002,8 +1021,8 @@ const scenarios = {
 // Scenarios that start the language themselves.
 const ownStart = new Set([
   ...["language", "playHit", "playTexts", "playTwo", "playEverywhere", "power", "stop", "steps", "volume"],
-  ...["held", "columnLanguage", "afterOff", "offThenPlay", "agreed", "switchWhileAsking", "unanswered", "playUnknown"],
-  ...["lastSwitchHolds", "halfAnAnswer", "heartHeld", "starSaved", "starOvertaken", "starInARow", "speakersHeld", "nowLabel"],
+  ...["held", "columnLanguage", "afterPause", "pauseThenPlay", "agreed", "whileAsking", "unanswered"],
+  ...["playUnknown", "paused", "lastWordHolds", "halfAnAnswer", "heartHeld", "starSaved", "starOvertaken", "starInARow", "speakersHeld", "nowLabel"],
   "speakerControls",
   "speakerPower",
   "speakerTiles",

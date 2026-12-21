@@ -65,6 +65,7 @@ function houseLine(status) {
 
 function nowLabel(status) {
   if (!status.house_on) return t("main.stopped");
+  if (status.paused) return t("main.paused");
   return t(zonePlays(status) ? "main.nowPlaying" : "main.selected");
 }
 

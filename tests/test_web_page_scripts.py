@@ -18,8 +18,12 @@ from soundtouch_zonemaster.adapters.web.static import STATIC_ROOT
 from soundtouch_zonemaster.application.zone_service.page import PAGE_READ_BOUND_S
 from soundtouch_zonemaster.domain.browse import PlayOutcome
 
-SWITCHED_OFF = "The house is switched off, its speakers stand by. To hear it again, press Play and switch a speaker on."
-SWITCHED_ON = "The house is switched on. It is heard on the speakers that are switched on."
+PAUSED = "The house is paused. Play goes on from here."
+ALL_OFF = "Every speaker in multiroom is switched off."
+NOTHING_TO_SWITCH_OFF = "No speaker is in multiroom. Nothing was switched off."
+STOPPED = "The house was paused or switched off in the meantime."
+PAUSE: list[str | dict[str, str]] = ["/api/v1/pause", {}]
+OFF: list[str | dict[str, str]] = ["/api/v1/off", {}]
 
 NODE = shutil.which("node")
 RUNNER = Path(__file__).parent / "web_js" / "run_page.mjs"
@@ -121,9 +125,9 @@ def test_a_tap_on_play_asks_for_the_number_shown_and_says_what_came_of_it(tmp_pa
     assert shown["asked"] == [["POST", "/api/v1/play", "application/json", {"number": "31211"}]], "one tap, one play"
     assert shown["before"] == {"label": "Play Wahl", "busy": "false"}
     assert shown["asking"] == {"label": "Play Wahl", "busy": "true", "toast": "Asking Wahl ..."}
-    stop = "Wahl is playing. Stop the house"
-    assert shown["after"] == {"label": stop, "busy": "false", "toast": "Playing Wahl", "row": True}
-    assert shown["icons"] == ["icon-stop"], "the button of the playing row stops the house, and is drawn so"
+    pause = "Wahl is playing. Pause the house"
+    assert shown["after"] == {"label": pause, "busy": "false", "toast": "Playing Wahl", "row": True}
+    assert shown["icons"] == ["icon-pause"], "the button of the playing row pauses the house, and is drawn so"
     assert shown["later"] == [5000, 3000], "the notice goes after 5 s, and the status is read once more after 3 s"
 
 
@@ -136,6 +140,7 @@ def test_every_answer_to_a_play_has_its_words(tmp_path: Path) -> None:
         "no_audio": "Wahl gives no sound right now. Nothing was changed.",
         "overtaken": "Another station was chosen in the meantime.",
         "switched_off": "The house was switched off in the meantime.",
+        "stopped": STOPPED,
         "still_asking": "Still asking Wahl. It plays as soon as it answers.",
         "no_such_number": "No station has this number any more.",
         "busy": "The house is busy. Try again in a moment.",
@@ -158,22 +163,39 @@ def test_every_play_button_asks_for_the_station_it_names(tmp_path: Path) -> None
     assert numbers == ["12", "21117", "12"], "own, shelf (not its rank), main; the gone favourite asks none"
 
 
-def test_the_power_buttons_show_the_house_switch_and_turn_it(tmp_path: Path) -> None:
+def test_the_power_buttons_switch_every_speaker_in_multiroom_off_and_never_the_house(tmp_path: Path) -> None:
     assert _run(tmp_path, "power") == {
         "on": ["true", "true"],
         "off": ["false", "false"],
-        "asked": [["/api/v1/switch", {"on": False}], ["/api/v1/switch", {"on": True}]],
-        "said": [SWITCHED_OFF, SWITCHED_ON],
-        "looks": [5000, 5000, 1500, 4000],
-    }, "the answered switch stands in for the status for 5 s at most, and the notice stays as long"
+        "asked": [OFF, OFF],
+        "said": [ALL_OFF, NOTHING_TO_SWITCH_OFF],
+        "looks": [5000, 1500, 4000],
+    }, "pressed while a speaker is in multiroom; the notice stays 5 s, the status is read twice after"
 
 
-def test_every_button_of_what_plays_stops_the_house(tmp_path: Path) -> None:
+def test_every_button_of_what_plays_pauses_the_house(tmp_path: Path) -> None:
     shown = _run(tmp_path, "stop")
-    assert shown["label"] == "Wahl is playing. Stop the house"
-    off, on = ["/api/v1/switch", {"on": False}], ["/api/v1/switch", {"on": True}]
-    assert shown["asked"] == [off, off, off, on], "with no number chosen yet, Play only switches the house on"
-    assert shown["toast"] == SWITCHED_ON
+    assert shown["label"] == "Wahl is playing. Pause the house"
+    assert shown["asked"] == [PAUSE, PAUSE, PAUSE], "with no number chosen and nothing playing, Play asks nothing"
+    assert shown["paused"] == PAUSED
+    assert shown["toast"] == "Choose a station first."
+
+
+def test_a_paused_house_offers_play_and_goes_on_with_its_number(tmp_path: Path) -> None:
+    assert _run(tmp_path, "paused") == {
+        "plays": False,
+        "label": "Paused",
+        "row": "Play Wahl",
+        "stops": 0,
+        "asked": [["/api/v1/play", {"number": "21117"}]],
+    }
+
+
+def test_no_script_of_the_page_writes_the_house_switch() -> None:
+    """The switch is the operator's: the page pauses, or switches its speakers off, and nothing else."""
+    scripts = [path.read_text(encoding="utf-8") for path in (STATIC_ROOT / "js").rglob("*.js")]
+    assert scripts, "the page's scripts were found"
+    assert [script for script in scripts if "/api/v1/switch" in script] == []
 
 
 def test_a_button_the_finger_or_the_keyboard_is_on_stays_across_a_status_read(tmp_path: Path) -> None:
@@ -361,7 +383,7 @@ def test_a_tap_anywhere_on_a_station_row_plays_it_but_the_heart_only_stars(tmp_p
         "row": [["/api/v1/play", {"number": "21117"}]],
     }
     assert shown["gone"] == {"pressable": False, "row": []}, "a station gone from the library cannot be played"
-    assert shown["playing"] == [["/api/v1/switch", {"on": False}]], "a tap on the row that plays stops the house"
+    assert shown["playing"] == [PAUSE], "a tap on the row that plays pauses the house"
 
 
 def test_the_right_hand_column_follows_the_language_chosen_on_the_page(tmp_path: Path) -> None:
@@ -370,49 +392,46 @@ def test_the_right_hand_column_follows_the_language_chosen_on_the_page(tmp_path:
     assert shown["german"] == ["Hauslautstärke", "Lautsprecher"]
 
 
-def test_after_off_every_button_acts_on_the_house_being_off_before_a_status_says_so(tmp_path: Path) -> None:
-    off, on = ["/api/v1/switch", {"on": False}], ["/api/v1/switch", {"on": True}]
+def test_after_a_pause_every_button_acts_on_it_before_a_status_says_so(tmp_path: Path) -> None:
     play = ["/api/v1/play", {"number": "21117"}]
-    shown = _run(tmp_path, "afterOff")
-    assert shown["shown"] == [False, "Stopped"], "the page shows what its buttons act on"
-    assert shown["tapped"][:2] == [[off], [play]], "Off and then Play plays, though the last status still said on"
-    assert shown["tapped"][2:5] == [[on], [off], [play]]
-    assert shown["tapped"][5] == [off], "after 5 s the house's own word counts again: it is on, so the button stops it"
+    shown = _run(tmp_path, "afterPause")
+    assert shown["shown"] == [False, "Paused"], "the page shows what its buttons act on"
+    assert shown["tapped"][:3] == [[PAUSE], [play], [play]], "Pause and then Play plays, the last status unchanged"
+    assert shown["tapped"][3] == [PAUSE], "after 5 s the house's own word counts again: it plays, so the button pauses"
 
 
 def test_the_second_press_of_a_double_tap_never_undoes_the_first(tmp_path: Path) -> None:
     """The house answers a switch in some 10 ms, so the second half of a double tap finds the button reversed."""
     shown = _run(tmp_path, "doublePress")
-    off, on = ["POST", "switch", {"on": False}], ["POST", "switch", {"on": True}]
+    empty: dict[str, str] = {}
+    pause, off = ["POST", "pause", empty], ["POST", "off", empty]
     main, row = ["POST", "play", {"number": "21117"}], ["POST", "play", {"number": "31211"}]
     star = "favourites/s1/country/1"
     assert shown["byFinger"] == {
-        "mainStop": {"twice": [off], "then": [main]},
-        "mainPlay": {"twice": [main], "then": [off]},
-        "powerOff": {"twice": [off], "then": [on]},
-        "powerOn": {"twice": [on], "then": [off]},
-        "rowPlay": {"twice": [row], "then": [off]},
-        "rowStop": {"twice": [off], "then": [row]},
+        "mainStop": {"twice": [pause], "then": [main]},
+        "mainPlay": {"twice": [main], "then": [pause]},
+        "power": {"twice": [off], "then": [off]},
+        "rowPlay": {"twice": [row], "then": [pause]},
+        "rowStop": {"twice": [pause], "then": [row]},
         "star": {"twice": [["PUT", star, None]], "then": [["DELETE", star, None]]},
     }, "a press more than half a second after the first is meant, and does what the button says by then"
     assert shown["byKeyboard"] == shown["byFinger"]
     assert shown["rows"] == [row, ["POST", "play", {"number": "21112"}]], "another station is another wish"
 
 
-def test_a_play_that_switched_the_house_on_ends_the_off_before_it(tmp_path: Path) -> None:
-    asked = [["/api/v1/switch", {"on": False}], ["/api/v1/play", {"number": "12"}], ["/api/v1/switch", {"on": False}]]
-    assert _run(tmp_path, "offThenPlay") == asked
+def test_a_play_that_plays_ends_the_pause_before_it(tmp_path: Path) -> None:
+    asked = [PAUSE, ["/api/v1/play", {"number": "12"}], PAUSE]
+    assert _run(tmp_path, "pauseThenPlay") == asked
 
 
-def test_a_status_that_agrees_with_the_switch_is_believed_from_then_on(tmp_path: Path) -> None:
-    assert _run(tmp_path, "agreed") == {"states": ["false", "false", "true"], "waiting": 1}, "only the notice waits on"
+def test_a_status_that_agrees_with_the_pause_is_believed_from_then_on(tmp_path: Path) -> None:
+    assert _run(tmp_path, "agreed") == {"states": [False, False, True], "waiting": 1}, "only the notice waits on"
 
 
-def test_a_play_still_being_asked_is_forgotten_by_off_and_not_by_on(tmp_path: Path) -> None:
-    shown = _run(tmp_path, "switchWhileAsking")
-    plays = "Twelve plays as soon as a speaker is switched on."
-    assert shown["on"] == {"between": SWITCHED_ON, "busy": "true", "after": plays}
-    assert shown["off"] == {"between": SWITCHED_OFF, "busy": "false", "after": SWITCHED_OFF}
+def test_a_play_still_being_asked_is_forgotten_by_a_pause_and_by_power_off(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "whileAsking")
+    assert shown["pause"] == {"between": PAUSED, "busy": "false", "after": PAUSED}
+    assert shown["off"] == {"between": ALL_OFF, "busy": "false", "after": ALL_OFF}
 
 
 def test_no_request_waits_for_ever(tmp_path: Path) -> None:
@@ -438,8 +457,8 @@ def test_a_search_typed_on_ends_the_one_before_it_as_nothing(tmp_path: Path) -> 
     assert _run(tmp_path, "searchTypedOn") == {"older": None, "newer": True}
 
 
-def test_the_last_word_on_the_switch_holds_whatever_order_the_answers_come_in(tmp_path: Path) -> None:
-    assert _run(tmp_path, "lastSwitchHolds") == {"twoTaps": "true", "off": "false", "overtaken": "true"}
+def test_the_later_of_pause_and_play_holds_whatever_order_the_answers_come_in(tmp_path: Path) -> None:
+    assert _run(tmp_path, "lastWordHolds") == {"playLast": True, "pauseLast": False}
 
 
 def test_a_play_before_any_status_asks_how_long_one_may_take(tmp_path: Path) -> None:
@@ -457,7 +476,7 @@ def test_the_page_waits_longer_than_the_service_s_own_bound() -> None:
 def test_previous_and_next_ask_for_a_step_and_say_where_it_led(tmp_path: Path) -> None:
     shown = _run(tmp_path, "steps")
     assert shown["labels"] == ["Previous station", "Next station"]
-    assert shown["asked"] == [["/api/v1/step", steps] for steps in (1, 1, -1, 1, 1, 1, 1)]
+    assert shown["asked"] == [["/api/v1/step", steps] for steps in (1, 1, -1, 1, 1, 1, 1, 1)]
     assert shown["texts"] == {
         "asking": "Changing the station ...",
         "playing": "Playing Wahl",
@@ -466,6 +485,7 @@ def test_previous_and_next_ask_for_a_step_and_say_where_it_led(tmp_path: Path) -
         "nobody": "No speaker is in multiroom. Nothing was changed.",
         "not_ready": "The music player is not ready. Nothing was changed.",
         "switched_off": "The house is off. Nothing was changed.",
+        "stopped": STOPPED,
         "still_asking": "The next station has not answered yet. It plays as soon as it does.",
     }
 
@@ -484,5 +504,6 @@ def test_the_now_card_says_playing_only_while_a_box_is_in_multiroom(tmp_path: Pa
     """A switched-on house with no box in multiroom plays nothing: the card says the number is selected."""
     shown = _run(tmp_path, "nowLabel")
     assert shown["off"] == {"label": "Stopped", "plays": False}
+    assert shown["paused"] == {"label": "Paused", "plays": False}, "every box still in the zone, and silent"
     assert shown["nobody"] == {"label": "Selected", "plays": False}, "a box on its own does not play the zone"
     assert shown["one"] == {"label": "Now playing", "plays": True}

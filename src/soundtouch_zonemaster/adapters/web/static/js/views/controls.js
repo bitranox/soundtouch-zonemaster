@@ -7,17 +7,18 @@ import { t } from "../i18n.js";
 import { icon } from "../icons.js";
 import { oncePerDoubleTap } from "../press.js";
 import { sayFailure } from "../toast.js";
-import { step, switchHouse } from "./play.js";
+import { allOff, step } from "./play.js";
 import { volumeSlider } from "../volume.js";
 
 const REPORTED_BY_MS = [600, 2500]; // the speakers say their new level, the slowest one a little later
 
+// Every speaker in multiroom to standby; it is pressed while one of them is on. The house's switch is
+// not the page's to write, so the button never switches the house on: a speaker is switched on.
 export function powerButton(className) {
-  let on = false;
-  const press = oncePerDoubleTap(() => switchHouse(!on));
+  const press = oncePerDoubleTap(() => allOff());
   const button = el("button", { type: "button", class: className, "aria-label": t("main.power"), onclick: press }, icon("power"));
   follow(button, (status) => {
-    on = Boolean(status?.house_on);
+    const on = Boolean(status?.house_on) && status.speakers.some((one) => one.state === "in_multiroom");
     button.setAttribute("aria-pressed", on ? "true" : "false");
   });
   return button;

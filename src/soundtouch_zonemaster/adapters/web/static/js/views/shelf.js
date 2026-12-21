@@ -9,7 +9,7 @@ import { backHeader, heart, mount, sayError, statusLine } from "../chrome.js";
 import { go } from "../router.js";
 import { follow, knownShelves, lastStatus, loadFavourites, styleName, topSix, zonePlays } from "../house.js";
 import { soon } from "./overlay.js";
-import { playButton, pressesItsPlay, switchHouse } from "./play.js";
+import { pauseHouse, playButton, pressesItsPlay } from "./play.js";
 
 const SEP = " \u00b7 ";
 
@@ -148,7 +148,7 @@ export function stationRow({ station, name, shelf, number, rank = null, meta = "
   pressesItsPlay(row, play, keep);
   const actions = el("div", { class: "row-actions" });
   const card = el("div", { class: dimmed ? "row-station is-dimmed" : "row-station" }, row, stop ? actions : null);
-  const stopping = el("button", { type: "button", class: "stop-button", onclick: () => switchHouse(false) }, t("stations.stop"));
+  const stopping = el("button", { type: "button", class: "stop-button", onclick: () => pauseHouse() }, t("stations.stop"));
   let playing = false;
   follow(card, (status) => {
     const before = playing;

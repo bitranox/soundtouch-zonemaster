@@ -4,8 +4,8 @@
 The service serves a web page of its own, made for a phone first and a tablet second. It shows
 what the house is playing and which speakers are in multiroom, and lets you browse the station
 library by country and by genre, search it, keep favourites and see the house's own channels. It
-plays a station at a tap, switches the house on and off, steps to the next or previous station and
-turns the volume, and switches each speaker on or off, into multiroom or on its own, and louder or
+plays a station at a tap, pauses the house, switches every speaker in multiroom off, steps to the
+next or previous station and turns the volume, and switches each speaker on or off, into multiroom or on its own, and louder or
 quieter. It has no login: only computers and phones on the networks you name can open it,
 and everybody who can open it can do all of that. Until you name a network the page is off.
 
@@ -182,18 +182,24 @@ page; the page cannot tell them apart.
 - **A house that is switched off is switched on by Play**, once the station has answered. No speaker
   is switched on by it: one that is in standby stays there and plays the station when somebody
   switches it on. The page says so when no speaker is on.
-- **Stop** is the house switched off: every speaker in multiroom goes quiet and into standby. The
-  button of a station that is playing is its stop button and shows the stop picture, and so does the
-  main one. The round power button does the same and also switches the house on again, with the
-  number it was on. The house switches no speaker on: after a stop, press Play and then switch a
-  speaker on, at the speaker or with its power button on the page.
-- **A double tap is one tap** on Play, Stop, the power buttons, the multiroom button of a speaker's
+- **Pause** is the page's stop: every speaker in multiroom goes quiet and stays in the zone, and a
+  music channel stops where it is. The button of a station that is playing is its pause button and
+  shows the pause picture, and so does the main one. Play goes on from there: on the same number,
+  at the level each speaker had, and a music channel a little before where it paused
+  (`mpd.rewind_s`). A number dialled at a speaker, or a step, ends a pause too. A speaker switched on
+  while the house is paused joins it quietly.
+- **The round power button** switches every speaker in multiroom off: each goes into standby and
+  keeps its level for the next time. A speaker playing on its own is left alone. The page never
+  switches the house itself off (that is `soundtouch-zonemaster-service switch off`, for the
+  operator), so a speaker switched on afterwards plays the house's number again.
+- **An idle house lets its speakers go.** Paused, or on a music channel that played to its end, for
+  `membership.idle_off_min` minutes (30 unless configured; 0 never), every speaker in multiroom is
+  switched off the way the power button does it.
+- **A double tap is one tap** on Play, Pause, the power buttons, the multiroom button of a speaker's
   row and the heart: the second press of the same button within half a second of the first does
   nothing, so it cannot undo the first. Next, previous and the volume buttons take every tap.
-- **Off counts against every Play tapped before it**, also one that is still being asked while the
-  house is off already: that one no longer switches the house on. One case is left: `switch off` typed
-  at the command line while the house is off already changes nothing, so it does not end a Play that
-  is being asked at that moment.
+- **Pause and power off count against every Play tapped before them**, also one that is still being
+  asked while nothing plays: that one is not played afterwards.
 - **Next and previous** do what the same keys on a remote do: through the house's own channels, along
   the shelf of a library station, or through the tracks of a music channel. They do not switch on a
   house that is off. Each tap counts from where the one before it leads, and a Play, a step or a
@@ -220,12 +226,11 @@ page; the page cannot tell them apart.
   speaker the service has not heard from yet is refused until it says whether it is on.
 
 A phone that closes the page, or loses its network, while a station is being asked does not cancel
-it: the station still plays. The page shows the new state a moment later, because the service looks
-at the switch every `switch.poll_s` and the speakers follow it. Until then, for at most 5 seconds,
-the page's buttons act on the Off or On it was just answered, so Play right after Stop is a play and
-not a second stop. If the speakers were not let go yet, they play on with the station you chose. If
-they were, they are going to sleep: the house is on the station, and it plays once you switch a
-speaker on.
+it: the station still plays. The page shows the new state a moment later, because the speakers
+follow a pause or a power off and then report it. Until then, for at most 5 seconds, the page's
+buttons act on the pause it was just answered, so Play right after Pause is a play and not a
+second pause. After the power button the speakers are going to sleep: the house stays on its
+station, and it plays once you switch a speaker on.
 
 The page does not wait for ever for an answer. It gives up on a play or a step a little after the
 longest time these settings let one take (`library.no_audio_s` for each station asked, plus 5
@@ -246,7 +251,7 @@ computer can use too.
 
 | Request                                                       | Answer                                                                                            |
 |---------------------------------------------------------------|---------------------------------------------------------------------------------------------------|
-| `GET /api/v1/status`                                          | the library, whether the house is on, what it is on, the speakers, the volume, the page languages |
+| `GET /api/v1/status`                                          | the library, whether the house is on and paused, what it is on, the speakers, the volume, the page languages |
 | `GET /api/v1/shelves`                                         | the shelf tiles: `styles` and `countries`, each with its number and station count                 |
 | `GET /api/v1/shelves/{style or country}/{key}`                | one page of a shelf; `?only=` narrows it, `?after=` pages on                                      |
 | `GET /api/v1/search?q=...`                                    | up to 30 stations                                                                                 |
@@ -255,7 +260,8 @@ computer can use too.
 | `PUT` or `DELETE /api/v1/favourites/{station}/{kind}/{key}`   | star or unstar a station on that shelf (204)                                                      |
 | `POST /api/v1/play` with `{"number": "2111"}`                 | what came of it, see below                                                                        |
 | `POST /api/v1/step` with `{"steps": 1}` or `{"steps": -1}`    | what came of it, see below                                                                        |
-| `POST /api/v1/switch` with `{"on": true}` or `{"on": false}`  | `{"changed": true}`, or false when the house was already so                                       |
+| `POST /api/v1/pause` with `{}`                                | `{"changed": true}`, or false when no speaker was in multiroom to pause                           |
+| `POST /api/v1/off` with `{}`                                  | `{"changed": true}`, or false when no speaker was in multiroom to switch off                      |
 | `POST /api/v1/volume` with `{"step": 2}`, -10 to 10 and not 0 | 204; the speakers follow on their own                                                             |
 | `POST /api/v1/speakers/{id}/power` with `{"on": true}`        | `{"changed": true}`, or false when the speaker was already so                                     |
 | `POST /api/v1/speakers/{id}/mode` with `{"mode": "alone"}`    | the same; the mode is `multiroom` or `alone`                                                      |
@@ -282,6 +288,7 @@ switched the house on. The outcomes:
 | `no_audio`     | neither the station nor its shelf's next ones gave any sound; nothing was changed    |
 | `overtaken`    | another station was chosen before the house had moved to this one                    |
 | `switched_off` | the house was switched off meanwhile, or a step was asked of a house that is off     |
+| `stopped`      | the page paused the house, or switched its speakers off, before this was played      |
 | `still_asking` | the station has not answered within the request's bound; it still plays when it does |
 | `nowhere`      | a step found nothing to go to                                                        |
 | `nobody`       | a step inside a music channel while no speaker is in multiroom; nothing was changed  |
