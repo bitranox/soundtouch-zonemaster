@@ -351,10 +351,11 @@ class ServiceState:
         Kept apart from :attr:`_page_dials` because one is in here only until its booking begins: a
         number already being booked is finished, or the zone could be left half moved."""
         self._page_off_at: int = 0
-        """The ticket of the page's latest Off, 0 before one: every play or step of the page under it is ended.
+        """The ticket of the page's latest pause or power off, 0 before one: every play or step of the
+        page under it is ended.
 
-        A count and not the switch row, because an Off tapped while the house is off changes no row,
-        and a play waiting since before it would switch the house on."""
+        A count of its own, because a pause or a power off tapped while nothing plays changes nothing
+        the play could see, and a play waiting since before it would start the house again."""
         self._stopping: bool = False
         """Set once the service's stop has begun: a play or step the page starts after the clean-up
         of the channel starts would be ended by nobody."""
@@ -486,6 +487,14 @@ class ServiceState:
         """The one question for its volume per box that is on and whose level nobody has heard."""
         self._level_asked_at: dict[str, float] = {}
         """``time.monotonic()`` when each box was last asked for its volume that way."""
+        self._paused_at: float | None = None
+        """``time.monotonic()`` when the page's Stop paused the house, None while it is not paused.
+
+        Paused, every box in the zone is at zero with its level in :attr:`_muted`, and nothing that
+        puts a noted level back does so until the pause ends. Not saved: a restart is not paused,
+        and it puts the noted levels back as it does after any join that did not finish."""
+        self._mpd_paused: str | None = None
+        """The MPD channel the pause holds in MPD, whose place a play of that same number goes back to."""
 
     def _nothing_has_been_pressed_yet(self, options: ServiceOptions) -> None:
         """Everything that remembers what somebody is in the middle of doing, at its empty start.

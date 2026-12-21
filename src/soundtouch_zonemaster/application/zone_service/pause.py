@@ -1,0 +1,221 @@
+"""The page's Stop, which pauses the house rather than switching it off, and the end of a pause.
+
+Eighth in the chain, above the preferences and below the dialling. Above, because the end of a
+pause goes back into an MPD channel by the rewind the preferences hold; below the dialling, because
+a dialled number, a step and a play of the page are what end a pause.
+
+A pause takes every box in the zone to zero and notes the level it was on, the same note a join
+keeps, so that everything that already guarantees a noted level comes back - a restart, a later
+pass after the pause - covers a pause too. While paused, nothing puts a note back by itself: the
+pass leaves the notes alone, a fade in flight stops at zero, and a box switched on meanwhile joins
+at zero. MPD is paused as well, after its place is written down, so an audiobook picks up where
+the house stopped and not where a muted stream had run on to.
+
+The page's power button is here too: every box in the zone to standby, the way the page switches
+one off, which also ends a pause. So is the idle watch, which does the same once the house has been
+paused, or an own channel has stood at its end, for ``membership.idle_off_min``.
+
+The house's switch is never written here: the switch is the operator's (the ``switch`` command),
+and the page only pauses or switches its speakers off.
+"""
+
+import asyncio
+import time
+from typing import TYPE_CHECKING
+
+from ..errors import MpdError, StoreError
+from .preferences import PreferenceBook
+from .zone import MPD_TIMEOUT_S
+
+if TYPE_CHECKING:
+    from ...domain.speakers import Speaker
+
+__all__ = ["IDLE_LOOK_S", "HousePause"]
+
+IDLE_LOOK_S = 30.0
+"""How often the idle watch looks, at most; a quarter of the idle time when that is shorter.
+
+A minute or so late on half an hour costs nothing, and MPD is asked its state only this often."""
+
+
+class HousePause(PreferenceBook):
+    """Pausing the house from the page, and ending the pause."""
+
+    async def _pause_the_house(self) -> bool:
+        """Mute every box in the zone and pause MPD; whether the house was playing to anybody.
+
+        Under the pass's lock, so no box is taken in or let go halfway through. The fades in flight
+        are ended first: each one sees the pause and leaves its box at zero with its level noted.
+        """
+        async with self._lock:
+            if self._paused_at is not None or not self._joined:
+                return False
+            self._paused_at = time.monotonic()
+            await self._stop_house_writes()
+            await self._stop_fading()
+            members = [self._speakers[device_id] for device_id in self._joined if device_id in self._speakers]
+            noted = [speaker for speaker in await asyncio.gather(*map(self._note_for_the_pause, members)) if speaker]
+            await self._save_the_state()
+            await asyncio.gather(*(self._mute_for_the_pause(speaker) for speaker in noted))
+            await self._pause_mpd()
+        return True
+
+    async def _switch_the_zone_off(self, *, why: str) -> bool:
+        """Every box in the zone to standby, the way the page switches one off; whether there was one.
+
+        Each is released the way the page releases one box, under that box's page lock. A box
+        playing on its own is not in the zone and is left alone, and the house's switch is not
+        touched. Once the zone is empty a pause is over: each box keeps the level it was on, so
+        the next time it is switched on it is heard at that level and never at the pause's zero.
+        """
+        members = [self._speakers[device_id] for device_id in list(self._joined) if device_id in self._speakers]
+        if members:
+            self.log("zone", f"{why}: switching every speaker in multiroom off")
+        released = await asyncio.gather(*(self._release_one_of_the_zone(speaker, why=why) for speaker in members))
+        async with self._lock:
+            if not self._joined:
+                await self._end_the_pause(number=None, why=why)
+        return any(released)
+
+    async def _release_one_of_the_zone(self, speaker: Speaker, *, why: str) -> bool:
+        """One box released as the page releases one; one that does not answer is said, and counts as not."""
+        try:
+            async with self._page_lock(speaker.device_id):
+                return await self._release_from_the_zone(speaker, said=f"was switched off ({why})")
+        except Exception as exc:  # noqa: BLE001 - one box that does not answer must not keep the others on
+            self.log("zone", f"{speaker.name}: not switched off ({type(exc).__name__})")
+            return False
+
+    async def _switch_off_when_idle(self) -> None:
+        """Switch every box in multiroom off once the house has stood idle for the configured time.
+
+        Idle is paused, or an own channel stopped at its end: either way the boxes stand on and play
+        nothing. The clock of a pause starts when it began; that of an ended channel when the watch
+        first saw it ended. ``idle_off_min`` of 0 is never, and the watch then does not run at all.
+        """
+        idle_s = self.options.idle_off_min * 60
+        if idle_s <= 0:
+            return
+        look_s = min(IDLE_LOOK_S, idle_s / 4)
+        ran_out_since: float | None = None
+        while True:
+            await asyncio.sleep(look_s)
+            now = time.monotonic()
+            ran_out_since = (ran_out_since or now) if await self._own_channel_ran_out() else None
+            since = self._paused_at if self._paused_at is not None else ran_out_since
+            if since is None or not self._joined or now - since < idle_s:
+                continue
+            ran_out_since = None
+            await self._switch_the_zone_off(why=f"idle for {idle_s:g} s")
+
+    async def _own_channel_ran_out(self) -> bool:
+        """Whether the MPD channel the house is on has played to its end and stopped there.
+
+        A paused channel has not ended, and an MPD that does not answer says nothing either way, so
+        it counts as not ended: switching the speakers off is the one outcome a wrong guess makes
+        somebody notice.
+        """
+        async with self._mpd_starts:
+            if self._mpd_channel is None or self._mpd_paused is not None:
+                return False
+            try:
+                async with asyncio.timeout(MPD_TIMEOUT_S):
+                    status = await self._the_mpd_connection().status()
+            except MpdError, OSError:
+                return False
+        return status.ran_out()
+
+    async def _note_for_the_pause(self, speaker: Speaker) -> Speaker | None:
+        """Note the level this box is on, unless it has a note already; the box, or None when it has none.
+
+        Read from the box rather than taken from what it last reported, because a report can be a
+        quarter of a second late. One that cannot be read is taken from the last report; with
+        neither, the box is not muted, because a level nobody knows is a level nobody can put back.
+        """
+        device_id = speaker.device_id
+        if device_id in self._muted:
+            return speaker
+        try:
+            level = await self.ports.read_volume(speaker.ip)
+        except Exception as exc:  # noqa: BLE001 - the last report is the fallback, so this must not raise
+            self.log("zone", f"{speaker.name}: volume not read for the pause ({type(exc).__name__})")
+            level = -1
+        if level < 0:
+            reported = self._house_volume.level_of(device_id)
+            level = -1 if reported is None else reported
+        if level < 0:
+            self.log("zone", f"{speaker.name}: its level is not known, so the pause leaves it as it is")
+            return None
+        self._muted[device_id] = level
+        return speaker
+
+    async def _mute_for_the_pause(self, speaker: Speaker) -> None:
+        """One noted box to zero; the note stays, and a box that does not answer is said."""
+        try:
+            await self._write_volume(speaker, 0)
+        except Exception as exc:  # noqa: BLE001 - one box that does not answer must not end the pause
+            self.log("zone", f"{speaker.name}: not muted for the pause ({type(exc).__name__})")
+
+    async def _pause_mpd(self) -> None:
+        """Write down where the MPD channel has got to, then pause MPD there.
+
+        The channel MPD holds, not the one recorded as on air: a start still in flight holds
+        ``_mpd_starts`` until MPD has taken its channel, and only then is that the one to pause. A
+        place that cannot be saved is still kept in memory, which is what the end of the pause reads.
+        """
+        async with self._mpd_starts:
+            number = self._mpd_channel
+            if number is None:
+                return
+            try:
+                await self._write_down_the_place(number)
+            except StoreError as exc:
+                self.log("mpd", f"channel {number}: its place was not saved for the pause ({exc})")
+            try:
+                async with asyncio.timeout(MPD_TIMEOUT_S):
+                    await self._the_mpd_connection().pause()
+            except (MpdError, OSError) as exc:
+                await self._mpd_would_not(f"channel {number}", exc)
+                return
+            self._mpd_paused = number
+
+    async def _end_the_pause(self, *, number: str | None, why: str) -> None:
+        """Put every noted level back; a play of the MPD channel the pause holds goes back to its place.
+
+        Called under the pass's lock, by whatever ends a pause. ``number`` is the channel the house
+        goes on with: the one MPD holds is taken up again from its place, stepped back by the
+        rewind; any other channel loads MPD afresh when it starts, and None (a step inside the MPD
+        channel) has moved MPD on already.
+        """
+        if self._paused_at is None:
+            return
+        self._paused_at = None
+        paused, self._mpd_paused = self._mpd_paused, None
+        if paused is not None and paused == number:
+            await self._resume_mpd(paused)
+        await self._put_the_paused_levels_back()
+        self.log("zone", f"{why}: the pause is over")
+
+    async def _resume_mpd(self, number: str) -> None:
+        """MPD back at its place in that channel, less the rewind, and playing."""
+        async with self._mpd_starts:
+            if self._mpd_channel != number:
+                return
+            try:
+                async with asyncio.timeout(MPD_TIMEOUT_S):
+                    await self._the_mpd_connection().resume_at(self._where_to_come_back_to(number))
+            except (MpdError, OSError) as exc:
+                await self._mpd_would_not(f"channel {number}", exc)
+
+    async def _put_the_paused_levels_back(self) -> None:
+        """Every noted level back at once; a box that does not answer is put back by a later pass.
+
+        A box whose fade is still waiting to climb (it joined a moment before the pause ended) is
+        left to it: put back here, the climb would then start again from zero.
+        """
+        notes = [
+            (self._speakers[device_id], level)
+            for device_id, level in self._muted.items()
+            if device_id in self._speakers and not self._fade_is_running(device_id)
+        ]
+        await asyncio.gather(*(self._put_one_back(speaker, level) for speaker, level in notes))

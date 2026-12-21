@@ -1,6 +1,7 @@
-# Who is allowed into the zone, and when a box stops counting as being in it.
+# Who is allowed into the zone, when a box stops counting as being in it, and when an idle house
+# lets its boxes go.
 #
-# Membership is decided from what the speakers said and nothing else. These two settings are the
+# Membership is decided from what the speakers said and nothing else. These three settings are the
 # only house policy laid over that.
 
 [membership]
@@ -43,3 +44,17 @@ consoles_allowed = []
 # nothing audible, which is why the default errs high.
 #   env: SOUNDTOUCH_ZONEMASTER___MEMBERSHIP__UNREACHABLE_TIMEOUT_S
 unreachable_timeout_s = 900.0
+
+# How long the house may stand idle before every speaker in multiroom is switched off, in minutes.
+#
+# Default: 30.0. Idle is paused from the web page, or an own (MPD) channel that played to its end
+# and stopped. Effect: when the house has stood idle that long, every speaker in multiroom is sent
+# to standby the way the page's power button sends them, each keeping the level it had. A speaker
+# playing on its own is left alone, and the house's switch is not touched, so the next speaker
+# switched on plays the house's channel again. 0 means never.
+# When to change it: lower it where a paused house is usually forgotten, raise it where a pause
+# often lasts longer than half an hour.
+# Consequence of lowering it too far: a pause somebody meant to come back to switches the speakers
+# off before they do, and each has to be switched on again.
+#   env: SOUNDTOUCH_ZONEMASTER___MEMBERSHIP__IDLE_OFF_MIN
+idle_off_min = 30.0

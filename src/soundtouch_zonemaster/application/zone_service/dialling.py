@@ -1,6 +1,6 @@
 """Numbers, steps and the calibration: what a completed press sequence does to the house.
 
-Eighth in the chain. It sits above the zone because a completed number changes what the whole
+Ninth in the chain. It sits above the zone because a completed number changes what the whole
 zone is playing, above the preferences because a calibration writes what it measured as two of
 them, and below the key reading because reading a key must never wait for a speaker: what is
 fast (writing down what was pressed) happens there, and what is slow (talking to boxes) happens
@@ -24,7 +24,7 @@ from ...domain.logfn import ERROR_KIND
 from ...domain.preferences import PreferenceName, PreferenceSource
 from ..errors import StoreError
 from .constants import DIAL_TICK_S, MIN_CHANNELS_TO_STEP
-from .preferences import PreferenceBook
+from .pause import HousePause
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
@@ -70,7 +70,7 @@ class Dial:
     switch_on: bool = False
 
 
-class Dialling(PreferenceBook):
+class Dialling(HousePause):
     """What a press, a dialled number, a step and a calibration do once the pressing stops.
 
     What a press MEANS lives here rather than with the frames that carry it, because this is
@@ -443,18 +443,21 @@ class Dialling(PreferenceBook):
         self.log("dial", f"{self._who(dial.device_id)} {did}: a later number came first; not playing it")
         return True
 
-    def _switched_off_since(self, dial: Dial) -> bool:
-        """Whether the page's Off came after this play or step of the page; a number from a speaker is never its."""
+    def _stopped_since(self, dial: Dial) -> bool:
+        """Whether the page's pause or power off came after this play or step of the page.
+
+        A number from a speaker is never ended by it: a key asks what the service has acted on.
+        """
         return dial.device_id is None and dial.ticket < self._page_off_at
 
     def _ended(self, dial: Dial) -> PlayOutcome | None:
         """What ended a dial before it was booked, or None while it still stands.
 
-        Asked after every wait on the way to the booking. The page's Off goes before a later
-        number: the person who tapped Off is told of that.
+        Asked after every wait on the way to the booking. The page's pause or power off goes before
+        a later number: the person who tapped it is told of that.
         """
-        if self._switched_off_since(dial):
-            return PlayOutcome.SWITCHED_OFF
+        if self._stopped_since(dial):
+            return PlayOutcome.STOPPED
         return PlayOutcome.OVERTAKEN if self._overtaken(dial) else None
 
     def _ended_for_the_page(self, dial: Dial) -> PlayOutcome | None:
@@ -585,10 +588,11 @@ class Dialling(PreferenceBook):
             # dialled would wait for some unrelated event to bring a pass around.
             self._wanted.set()
             await self._saved_or_put_back(saved, dial, was_on)
-            if self._switched_off_since(dial):
+            if self._stopped_since(dial):
                 self._now_on(was_on[0], heard=was_on[1])
                 await self._write_the_state()
-                return PlayOutcome.SWITCHED_OFF
+                return PlayOutcome.STOPPED
+            await self._end_the_pause(number=channel.number, why=f"{self._who(dial.device_id)} dialled {dial.number}")
             return self._master_to_start(dial, channel)
 
     async def _saved_or_put_back(
@@ -876,6 +880,8 @@ class Dialling(PreferenceBook):
             outcome = await self._step_inside_the_channel(
                 channel, steps, by_directory=by_directory, only_to_another=dial is not None
             )
+            if outcome is PlayOutcome.STEPPED:
+                await self._end_the_pause(number=None, why=said)
         return PlayAnswer(outcome=outcome, number=channel.number, name=channel.name)
 
     async def _dialled_on_its_own(self, device_id: str, channel: Channel) -> None:

@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from ...domain.library import LibraryStation
 
 __all__ = [
+    "EmptyBody",
     "ModeBody",
     "PlayBody",
     "RefusedError",
@@ -80,6 +81,10 @@ class StepBody(_Body):
 
     # An int with bounds rather than Literal[1, -1]: that takes ``true`` and ``1.0`` even when strict.
     steps: Annotated[int, Field(ge=-1, le=1), AfterValidator(_not_zero)]
+
+
+class EmptyBody(_Body):
+    """``{}``: a request that carries nothing but its route."""
 
 
 class SwitchBody(_Body):
@@ -230,6 +235,7 @@ def status_json(status: PageStatus, *, languages: tuple[str, ...], now: datetime
             "stations": library.stations,
         },
         "house_on": status.house_on,
+        "paused": status.paused,
         "now": {
             "number": playing.number,
             "name": playing.name,

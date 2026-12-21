@@ -259,6 +259,7 @@ class PageStatus:
 
     library: LibraryStatus | None
     house_on: bool
+    paused: bool
     now: NowOn
     speakers: tuple[SpeakerLine, ...]
     volume: int | None
@@ -287,6 +288,8 @@ class PlayOutcome(StrEnum):
     """A later number came first; nothing changed."""
     SWITCHED_OFF = "switched_off"
     """The house is switched off; nothing changed."""
+    STOPPED = "stopped"
+    """The page paused the house, or switched every speaker in multiroom off, after this was asked; nothing changed."""
     STILL_ASKING = "still_asking"
     """No result yet. The asking goes on, and books the station when it answers."""
 

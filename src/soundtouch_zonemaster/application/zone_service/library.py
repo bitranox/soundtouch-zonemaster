@@ -182,10 +182,10 @@ class LibraryBook(ChannelBook):
             self._heading_for[audience] = heading_for
 
     def _end_page_waits(self, *, before: int) -> None:
-        """End every play and step of the page a later wish has overtaken or an Off has ended.
+        """End every play and step of the page a later wish has overtaken or a pause or power off has ended.
 
         At once, whatever it waits for: a station's answer, the store, or the pass that holds the
-        zone while it takes a box in. It can only end in "overtaken" or "switched off", and until
+        zone while it takes a box in. It can only end in "overtaken" or "stopped", and until
         then it holds one of the page's few places, which the next tap needs. One whose booking has
         begun is no longer among them.
         """

@@ -295,3 +295,18 @@ class MpdControl:
 
     async def stop(self) -> None:
         await self.command("stop")
+
+    async def pause(self) -> None:
+        """``pause 1``: MPD holds its place; a stopped MPD stays stopped."""
+        await self.command("pause 1")
+
+    async def resume_at(self, place: Place | None) -> None:
+        """``seek`` to the place when there is one, then ``pause 0``.
+
+        ``seek`` names the entry and the offset in one command, which :meth:`play_entry` explains is
+        the form that does not crash MPD 0.24.6. ``pause 0`` after it plays on from there whether the
+        seek left MPD paused or playing; on a playing MPD it does nothing.
+        """
+        if place is not None:
+            await self.command(f"seek {place.track:d} {place.seconds:.3f}")
+        await self.command("pause 0")

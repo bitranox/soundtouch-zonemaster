@@ -35,6 +35,7 @@ from pydantic import (
 from ...__init__conf__ import service_command
 from ...application.options import (
     DEFAULT_BASE_URL,
+    IDLE_OFF_MIN,
     LIBRARY_ASK_AGAIN_S,
     LIBRARY_COUNTRY_FLOOR,
     LIBRARY_DOWNLOAD_DEADLINE_S,
@@ -176,6 +177,8 @@ class ServiceOptionsInput(BaseModel):
     registry_poll_s: float = REGISTRY_POLL_S
     switch_poll_s: float = POLL_S
     unreachable_timeout_s: float = UNREACHABLE_TIMEOUT_S
+    idle_off_min: float = IDLE_OFF_MIN
+    """Minutes paused, or an own channel at its end, before every speaker in multiroom is switched off."""
     channel_policy: ChannelPolicyInput = ChannelPolicyInput()
     """Where a speaker's notification channel is and how patiently a lost one is retried."""
     mpd_host: str = MPD_HOST
@@ -342,6 +345,7 @@ class ServiceOptionsInput(BaseModel):
             registry_poll_s=self.registry_poll_s,
             switch_poll_s=self.switch_poll_s,
             unreachable_timeout_s=self.unreachable_timeout_s,
+            idle_off_min=self.idle_off_min,
             channel_policy=self.channel_policy.record(),
             mpd_host=self.mpd_host,
             mpd_port=self.mpd_port,

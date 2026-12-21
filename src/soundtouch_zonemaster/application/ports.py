@@ -505,6 +505,16 @@ class MpdControlPort(Protocol):
         off. It fails the way :meth:`play_entry` does.
         """
 
+    async def pause(self) -> None:
+        """Hold MPD where it is, for the page's Stop. It fails the way :meth:`play_entry` does."""
+
+    async def resume_at(self, place: Place | None) -> None:
+        """Play on from ``place`` in the queue MPD holds, or from where it stands for None.
+
+        The end of a pause, on the channel the pause held: the queue is the one MPD was given, so
+        the place's index is still good. It fails the way :meth:`play_entry` does.
+        """
+
     async def status(self) -> MpdStatus:
         """What MPD is doing, with every key a stopped one omits left as ``None`` rather than 0.
 
@@ -783,11 +793,19 @@ class HouseFace(Protocol):
         """
         ...
 
-    async def switch_house(self, *, on: bool) -> bool:
-        """Switch the house on or off; whether that changed anything.
+    async def pause(self) -> bool:
+        """The page's Stop: every speaker in multiroom muted, MPD paused; whether anybody heard the house.
 
-        Off is the page's Stop as well: every speaker in multiroom goes to standby. The service acts
-        on it at its next look at the switch, so the status follows a moment later.
+        A play, a step or a number dialled at a speaker ends the pause. It also ends every play and
+        step of the page asked for before it. The house's switch is not touched.
+        """
+        ...
+
+    async def all_off(self, *, asked_by: str) -> bool:
+        """The page's power button: every speaker in multiroom to standby; whether there was one.
+
+        A speaker playing on its own is left alone, and the house's switch is not touched. It ends
+        every play and step of the page asked for before it, as a pause does.
         """
         ...
 

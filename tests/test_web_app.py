@@ -86,6 +86,7 @@ class FakeHouse:
         return PageStatus(
             library=None,
             house_on=True,
+            paused=False,
             now=NowOn(None, None, None, None),
             speakers=(),
             volume=None,
@@ -141,9 +142,13 @@ class FakeHouse:
         self._ask(f"step {steps:+d}")
         return PlayAnswer(outcome=PlayOutcome.NOWHERE, number="12", name="Twelve")
 
-    async def switch_house(self, *, on: bool) -> bool:
-        self._ask(f"switch {on}")
+    async def pause(self) -> bool:
+        self._ask("pause")
         return True
+
+    async def all_off(self, *, asked_by: str) -> bool:
+        self._ask(f"off {asked_by}")
+        return False
 
     def turn(self, step: int) -> bool:
         self._ask(f"turn {step:+d}")
@@ -450,16 +455,25 @@ async def test_a_number_nothing_has_is_no_such_number() -> None:
     assert answer.json() == {"ok": False, "error": "no_such_number"}
 
 
-async def test_a_step_a_switch_and_a_volume_step_reach_the_house() -> None:
+async def test_a_step_a_pause_an_off_and_a_volume_step_reach_the_house() -> None:
     house = FakeHouse()
     async with _client(house) as client:
         stepped = [await client.post("/api/v1/step", json={"steps": steps}) for steps in (1, -1)]
-        switched = [await client.post("/api/v1/switch", json={"on": on}) for on in (True, False)]
+        paused = await client.post("/api/v1/pause", json={})
+        off = await client.post("/api/v1/off", json={})
         turned = [await client.post("/api/v1/volume", json={"step": step}) for step in (-10, 10)]
     assert [answer.json()["outcome"] for answer in stepped] == ["nowhere", "nowhere"]
-    assert [answer.json() for answer in switched] == [{"changed": True}, {"changed": True}]
+    assert (paused.json(), off.json()) == ({"changed": True}, {"changed": False}), "each says what the house said"
     assert [answer.status_code for answer in turned] == [204, 204]
-    assert house.asked == ["step +1", "step -1", "switch True", "switch False", "turn -10", "turn +10"]
+    assert house.asked == ["step +1", "step -1", "pause", f"off {INSIDE[0]}", "turn -10", "turn +10"]
+
+
+async def test_the_house_switch_is_no_route_of_the_page() -> None:
+    """The switch is the operator's (the ``switch`` command): the page can only pause, or switch its speakers off."""
+    house = FakeHouse()
+    async with _client(house) as client:
+        answer = await client.post("/api/v1/switch", json={"on": False})
+    assert (answer.status_code, house.asked) == (404, [])
 
 
 async def test_a_volume_step_nobody_would_hear_is_refused_by_code() -> None:
@@ -533,7 +547,8 @@ _REFUSED_BODIES = {
         "[" * MAX_BODY_BYTES,
     ],
     "step": ['{"steps": 0}', '{"steps": 2}', '{"steps": -2}', '{"steps": true}', '{"steps": 1.0}', '{"steps": "1"}'],
-    "switch": ['{"on": 1}', '{"on": "on"}', '{"on": null}', "{}", '{"off": true}'],
+    "pause": ['{"on": false}', "[]", "null", "", '{"x": 1}'],
+    "off": ['{"on": false}', "[]", "null", "", '{"x": 1}'],
     "volume": ['{"step": 0}', '{"step": 11}', '{"step": -11}', '{"step": true}', '{"step": 1.5}', '{"step": "2"}'],
     "speakers/AABBCC0000A1/power": ['{"on": 1}', '{"on": "on"}', "{}", '{"on": true, "mode": "alone"}'],
     "speakers/AABBCC0000A1/mode": ['{"mode": "ALONE"}', '{"mode": "off"}', '{"mode": 1}', "{}", '{"on": true}'],
@@ -555,7 +570,8 @@ async def test_a_body_the_page_never_sends_is_refused(route: str, body: str) -> 
 
 _CHANGES = [
     ("POST", "/api/v1/play"),
-    ("POST", "/api/v1/switch"),
+    ("POST", "/api/v1/pause"),
+    ("POST", "/api/v1/off"),
     ("POST", "/api/v1/speakers/AABBCC0000A1/power"),
     ("PUT", f"/api/v1/favourites/{STATION_ID}/style/11"),
     ("DELETE", f"/api/v1/favourites/{STATION_ID}/style/11"),
@@ -593,7 +609,7 @@ async def test_a_change_another_site_s_page_asks_for_is_refused(method: str, pat
 )
 async def test_a_change_from_the_page_s_own_address_or_a_configured_name_is_taken(origin: str) -> None:
     async with _client(FakeHouse()) as client:
-        posted = await client.post("/api/v1/switch", json={"on": True}, headers={"Origin": origin})
+        posted = await client.post("/api/v1/pause", json={}, headers={"Origin": origin})
         starred = await client.put(f"/api/v1/favourites/{STATION_ID}/style/11", headers={"Origin": origin})
     assert (posted.status_code, starred.status_code) == (200, 204)
 
@@ -615,14 +631,14 @@ async def test_a_post_that_is_not_declared_json_is_refused(kinds: list[str]) -> 
     house = FakeHouse()
     headers = [("Content-Type", kind) for kind in kinds]
     async with _client(house) as client:
-        answer = await client.post("/api/v1/switch", content=b'{"on": true}', headers=headers)
+        answer = await client.post("/api/v1/pause", content=b"{}", headers=headers)
     assert (answer.status_code, house.asked) == (403, [])
 
 
 async def test_json_with_its_charset_is_still_json() -> None:
     async with _client(FakeHouse()) as client:
         kind = {"Content-Type": "Application/JSON; charset=utf-8"}
-        answer = await client.post("/api/v1/switch", content=b'{"on": true}', headers=kind)
+        answer = await client.post("/api/v1/pause", content=b"{}", headers=kind)
     assert answer.status_code == 200
 
 
@@ -698,6 +714,7 @@ def test_the_status_carries_the_switch_the_age_and_the_shelf_as_an_object() -> N
     status = PageStatus(
         library=LibraryStatus(sha="a" * 40, loaded_at=loaded, stations=3, bad_lines=0, seconds=1.0),
         house_on=False,
+        paused=True,
         now=NowOn(number="21111", name="First FM", station=STATION_ID, shelf=ROCK),
         speakers=(
             SpeakerLine(
@@ -717,6 +734,7 @@ def test_the_status_carries_the_switch_the_age_and_the_shelf_as_an_object() -> N
     assert body == {
         "library": {"sha": "a" * 12, "loaded_at": loaded.isoformat(), "age_s": 90, "stations": 3},
         "house_on": False,
+        "paused": True,
         "now": {"number": "21111", "name": "First FM", "station": STATION_ID, "shelf": {"kind": "style", "key": "11"}},
         "speakers": [
             {
@@ -741,6 +759,7 @@ def test_a_library_age_is_clamped_to_what_the_page_can_show(seconds: int, age: i
     status = PageStatus(
         library=LibraryStatus(sha="a" * 40, loaded_at=loaded, stations=3, bad_lines=0, seconds=1.0),
         house_on=True,
+        paused=False,
         now=NowOn(None, None, None, None),
         speakers=(),
         volume=None,

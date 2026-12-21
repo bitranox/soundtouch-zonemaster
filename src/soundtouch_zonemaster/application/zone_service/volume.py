@@ -235,6 +235,9 @@ class VolumeGuard(SpeakerBook):
         try:
             await asyncio.sleep(MUTE_HOLD_S)
             for step in steps:
+                if self._paused_at is not None:
+                    await self._hold_it_at_zero(speaker, level)
+                    return
                 # The target is read from the note at every step rather than held from the start:
                 # a house-volume step that lands mid-fade moves the note, and the climb then ends
                 # where the house now is instead of where it was when the box was switched on.
@@ -245,13 +248,28 @@ class VolumeGuard(SpeakerBook):
                     self.log("zone", f"{speaker.name}: fade stopped at step {step} ({type(exc).__name__})")
                     break
                 await asyncio.sleep(step_s)
+            if self._paused_at is not None:
+                await self._hold_it_at_zero(speaker, level)
+                return
             await self._put_one_back(speaker, level)
         except asyncio.CancelledError:
             with contextlib.suppress(Exception):
-                await self._put_one_back(speaker, level, wait_for_the_save=False)
+                if self._paused_at is not None:
+                    await self._hold_it_at_zero(speaker, level)
+                else:
+                    await self._put_one_back(speaker, level, wait_for_the_save=False)
             raise
         finally:
             self._fading.pop(speaker.device_id, None)
+
+    async def _hold_it_at_zero(self, speaker: Speaker, level: int) -> None:
+        """A fade the pause caught: the box back to zero, its level noted for the end of the pause.
+
+        Noted again if the note is gone, because a cancel can land after the last step took it out.
+        """
+        self._muted.setdefault(speaker.device_id, level)
+        self._queue_the_state()
+        await self._write_volume(speaker, 0)
 
     async def _put_one_back(self, speaker: Speaker, level: int, *, wait_for_the_save: bool = True) -> None:
         """One box to one level, and the note removed once it is there.
@@ -432,6 +450,11 @@ class VolumeGuard(SpeakerBook):
             await asyncio.wait(writers)
         self._house_steps.clear()
 
+    def _fade_is_running(self, device_id: str) -> bool:
+        """Whether a fade of this box is still under way, and will put its level back itself."""
+        fading = self._fading.get(device_id)
+        return fading is not None and not fading.done()
+
     async def _stop_fading(self) -> None:
         """End every fade in flight, each putting its box back on the way out.
 
@@ -465,10 +488,11 @@ class VolumeGuard(SpeakerBook):
         It needs no zone and no master, which is why it is here and why the volume calls are module
         functions: a stood-down service still has to be able to give a speaker its volume back.
         """
+        if self._paused_at is not None:
+            return  # the pause holds every note until it ends (``HousePause._end_the_pause``)
         for device_id, level in list(self._muted.items()):
             speaker = self._speakers.get(device_id)
-            fading = self._fading.get(device_id)
-            if speaker is None or (fading is not None and not fading.done()):
+            if speaker is None or self._fade_is_running(device_id):
                 continue
             try:
                 put_back = await self._write_the_note(speaker, level)

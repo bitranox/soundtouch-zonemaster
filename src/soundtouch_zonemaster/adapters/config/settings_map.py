@@ -41,6 +41,7 @@ SETTINGS: Mapping[str, str] = {
     "registry.poll_s": "registry_poll_s",
     "membership.consoles_allowed": "consoles_allowed",
     "membership.unreachable_timeout_s": "unreachable_timeout_s",
+    "membership.idle_off_min": "idle_off_min",
     "dialling.window_s": "dial_window_s",
     "dialling.hold_threshold_s": "hold_threshold_s",
     "volume.fade_s": "fade_s",

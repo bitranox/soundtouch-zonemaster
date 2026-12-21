@@ -823,6 +823,14 @@ class ZoneReconcile(VolumeGuard):
         number, self._mpd_channel = self._mpd_channel, None
         if number is None:
             return
+        await self._write_down_the_place(number, save_within_s=save_within_s)
+
+    async def _write_down_the_place(self, number: str, *, save_within_s: float | None = None) -> None:
+        """How far MPD has got in channel ``number``, written down; MPD keeps holding the channel.
+
+        The half of :meth:`_remember_where_mpd_is` a pause needs as well, which goes on holding the
+        channel in MPD.
+        """
         try:
             async with asyncio.timeout(MPD_TIMEOUT_S):
                 status = await self._the_mpd_connection().status()
@@ -907,6 +915,10 @@ class ZoneReconcile(VolumeGuard):
         where nothing reaches it, and the dissolve waits for nothing it cannot bound. The write
         itself stays queued, and the close still waits for it within its own bound.
         """
+        # A house stood down is not paused: the noted levels go back at the next pass, as after any
+        # join the stand-down cut short, and a channel MPD paused is loaded afresh when it next starts.
+        self._paused_at = None
+        self._mpd_paused = None
         try:
             await self._remember_where_mpd_is(save_within_s=STAND_DOWN_SAVE_S)
         except StoreError as exc:
@@ -1105,16 +1117,26 @@ class ZoneReconcile(VolumeGuard):
         """
         if power is SpeakerPower.STANDBY:
             return False
+        if await self._release_from_the_zone(speaker, said="was switched off from the page"):
+            return True
+        await self.ports.press_key(speaker.ip, BoxKey.POWER)
+        self.policy.pressed_off(speaker.device_id, at=time.time())
+        return True
+
+    async def _release_from_the_zone(self, speaker: Speaker, *, said: str) -> bool:
+        """Release one box from the zone, which puts it in standby; False when it is not in the zone.
+
+        Under the pass's lock, so the pass cannot take it in again halfway; held out from here, or
+        the next pass would take it straight back in. ``said`` is why, as the log line names it.
+        """
         async with self._lock:
             address = self._joined.pop(speaker.device_id, None)
             master = self.master
-            if address is not None and master is not None:
-                self.policy.switched_off(speaker.device_id)
-                await master.release(address)
-                self.log("zone", f"{speaker.name} was switched off from the page; released it")
-                return True
-        await self.ports.press_key(speaker.ip, BoxKey.POWER)
-        self.policy.pressed_off(speaker.device_id, at=time.time())
+            if address is None or master is None:
+                return False
+            self.policy.switched_off(speaker.device_id)
+            await master.release(address)
+        self.log("zone", f"{speaker.name} {said}; released it")
         return True
 
     def _watch_it_come_on(self, speaker: Speaker, asked_by: str) -> None:

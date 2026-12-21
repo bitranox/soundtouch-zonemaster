@@ -1,7 +1,7 @@
 """The service itself: what has to be true before the first event, and the workers after it.
 
-The top of the chain, and the smallest class in it. Holding a house is seven workers and the page
-over the ten classes below, so what is left here is starting them and the order of the start-up - which is not
+The top of the chain, and the smallest class in it. Holding a house is eight workers and the page
+over the eleven classes below, so what is left here is starting them and the order of the start-up - which is not
 arbitrary at any step: the state comes back before any volume is put back and the registry before
 it again, because a level is remembered against a device id and only the registry says where that
 is; the channel list is read before the registry so an unusable one stops the service here rather
@@ -74,6 +74,7 @@ class ZoneService(PageAnswers):
                 asyncio.create_task(self._complete_dialled_numbers()),
                 asyncio.create_task(self._keep_the_library_current()),
                 asyncio.create_task(self._carry_a_stop_from(page)),
+                asyncio.create_task(self._switch_off_when_idle()),
             ]
             await asyncio.gather(*workers)
         finally:

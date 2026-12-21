@@ -13,6 +13,7 @@ house never touches, are questions about the machine rather than about the optio
 refused at the CLI boundary, with the same message and the same code.
 """
 
+import math
 import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Final
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "DEFAULT_BASE_URL",
+    "IDLE_OFF_MIN",
     "LIBRARY_ASK_AGAIN_S",
     "LIBRARY_COUNTRY_FLOOR",
     "LIBRARY_DOWNLOAD_DEADLINE_S",
@@ -150,6 +152,13 @@ LIBRARY_ASK_AGAIN_S = 60.0
 before it asks that number's shelf again while a box is on. A start after a power cut is often
 quicker than the uplink or the router's DNS, and a minute is soon enough to be heard before anybody
 gives up and dials, and rare enough that a shelf truly gone costs a line a minute per station asked."""
+
+IDLE_OFF_MIN = 30.0
+"""How long the house may be paused, or an own channel stand at its end, before every speaker in
+multiroom is switched off; 0 means never.
+
+Half an hour: long enough for a pause somebody comes back to, short enough that a house left
+paused in the evening is not standing on all night."""
 
 REGISTRY_POLL_S = 30.0
 """How often the device list is read again.
@@ -301,6 +310,13 @@ def _volume_step_or_refuse(step: int) -> None:
         raise OptionsError(message, exit_code=ExitCode.REFUSED)
 
 
+def _idle_off_or_refuse(minutes: float) -> None:
+    """Refuse an idle time that is no number of minutes, by its config key; 0 is never."""
+    if not (math.isfinite(minutes) and minutes >= 0):
+        message = f"refused: membership.idle_off_min must be 0 (never) or more minutes, not {minutes}"
+        raise OptionsError(message, exit_code=ExitCode.REFUSED)
+
+
 def _web_or_refuse(options: ServiceOptions) -> tuple[str, ...]:
     """Refuse a web port the zone or MPD uses, then hand back the subnets written canonically."""
     tcp_port_or_refuse(options.web_port, what="the web port")
@@ -424,6 +440,9 @@ class ServiceOptions:
     registry_poll_s: float = REGISTRY_POLL_S
     switch_poll_s: float = POLL_S
     unreachable_timeout_s: float = UNREACHABLE_TIMEOUT_S
+    idle_off_min: float = IDLE_OFF_MIN
+    """Minutes the house may be paused, or an own channel stand at its end, before every speaker in
+    multiroom is switched off; 0 means never."""
     channel_policy: ChannelPolicy = field(default_factory=ChannelPolicy)
     """Where a speaker's notification channel is and how patiently a lost one is retried."""
     mpd_host: str = MPD_HOST
@@ -507,7 +526,8 @@ class ServiceOptions:
         are checked last; the subnets and names are HELD as their checks write them, the subnets
         in canonical form, so the record compares equal however the configuration spelled them.
         The page's own listen address arrived after those and is checked after them, held the same
-        way (``::0`` is held as ``::``). The volume step came last of all, so it is checked last.
+        way (``::0`` is held as ``::``). The volume step came after those, and the idle time after
+        it, so they are checked last in that order.
 
         Whether the state file's directory exists is NOT checked here: it is a question
         about the machine rather than about the option set, and it is refused at the CLI
@@ -526,6 +546,7 @@ class ServiceOptions:
         _hold(self, "web_host_names", host_names_or_refuse(self.web_host_names))
         _hold(self, "web_bind_ip", _listen_address_or_refuse(self.web_bind_ip))
         _volume_step_or_refuse(self.web_volume_step)
+        _idle_off_or_refuse(self.idle_off_min)
 
     @property
     def shelf_order(self) -> ShelfOrder:

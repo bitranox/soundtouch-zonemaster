@@ -23,6 +23,7 @@ from ...domain.library import ShelfKind
 from .guard import PageGuard
 from .lines import OncePer
 from .models import (
+    EmptyBody,
     ModeBody,
     PlayBody,
     RefusedError,
@@ -98,7 +99,8 @@ def build_app(
         ),
         Route("/api/v1/play", _answering(pages.play, failures=failures), methods=["POST"]),
         Route("/api/v1/step", _answering(pages.step, failures=failures), methods=["POST"]),
-        Route("/api/v1/switch", _answering(pages.switch, failures=failures), methods=["POST"]),
+        Route("/api/v1/pause", _answering(pages.pause, failures=failures), methods=["POST"]),
+        Route("/api/v1/off", _answering(pages.all_off, failures=failures), methods=["POST"]),
         Route("/api/v1/volume", _answering(pages.volume, failures=failures), methods=["POST"]),
         Route("/api/v1/speakers/{id}/power", _answering(pages.speaker_power, failures=failures), methods=["POST"]),
         Route("/api/v1/speakers/{id}/mode", _answering(pages.speaker_mode, failures=failures), methods=["POST"]),
@@ -187,9 +189,13 @@ class _Routes:
         asked = body_or_refuse(StepBody, await request.body())
         return _json(play_json(await self._house.step(asked.steps)))
 
-    async def switch(self, request: Request) -> Response:
-        asked = body_or_refuse(SwitchBody, await request.body())
-        return _json({"changed": await self._house.switch_house(on=asked.on)})
+    async def pause(self, request: Request) -> Response:
+        body_or_refuse(EmptyBody, await request.body())
+        return _json({"changed": await self._house.pause()})
+
+    async def all_off(self, request: Request) -> Response:
+        body_or_refuse(EmptyBody, await request.body())
+        return _json({"changed": await self._house.all_off(asked_by=_peer(request))})
 
     async def volume(self, request: Request) -> Response:
         asked = body_or_refuse(VolumeBody, await request.body())

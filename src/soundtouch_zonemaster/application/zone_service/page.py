@@ -1,6 +1,6 @@
 """The house's web page as the service sees it: what it may ask, and the worker that serves it.
 
-Tenth in the chain, above the keys and below the service that starts it.
+Eleventh in the chain, above the keys and below the service that starts it.
 A read is answered from the state the service keeps or by a store call through the worker, and every
 such call is bounded, so a database that hangs answers the page "busy" while the zone, its clock and
 its frames go on. A play and a step go the way a number dialled at a speaker goes, with no speaker
@@ -87,6 +87,7 @@ class PageAnswers(KeyReading):
         return PageStatus(
             library=library,
             house_on=self._on,
+            paused=self._paused_at is not None,
             now=await self._what_is_on(),
             speakers=speaker_lines(boxes, joined=self._joined.keys(), out_of_multiroom=self._out_of_multiroom),
             volume=self._volume_in_multiroom(),
@@ -162,25 +163,38 @@ class PageAnswers(KeyReading):
             return PlayAnswer(outcome=outcome, number=wait.number or self._channel or "", name=wait.name)
         finally:
             self._page_waits.pop(dial.ticket, None)
-        if answer is None or not self._switched_off_since(dial):
+        if answer is None or not self._stopped_since(dial):
             return answer
-        return PlayAnswer(outcome=PlayOutcome.SWITCHED_OFF, number=answer.number, name=answer.name)
+        return PlayAnswer(outcome=PlayOutcome.STOPPED, number=answer.number, name=answer.name)
 
-    async def switch_house(self, *, on: bool) -> bool:
-        """The row, like ``switch on`` and ``switch off`` at the command line: the watch acts on it.
+    def _end_the_page_s_earlier_wishes(self) -> None:
+        """A pause or a power off ends every play and step the page was asked for before it.
 
-        An Off also ends every play and step the page was asked for before it, whether or not it
-        moves the row: a play tapped while the house was off would otherwise switch it on after the
-        Off. ``switch off`` at the command line writes the row alone, so one typed while the house
-        is off already ends no play waiting in this service.
+        Whether or not it changes anything: a play tapped while nothing was playing would otherwise
+        start the house after it. The house switch is not the page's to write (it is the operator's,
+        ``switch`` at the command line), so this count is what tells a waiting play it was stopped.
         """
-        if not on:
-            self._dials_asked += 1
-            self._page_off_at = self._dials_asked
-            self._end_page_waits(before=self._page_off_at)
-        changed = await bounded(self.store.set_switch(on=on))
+        self._dials_asked += 1
+        self._page_off_at = self._dials_asked
+        self._end_page_waits(before=self._page_off_at)
+
+    async def pause(self) -> bool:
+        """The page's Stop: every box in the zone muted and MPD paused; whether anybody was listening."""
+        self._end_the_page_s_earlier_wishes()
+        paused = await bounded(self._pause_the_house())
+        if paused:
+            self.log("page", "page: paused the house")
+        return paused
+
+    async def all_off(self, *, asked_by: str) -> bool:
+        """The page's power button: every box in multiroom to standby; whether there was one.
+
+        The switch stays as it is, and a box playing on its own is left alone.
+        """
+        self._end_the_page_s_earlier_wishes()
+        changed = await bounded(self._switch_the_zone_off(why=f"the page, asked by {asked_by}"))
         if changed:
-            self.log("switch", f"the page switched the house {'on' if on else 'off'}")
+            self.log("page", f"page: {asked_by} switched every speaker in multiroom off")
         return changed
 
     async def speaker_power(self, device_id: str, *, on: bool, asked_by: str) -> bool:
