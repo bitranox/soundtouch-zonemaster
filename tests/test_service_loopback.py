@@ -10755,6 +10755,25 @@ async def test_all_off_is_not_read_back_as_a_press_and_a_press_brings_a_box_back
         await eventually(lambda: len(joins(world.studio)) == 2, "a person's press brings the studio back")
 
 
+async def test_all_off_also_sends_a_box_whose_join_is_on_the_wire_when_it_is_pressed(
+    world: World, tmp_path: Path
+) -> None:
+    """The pass holds the zone while it takes a box in; the button waits for it, so that box goes off too."""
+    options = _options(world, tmp_path)
+    async with _running(options, []) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: len(joins(world.studio)) == 1, "the studio was taken into the zone")
+        released = asyncio.Event()
+        world.hallway.held["/setZone"] = released
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
+        await eventually(lambda: len(joins(world.hallway)) == 1, "the hallway's join is on the wire")
+        pressed = asyncio.create_task(service.all_off(asked_by=PEER))
+        await asyncio.sleep(0.3)
+        released.set()
+        assert await pressed
+        await eventually(lambda: _slaves(service) == (), "both were released")
+
+
 # The page's power button: every box in multiroom to standby, the house's switch left as it is.
 
 

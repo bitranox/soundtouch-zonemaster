@@ -84,7 +84,10 @@ class HousePause(PreferenceBook):
         touched. Once the zone is empty a pause is over: each box keeps the level it was on, so
         the next time it is switched on it is heard at that level and never at the pause's zero.
         """
-        members = [self._speakers[device_id] for device_id in list(self._joined) if device_id in self._speakers]
+        # Under the pass's lock, which a pass holds while it takes a box in: read without it, a box
+        # whose join was on the wire when the button was pressed joins a moment later and stays on.
+        async with self._lock:
+            members = [self._speakers[device_id] for device_id in list(self._joined) if device_id in self._speakers]
         if members:
             self.log("zone", f"{why}: switching every speaker in multiroom off")
         released = await asyncio.gather(*(self._release_one_of_the_zone(speaker, why=why) for speaker in members))
