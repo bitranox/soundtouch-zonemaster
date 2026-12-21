@@ -63,7 +63,7 @@ dev = [
     "import-linter>=2.17",
     # Project-specific: protoc for the schema round-trip test, protobuf stubs for
     # pyright strict, scapy to read the capture pcaps.
-    "grpcio-tools>=1.86.0",
+    "grpcio-tools>=1.86.1",
     "types-protobuf>=7.35.1.20261122",
     "scapy>=2.8.0",
     # The build backend, imported by tests/test_wheel_contents.py to build the wheel and sdist
