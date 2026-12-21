@@ -282,13 +282,14 @@ def test_a_speaker_tile_switches_its_speaker_on_a_tap_and_plays_it_alone_on_a_ho
     """The main screen's tiles are the speakers' switches; the console is shown and does nothing."""
     shown = _run(tmp_path, "speakerTiles")
     speaker = "/api/v1/speakers/AABBCC0000A{}".format
+    # A speaker that is not on shows as off, also when it was taken out of multiroom; only the console,
+    # whose power the page never hears, shows its state as it is.
+    shown_as = ("in_multiroom", "off", "on_its_own", "not_in_multiroom", "off", "off")
     assert shown["look"] == {
-        "tags": ["BUTTON", "BUTTON", "BUTTON", "DIV"],
-        "dots": [
-            f"state-dot state-{state}"
-            for state in ("in_multiroom", "not_in_multiroom", "on_its_own", "not_in_multiroom")
-        ],
-        "powered": ["true", "false", "true", None],
+        "tags": ["BUTTON", "BUTTON", "BUTTON", "DIV", "BUTTON", "BUTTON"],
+        "dots": [f"state-dot state-{state}" for state in shown_as],
+        "edges": list(shown_as),
+        "powered": ["true", "false", "true", None, "false", "false"],
         "hint": "Tap: into the house or off. Hold: plays on its own.",
         "manage": [["A", "#/speakers", "Manage"]] * 2,
     }, "the main screen's own button and the tablet column's both lead to the speakers' screen"

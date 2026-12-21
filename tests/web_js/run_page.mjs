@@ -550,6 +550,8 @@ const scenarios = {
         one(2, { state: "not_in_multiroom", power: "standby" }),
         one(3, { state: "on_its_own", power: "on", volume: 20 }),
         one(4, { state: "not_in_multiroom", power: "unknown", protected: true }),
+        one(5, { state: "on_its_own", power: "standby" }),
+        one(6, { state: "on_its_own", power: "unknown" }),
       ],
     };
     await startPage(statusOf(zone), "#/");
@@ -558,6 +560,7 @@ const scenarios = {
     const look = {
       tags: tiles.map((tile) => tile.tagName),
       dots: regions.app.byClass("state-dot").map((dot) => dot.className),
+      edges: tiles.map((tile) => tile.dataset.state),
       powered: tiles.map((tile) => tile.getAttribute("aria-pressed")),
       hint: regions.app.byClass("tile-hint")[0].textContent,
       manage: [regions.app, regions.aside].map((region) => {

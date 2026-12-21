@@ -144,9 +144,13 @@ function speakerTile(first) {
   }
   const paint = (now) => {
     speaker = now;
-    dot.className = `state-dot state-${now.state}`;
+    // A speaker taken out of multiroom keeps on_its_own while it sleeps, so that the house does not
+    // take it back at its next wake; the dot and the edge say whether it plays, so they follow its
+    // power first, as its words do. The console's power always reaches the page as unknown, so it keeps its state.
+    const shown = !now.protected && now.power !== "on" ? "off" : now.state;
+    dot.className = `state-dot state-${shown}`;
     state.textContent = stateWords(now);
-    tile.dataset.state = now.state;
+    tile.dataset.state = shown;
     if (!now.protected) paintPower(tile, now);
   };
   return { node: tile, paint };
