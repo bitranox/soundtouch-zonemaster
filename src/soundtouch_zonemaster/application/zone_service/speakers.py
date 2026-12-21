@@ -178,7 +178,7 @@ class SpeakerBook(LibraryBook):
         if self._source_frames.get(device_id, 0) != said_before:
             return
         self._did_not_answer.discard(device_id)
-        self.log("probe", f"{speaker.name}: {event.source}, asked for the page")
+        self.log("probe", f"{speaker.name}: {event.source}, {self._whose(event)}, asked for the page")
         self._noted_switched_on(event)
         self._a_frame_named_a_source(event)
         self.policy.observe(event)
@@ -361,7 +361,7 @@ class SpeakerBook(LibraryBook):
             )
             self._switched_on_after_it_answered(speaker, event)
             return
-        self.log("probe", f"{speaker.name}: {event.source}")
+        self.log("probe", f"{speaker.name}: {event.source}, {self._whose(event)}")
         if self._noted_switched_on(event, at=together.slot_for(speaker.device_id)):
             together.placed(speaker.device_id)
         self.policy.observe(event)
@@ -393,10 +393,25 @@ class SpeakerBook(LibraryBook):
         self._wanted.set()
 
     def _a_frame_named_a_source(self, event: SpeakerEvent) -> None:
-        """Count a frame in which a box said what it is playing: newer than any answer asked for before it."""
+        """Count a frame in which a box said what it is playing: newer than any answer asked for before it.
+
+        Said in the log as well, with whose stream it named. These frames are what membership is
+        decided from, and a box once left the zone with no line saying why (2026-12-21: a member
+        named ITSELF as the owner of what it played and was let go while it still played our
+        stream). They are few: a box sends one when what it plays changes, not every second.
+        """
         if event.device_id and event.source is not None:
             self._source_frames[event.device_id] = self._source_frames.get(event.device_id, 0) + 1
             self._last_source_frame[event.device_id] = event
+            self.log("said", f"{self._name(event.device_id)}: {event.source}, {self._whose(event)}")
+
+    def _whose(self, event: SpeakerEvent) -> str:
+        """Whose stream a report names, in the words the membership rule reads it by."""
+        if event.stream_owner == self.policy.master_device_id:
+            return "the house's stream"
+        if event.stream_owner == event.device_id:
+            return "its own"
+        return f"owned by {event.stream_owner}" if event.stream_owner else "no owner named"
 
     def _named(self, event: SpeakerEvent) -> SpeakerEvent:
         """A forwarded key press names its speaker by ADDRESS; the registry turns that into an id.

@@ -674,6 +674,34 @@ async def test_a_box_joins_when_it_wakes_and_is_let_go_untouched_when_somebody_t
         assert world.console.connections == 0, "and nothing even watches it"
 
 
+async def test_every_report_of_what_a_box_plays_is_said_with_whose_stream_it_names(
+    world: World, tmp_path: Path
+) -> None:
+    """Membership is decided from these reports, so the log carries each one and its owner.
+
+    A member once left the zone with no line saying why: it had named ITSELF as the owner of what
+    it played (2026-12-21). The three owners a report can name are each said in their own words.
+    """
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+
+    async with _running(options, logs):
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: len(joins(world.studio)) == 1, "the studio was taken into the zone")
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO, owner=options.device_id))
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO, owner="AABBCC0000A5"))
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=AUX))
+        await eventually(lambda: _said(logs, f"said: Bose Studio: {AUX}"), "the last report was said")
+
+    said = [line for line in logs if line.startswith("said: Bose Studio: ")]
+    assert said == [
+        f"said: Bose Studio: {RADIO}, its own",
+        f"said: Bose Studio: {RADIO}, the house's stream",
+        f"said: Bose Studio: {RADIO}, owned by AABBCC0000A5",
+        f"said: Bose Studio: {AUX}, its own",
+    ], "each report once, in the order the box sent it, with whose stream it names"
+
+
 async def test_a_box_that_wakes_and_dials_is_taken_in_on_the_number_it_dialled(world: World, tmp_path: Path) -> None:
     """Rank 16 from the outside, and the reason the wake is marked when the NUMBER is complete.
 

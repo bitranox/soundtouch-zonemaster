@@ -8,6 +8,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The service log now has a `said` line for every report in which a speaker says what it plays, naming
+  whose stream it is: the house's, the speaker's own, or another device's. The answers the service
+  asks for (`probe` lines) name the owner too. Membership is decided from these reports, so a speaker
+  that leaves the zone now leaves with the report that made it leave in the log.
 - On a phone, a swipe across the web page goes from tab to tab: to the left from Playing to Browse to
   Speakers and round to Playing again, to the right the other way. The bottom bar stays; a slider, the
   screen's edges and a tablet are left alone.
