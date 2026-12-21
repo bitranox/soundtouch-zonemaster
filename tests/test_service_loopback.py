@@ -10155,8 +10155,8 @@ async def test_a_volume_key_at_a_paused_box_ends_the_pause_and_that_box_keeps_it
 ) -> None:
     """The user's rule: the pause ends for the house, the turned box stays where the hand put it.
 
-    With the house-volume window open as well: the turn that ends the pause is no house step, so the
-    other box comes back at its own level and not at one moved by the difference.
+    With a thumb tapped before it, the turn is the house's step too, as it is while the house plays:
+    the other box comes back at its own level moved by it, in one go.
     """
     options = _options(world, tmp_path, dial_window_s=0.5)
     _one_and_twelve(world, options)
@@ -10165,30 +10165,39 @@ async def test_a_volume_key_at_a_paused_box_ends_the_pause_and_that_box_keeps_it
         await _paused_and_heard(world, service)
         if thumb:
             await _tap_key(STUDIO_IP, KeyName.THUMBS_UP)
-        written = len(world.studio.volumes)
+        written, quiet = len(world.studio.volumes), len(world.hallway.volumes)
+        back_at = 34 if thumb else 30
 
         await world.studio.turn_the_knob(4)
 
-        await eventually(lambda: world.hallway.volume == 30, "the hallway is back at its own level")
+        await eventually(lambda: world.hallway.volume == back_at, "the hallway is back")
         assert not (await service.page_status()).paused
         await asyncio.sleep(1.0)
-        assert (world.studio.volume, world.hallway.volume) == (4, 30)
+        assert (world.studio.volume, world.hallway.volume) == (4, back_at)
+        assert world.hallway.volumes[quiet:] == [back_at], "at once, not at its old level first"
         assert world.studio.volumes[written:] == [], "nothing is written over the hand"
         assert _state_of(options).muted == {}
     assert any("Bose Studio was turned by hand: the pause is over" in line for line in logs)
     assert not any(line.startswith("dial: Bose Studio dialled") for line in logs)
 
 
-async def test_a_held_volume_key_at_a_paused_box_ends_where_the_hand_stops(world: World, tmp_path: Path) -> None:
+@pytest.mark.parametrize("thumb", [False, True], ids=["the knob alone", "after a tapped thumb"])
+async def test_a_held_volume_key_at_a_paused_box_ends_where_the_hand_stops(
+    world: World, tmp_path: Path, thumb: bool
+) -> None:
+    """Each report of a held key counts once for the house, those before the levels are back included."""
     options = _options(world, tmp_path)
     _one_and_twelve(world, options)
     async with _running(options, []) as service:
         await _paused_and_heard(world, service)
+        if thumb:
+            await _tap_key(STUDIO_IP, KeyName.THUMBS_UP)
+        back_at = 38 if thumb else 30
         for level in (2, 4, 6, 8):
             await world.studio.turn_the_knob(level)
-        await eventually(lambda: world.hallway.volume == 30, "the hallway is back at its own level")
+        await eventually(lambda: world.hallway.volume == back_at, "the hallway is back")
         await asyncio.sleep(0.5)
-        assert (world.studio.volume, world.hallway.volume) == (8, 30)
+        assert (world.studio.volume, world.hallway.volume) == (8, back_at)
 
 
 async def test_a_volume_key_while_music_is_paused_puts_the_music_on_from_its_place(
@@ -10261,7 +10270,28 @@ async def test_a_hand_from_just_before_the_pause_does_not_end_it(world: World, t
         assert (world.studio.volume, world.hallway.volume) == (0, 0)
 
 
-async def test_a_box_the_page_joined_while_paused_keeps_the_level_a_hand_gives_it(world: World, tmp_path: Path) -> None:
+async def test_a_turn_that_met_the_pause_moves_no_level_the_others_come_back_at(world: World, tmp_path: Path) -> None:
+    """The studio's level is noted already and its zero is on the way: it comes back unmoved, so they do too."""
+    options = _options(world, tmp_path, dial_window_s=0.5)
+    _one_and_twelve(world, options)
+    async with _running(options, []) as service:
+        await _playing_twelve(world, service)
+        await eventually(lambda: not _state_of(options).muted, "the fades are over")
+        await _tap_key(STUDIO_IP, KeyName.THUMBS_UP)
+        world.studio.slow["POST /volume"] = 0.4
+        pausing = asyncio.create_task(service.pause())
+        await asyncio.sleep(0.2)
+        await world.studio.notify(volume_frame(device_id=STUDIO_ID, level=33))
+        assert await pausing
+        await asyncio.sleep(0.5)
+        assert (await service.page_status()).paused
+        assert _state_of(options).muted == {STUDIO_ID: 30, HALLWAY_ID: 30}
+
+
+@pytest.mark.parametrize("thumb", [False, True], ids=["the knob alone", "after a tapped thumb"])
+async def test_a_box_the_page_joined_while_paused_keeps_the_level_a_hand_gives_it(
+    world: World, tmp_path: Path, thumb: bool
+) -> None:
     """Its climb is still waiting to start when the hand turns it, and must not end above the hand."""
     options = _options(world, tmp_path)
     _one_and_twelve(world, options)
@@ -10276,11 +10306,14 @@ async def test_a_box_the_page_joined_while_paused_keeps_the_level_a_hand_gives_i
         await eventually(lambda: world.hallway.volume == 0 and not world.hallway.answering, "and is quiet")
         await asyncio.sleep(0.05)
 
+        if thumb:
+            await _tap_key(HALLWAY_IP, KeyName.THUMBS_UP)
+        back_at = 36 if thumb else 30
         await world.hallway.turn_the_knob(6)
 
-        await eventually(lambda: world.studio.volume == 30, "the studio is heard again")
+        await eventually(lambda: world.studio.volume == back_at, "the studio is heard again")
         await asyncio.sleep(MUTE_HOLD_S + 2.0)
-        assert (world.studio.volume, world.hallway.volume) == (30, 6)
+        assert (world.studio.volume, world.hallway.volume) == (back_at, 6)
         assert _state_of(options).muted == {}
 
 

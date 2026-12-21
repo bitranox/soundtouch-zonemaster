@@ -15,7 +15,8 @@ the house stopped and not where a muted stream had run on to.
 
 Somebody switching a box on, or turning up one the pause made quiet, wants to hear it, and the house
 has one stream for every room: either ends the pause for the whole house (user, 2026-12-21). The
-turned box keeps the level the hand gave it, the others get their own back. What the service does by
+turned box keeps the level the hand gave it, the others get their own back,
+moved by the same step after a tapped thumb. What the service does by
 itself ends nothing: a join it tries again, the station it hands a box out of multiroom, and the
 reports of its own mutes.
 

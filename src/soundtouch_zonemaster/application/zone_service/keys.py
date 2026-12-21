@@ -152,16 +152,17 @@ class KeyReading(Dialling):
         zone and not fading in: a box being faded reports every level WE set, and those would come
         back as steps nobody made.
 
-        The report of a hand at a box the pause holds at zero ends the pause instead, and steps
-        nobody, whatever thumb was tapped before it: every other box comes back at its own level.
+        The report of a hand at a box the pause holds at zero ends the pause. After a tapped thumb it
+        is the house's step as well: the step moves the levels the other boxes are about to get back.
         """
         if event.volume is None:
             return
         by_hand = self._house_volume.turned_by_hand(event.device_id, event.volume, at=event.received_at)
         step = self._house_volume.reported(event.device_id, event.volume, at=event.received_at)
-        if by_hand and self._a_hand_ends_the_pause(event.device_id, event.volume, at=event.received_at):
+        ends_the_pause = by_hand and self._a_hand_ends_the_pause(event.device_id, event.volume, at=event.received_at)
+        if step is None or event.device_id not in self._joined:
             return
-        if step is None or event.device_id not in self._joined or event.device_id in self._muted:
+        if event.device_id in self._muted and not ends_the_pause:
             return
         self._house_stepped(event.device_id, step)
 
