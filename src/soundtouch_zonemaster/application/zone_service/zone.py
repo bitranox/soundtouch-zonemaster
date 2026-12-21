@@ -918,6 +918,7 @@ class ZoneReconcile(VolumeGuard):
         # A house stood down is not paused: the noted levels go back at the next pass, as after any
         # join the stand-down cut short, and a channel MPD paused is loaded afresh when it next starts.
         self._paused_at = None
+        self._quiet_since = None
         self._mpd_paused = None
         try:
             await self._remember_where_mpd_is(save_within_s=STAND_DOWN_SAVE_S)

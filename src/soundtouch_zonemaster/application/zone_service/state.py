@@ -493,6 +493,11 @@ class ServiceState:
         Paused, every box in the zone is at zero with its level in :attr:`_muted`, and nothing that
         puts a noted level back does so until the pause ends. Not saved: a restart is not paused,
         and it puts the noted levels back as it does after any join that did not finish."""
+        self._quiet_since: float | None = None
+        """``time.time()`` when the pause had taken every box to zero, None before that and unpaused.
+
+        A volume report from before it is of a hand that turned the box before the house was quiet,
+        which is not a wish to end the pause."""
         self._mpd_paused: str | None = None
         """The MPD channel the pause holds in MPD, whose place a play of that same number goes back to."""
 

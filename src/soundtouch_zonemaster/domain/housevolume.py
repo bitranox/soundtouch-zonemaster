@@ -220,6 +220,24 @@ class HouseVolume:
             return None
         return level - previous
 
+    def turned_by_hand(self, device_id: str, level: int, *, at: float) -> bool:
+        """Whether a person made this report, at a box the pause took to zero. Asked BEFORE ``reported``.
+
+        A box reports in the order things happened to it, so while a write of ours is still
+        unreported this report is of something before that write: an earlier write of ours, a level
+        on the way down, or a hand from before the pause. Once the box has said the last level we
+        gave it, only a hand changes it. A write whose report never comes is waited for no longer
+        than ``OWN_REPORT_S``.
+
+        Zero is never a hand here: it is what our own mute says, however late, and a box at zero
+        cannot be turned lower. Nor is a level the box is known to be at already, which a mute key
+        reports again.
+        """
+        own = self._own_writes.get(device_id)
+        if own is not None and at <= own.last_at + OWN_REPORT_S:
+            return False
+        return level > 0 and level != self._levels.get(device_id)
+
     def _is_an_overtaken_write(self, device_id: str, level: int, *, at: float) -> bool:
         """Whether this report is of a level we wrote and have written over since.
 

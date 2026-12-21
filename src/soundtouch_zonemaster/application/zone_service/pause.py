@@ -2,7 +2,8 @@
 
 Eighth in the chain, above the preferences and below the dialling. Above, because the end of a
 pause goes back into an MPD channel by the rewind the preferences hold; below the dialling, because
-a dialled number, a step, a play of the page and a box switched on are what end a pause.
+a dialled number, a step, a play of the page, a box switched on and a box turned by hand are what
+end a pause.
 
 A pause takes every box in the zone to zero and notes the level it was on, the same note a join
 keeps, so that everything that already guarantees a noted level comes back - a restart, a later
@@ -12,9 +13,11 @@ page joins meanwhile joins at zero. A box that leaves the zone is given its own 
 next pass. MPD is paused as well, after its place is written down, so an audiobook picks up where
 the house stopped and not where a muted stream had run on to.
 
-Somebody switching a box on wants to hear it, and the house has one stream for every room, so a box
-woken from standby while the house is paused ends the pause for the whole house. A volume key at a
-paused box ends nothing: that is the box's own knob, and the room it is in (``KeyReading``).
+Somebody switching a box on, or turning up one the pause made quiet, wants to hear it, and the house
+has one stream for every room: either ends the pause for the whole house (user, 2026-12-21). The
+turned box keeps the level the hand gave it, the others get their own back. What the service does by
+itself ends nothing: a join it tries again, the station it hands a box out of multiroom, and the
+reports of its own mutes.
 
 The page's power button is here too: every box in the zone to standby, the way the page switches
 one off, which also ends a pause. So is the idle watch, which does the same once the house has been
@@ -63,6 +66,7 @@ class HousePause(PreferenceBook):
             noted = [speaker for speaker in await asyncio.gather(*map(self._note_for_the_pause, members)) if speaker]
             await self._save_the_state()
             await asyncio.gather(*(self._mute_for_the_pause(speaker) for speaker in noted))
+            self._quiet_since = time.time()
             await self._pause_mpd()
         return True
 
@@ -196,6 +200,7 @@ class HousePause(PreferenceBook):
         if self._paused_at is None:
             return
         self._paused_at = None
+        self._quiet_since = None
         paused, self._mpd_paused = self._mpd_paused, None
         if paused is not None and paused == number:
             await self._resume_mpd(paused)
@@ -214,18 +219,38 @@ class HousePause(PreferenceBook):
                 await self._mpd_would_not(f"channel {number}", exc)
 
     def _a_wake_ends_the_pause(self, device_id: str) -> None:
-        """A box was switched on while the house is paused: the pause ends, on a task of its own.
+        """A box was switched on while the house is paused: the pause ends.
 
-        Asked from the reader, which must never wait, so the end of the pause takes the pass's lock
-        on a task. Not for a box out of multiroom: what woke it is the station the house handed it.
-        A console the house may not touch is never heard here, because nothing observes it.
+        Not for a box out of multiroom: what woke it is the station the house handed it. A console
+        the house may not touch is never heard here, because nothing observes it.
         """
-        if self._paused_at is None or device_id in self._out_of_multiroom:
-            return
-        speaker = self._speakers.get(device_id)
-        if speaker is None:
-            return
-        task = asyncio.create_task(self._end_the_pause_for_a_wake(speaker), name=f"wake ends the pause {device_id}")
+        if self._paused_at is not None and device_id not in self._out_of_multiroom:
+            self._end_the_pause_soon(why=f"{self._name(device_id)} was switched on")
+
+    def _a_hand_ends_the_pause(self, device_id: str, level: int, *, at: float) -> bool:
+        """A person turned a box the pause holds at zero: the pause ends and the box stays at ``level``.
+
+        Whether it did is the answer. Its note goes at once, before the end of the pause gets the
+        lock, so nothing puts the old level over the hand. A box whose climb is still waiting (the
+        page joined it a moment ago) keeps a note, moved to the hand's level: the climb ends there.
+        """
+        if self._quiet_since is None or at < self._quiet_since or not self._held_by_the_pause(device_id):
+            return False
+        if self._fade_is_running(device_id):
+            self._muted[device_id] = level
+        else:
+            self._muted.pop(device_id, None)
+        self._queue_the_state()
+        self._end_the_pause_soon(why=f"{self._name(device_id)} was turned by hand")
+        return True
+
+    def _end_the_pause_soon(self, *, why: str) -> None:
+        """End the pause on a task of its own, with MPD going on from its place.
+
+        Asked from the reader, which must never wait, and the end of the pause takes the pass's
+        lock. Asked twice before the first has it, the second finds no pause and says nothing.
+        """
+        task = asyncio.create_task(self._end_the_pause_once_free(why=why), name=f"end of the pause: {why}")
         self._starting.add(task)
         task.add_done_callback(self._starting.discard)
         task.add_done_callback(self._say_if_ending_the_pause_failed)
@@ -238,10 +263,10 @@ class HousePause(PreferenceBook):
         if failure is not None:
             self.log(ERROR_KIND, f"ending the pause: {type(failure).__name__}: {failure}")
 
-    async def _end_the_pause_for_a_wake(self, speaker: Speaker) -> None:
-        """End the pause for a box switched on; MPD goes on from its place, the levels come back."""
+    async def _end_the_pause_once_free(self, *, why: str) -> None:
+        """Take the pass's lock and end the pause; the MPD channel it holds is taken up again."""
         async with self._lock:
-            await self._end_the_pause(number=self._mpd_paused, why=f"{speaker.name} was switched on")
+            await self._end_the_pause(number=self._mpd_paused, why=why)
 
     async def _put_the_paused_levels_back(self) -> None:
         """Every noted level back at once; a box that does not answer is put back by a later pass.

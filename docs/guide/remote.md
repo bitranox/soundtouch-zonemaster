@@ -92,12 +92,12 @@ where it was. The remote still works at every speaker:
 - **A number, next or previous** ends the pause and plays it, each speaker at its own volume. The
   music channel that was paused goes on a little before its place; any other channel starts as usual.
 - **Power on** at a speaker that is off ends the pause for the whole house.
+- **A volume key** at a quiet speaker ends the pause for the whole house too. That speaker stays at
+  the volume you set, starting from zero; the others come back at their own, also after a tapped
+  thumb.
 - **Thumbs** do what they always do. A speaker taken out of multiroom while the house is paused gets
   its own volume back; the others stay quiet. On a music channel it stays silent until the pause
   ends, because the house has one player for it.
-- **The volume keys** move that room only, also after a tapped thumb: a radio station is heard
-  there at the volume set, a music channel stays silent. When the pause ends, the speaker is back
-  at the volume it had before it.
 - **Power off** sends that speaker to standby, as always; the others stay paused.
 
 ## Calibration: next, previous, next, previous

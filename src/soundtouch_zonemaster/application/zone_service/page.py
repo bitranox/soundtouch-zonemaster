@@ -200,12 +200,19 @@ class PageAnswers(KeyReading):
     async def speaker_power(self, device_id: str, *, on: bool, asked_by: str) -> bool:
         """Switch one box on or off; whether that changed anything. One try, bounded like a read."""
         speaker = self._speaker_for_the_page(device_id)
-        return await bounded(self._switch_one(speaker, on=on, asked_by=asked_by))
+        changed = await bounded(self._switch_one(speaker, on=on, asked_by=asked_by))
+        if on and changed:
+            self._a_wake_ends_the_pause(device_id)
+        return changed
 
     async def speaker_mode(self, device_id: str, *, mode: SpeakerMode, asked_by: str) -> bool:
         """Put one box in multiroom or on its own; whether that changed anything. One bounded try."""
         speaker = self._speaker_for_the_page(device_id)
-        return await bounded(self._put_in_mode(speaker, mode=mode, asked_by=asked_by))
+        slept = self.policy.is_asleep(device_id)
+        changed = await bounded(self._put_in_mode(speaker, mode=mode, asked_by=asked_by))
+        if slept and changed and mode is SpeakerMode.MULTIROOM:
+            self._a_wake_ends_the_pause(device_id)
+        return changed
 
     def speaker_turn(self, device_id: str, step: int, *, asked_by: str) -> None:
         """Turn one box up or down; refused while it is off or has named no source yet."""

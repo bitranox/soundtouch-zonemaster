@@ -255,3 +255,58 @@ def test_a_box_that_is_off_is_owed_every_step_it_missed() -> None:
 
 def test_steps_that_cancel_out_owe_nothing() -> None:
     assert owe(owe({}, [ROOM4], +5), [ROOM4], -5) == {}
+
+
+def _muted_by_us() -> HouseVolume:
+    """Room1 was at 30, was taken to zero at second 10, and has said so."""
+    house = HouseVolume()
+    house.reported(ROOM1, 30, at=1.0)
+    house.writing(ROOM1, 0, at=10.0)
+    house.wrote(ROOM1, 0)
+    house.reported(ROOM1, 0, at=10.25)
+    return house
+
+
+def test_a_box_at_our_zero_that_reports_a_level_was_turned_by_hand() -> None:
+    assert _muted_by_us().turned_by_hand(ROOM1, 2, at=10.3)
+
+
+def test_our_own_mute_is_never_a_hand_however_late_it_is_reported() -> None:
+    house = HouseVolume()
+    house.reported(ROOM1, 30, at=1.0)
+    house.writing(ROOM1, 0, at=10.0)
+    assert not house.turned_by_hand(ROOM1, 0, at=10.25)
+    assert not house.turned_by_hand(ROOM1, 0, at=10.0 + OWN_REPORT_S + 5.0)
+
+
+def test_nothing_is_a_hand_until_the_box_has_reported_our_last_write() -> None:
+    """A box reports in order, so what comes before our zero happened before it."""
+    house = HouseVolume()
+    house.reported(ROOM1, 30, at=1.0)
+    house.writing(ROOM1, 17, at=9.9)
+    house.writing(ROOM1, 0, at=10.0)
+    house.wrote(ROOM1, 0)
+    assert not house.turned_by_hand(ROOM1, 17, at=10.1), "an earlier write of ours"
+    assert not house.turned_by_hand(ROOM1, 33, at=10.1), "a hand from before our zero"
+
+
+def test_a_write_whose_report_never_comes_hides_a_hand_for_a_second_only() -> None:
+    house = HouseVolume()
+    house.writing(ROOM1, 0, at=10.0)
+    house.wrote(ROOM1, 0)
+    assert not house.turned_by_hand(ROOM1, 2, at=10.0 + OWN_REPORT_S)
+    assert house.turned_by_hand(ROOM1, 2, at=10.0 + OWN_REPORT_S + 0.01)
+
+
+def test_a_box_that_says_again_what_it_is_at_was_not_turned() -> None:
+    house = HouseVolume()
+    house.reported(ROOM1, 30, at=1.0)
+    assert not house.turned_by_hand(ROOM1, 30, at=2.0)
+    assert house.turned_by_hand(ROOM1, 31, at=2.0)
+
+
+def test_a_hand_at_a_box_whose_level_nobody_knows_counts() -> None:
+    house = _muted_by_us()
+    house.channel_lost(ROOM1)
+    house.channel_open(ROOM1)
+    assert house.turned_by_hand(ROOM1, 2, at=20.0)

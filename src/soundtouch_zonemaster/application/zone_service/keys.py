@@ -11,8 +11,9 @@ is LET GO because the same key carries two gestures, and a box that is asleep ch
 only while nothing is playing.
 
 A volume key at a box is never forwarded: the box moves itself and reports its level. While the
-house is paused, such a report from a box in the zone is that room's own and steps nobody, a tapped
-thumb or not; the box keeps the note the pause made for it (``_a_volume_report``).
+house is paused, such a report from a box in the zone ends the pause for the house, and the box
+stays at the level the hand gave it (``_a_volume_report``). The reports of our own mutes come in the
+same frame and never end it (``HouseVolume.turned_by_hand``).
 """
 
 from typing import TYPE_CHECKING
@@ -150,10 +151,16 @@ class KeyReading(Dialling):
         opened the window is a step (``domain/housevolume.py``), and only while that box is in the
         zone and not fading in: a box being faded reports every level WE set, and those would come
         back as steps nobody made.
+
+        The report of a hand at a box the pause holds at zero ends the pause instead, and steps
+        nobody, whatever thumb was tapped before it: every other box comes back at its own level.
         """
         if event.volume is None:
             return
+        by_hand = self._house_volume.turned_by_hand(event.device_id, event.volume, at=event.received_at)
         step = self._house_volume.reported(event.device_id, event.volume, at=event.received_at)
+        if by_hand and self._a_hand_ends_the_pause(event.device_id, event.volume, at=event.received_at):
+            return
         if step is None or event.device_id not in self._joined or event.device_id in self._muted:
             return
         self._house_stepped(event.device_id, step)
