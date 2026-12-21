@@ -837,6 +837,14 @@ class _NoMpd:
         message = "the golden corpus has no MPD channel, and something asked mpd what it was doing"
         raise AssertionError(message)
 
+    async def pause(self) -> None:
+        message = "the golden corpus has no MPD channel, and something paused mpd"
+        raise AssertionError(message)
+
+    async def resume_at(self, place: Place | None) -> None:
+        message = f"the golden corpus has no MPD channel, and something resumed mpd at {place!r}"
+        raise AssertionError(message)
+
     async def close(self) -> None:
         """Closing what was never opened is the one call here that may legitimately happen."""
 
