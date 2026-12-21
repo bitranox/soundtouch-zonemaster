@@ -168,6 +168,7 @@ class Dialling(HousePause):
             self.policy.woke(device_id, at=press.pressed_at)
             self.log("dial", f"{self._name(device_id)} woke on {press.preset_id}: joining the zone")
             self._wanted.set()
+            self._a_wake_ends_the_pause(device_id)
             return
         ignored = self._a_digit(
             device_id, str(press.preset_id), pressed_at=press.pressed_at, released_at=press.released_at

@@ -2,14 +2,19 @@
 
 Eighth in the chain, above the preferences and below the dialling. Above, because the end of a
 pause goes back into an MPD channel by the rewind the preferences hold; below the dialling, because
-a dialled number, a step and a play of the page are what end a pause.
+a dialled number, a step, a play of the page and a box switched on are what end a pause.
 
 A pause takes every box in the zone to zero and notes the level it was on, the same note a join
 keeps, so that everything that already guarantees a noted level comes back - a restart, a later
-pass after the pause - covers a pause too. While paused, nothing puts a note back by itself: the
-pass leaves the notes alone, a fade in flight stops at zero, and a box switched on meanwhile joins
-at zero. MPD is paused as well, after its place is written down, so an audiobook picks up where
+pass after the pause - covers a pause too. While paused, nothing puts the note of a box in the zone
+back by itself: the pass leaves those notes alone, a fade in flight stops at zero, and a box the
+page joins meanwhile joins at zero. A box that leaves the zone is given its own level back by the
+next pass. MPD is paused as well, after its place is written down, so an audiobook picks up where
 the house stopped and not where a muted stream had run on to.
+
+Somebody switching a box on wants to hear it, and the house has one stream for every room, so a box
+woken from standby while the house is paused ends the pause for the whole house. A volume key at a
+paused box ends nothing: that is the box's own knob, and the room it is in (``KeyReading``).
 
 The page's power button is here too: every box in the zone to standby, the way the page switches
 one off, which also ends a pause. So is the idle watch, which does the same once the house has been
@@ -23,6 +28,7 @@ import asyncio
 import time
 from typing import TYPE_CHECKING
 
+from ...domain.logfn import ERROR_KIND
 from ..errors import MpdError, StoreError
 from .preferences import PreferenceBook
 from .zone import MPD_TIMEOUT_S
@@ -206,6 +212,36 @@ class HousePause(PreferenceBook):
                     await self._the_mpd_connection().resume_at(self._where_to_come_back_to(number))
             except (MpdError, OSError) as exc:
                 await self._mpd_would_not(f"channel {number}", exc)
+
+    def _a_wake_ends_the_pause(self, device_id: str) -> None:
+        """A box was switched on while the house is paused: the pause ends, on a task of its own.
+
+        Asked from the reader, which must never wait, so the end of the pause takes the pass's lock
+        on a task. Not for a box out of multiroom: what woke it is the station the house handed it.
+        A console the house may not touch is never heard here, because nothing observes it.
+        """
+        if self._paused_at is None or device_id in self._out_of_multiroom:
+            return
+        speaker = self._speakers.get(device_id)
+        if speaker is None:
+            return
+        task = asyncio.create_task(self._end_the_pause_for_a_wake(speaker), name=f"wake ends the pause {device_id}")
+        self._starting.add(task)
+        task.add_done_callback(self._starting.discard)
+        task.add_done_callback(self._say_if_ending_the_pause_failed)
+
+    def _say_if_ending_the_pause_failed(self, task: asyncio.Task[None]) -> None:
+        """One line for an end of the pause that raised; nothing else awaits the task. A cancel is a stop."""
+        if task.cancelled():
+            return
+        failure = task.exception()
+        if failure is not None:
+            self.log(ERROR_KIND, f"ending the pause: {type(failure).__name__}: {failure}")
+
+    async def _end_the_pause_for_a_wake(self, speaker: Speaker) -> None:
+        """End the pause for a box switched on; MPD goes on from its place, the levels come back."""
+        async with self._lock:
+            await self._end_the_pause(number=self._mpd_paused, why=f"{speaker.name} was switched on")
 
     async def _put_the_paused_levels_back(self) -> None:
         """Every noted level back at once; a box that does not answer is put back by a later pass.

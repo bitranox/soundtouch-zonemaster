@@ -52,7 +52,9 @@ All notable changes to this project are documented here. The format follows
   every speaker in multiroom goes quiet and stays in the zone, a music channel stops where it is,
   and Play, a step or a number dialled at a speaker goes on, at each speaker's level and a music
   channel a little before its place (`mpd.rewind_s`). The round power button switches every speaker
-  in multiroom off, each keeping its level; a speaker on its own is left alone. `POST
+  in multiroom off, each keeping its level; a speaker on its own is left alone. Switching a speaker
+  on ends a pause, a volume key at a paused speaker does not, and a speaker taken out of multiroom
+  while paused gets its own level back (`docs/guide/remote.md`). `POST
   /api/v1/switch` is gone from the JSON API; `soundtouch-zonemaster-service switch` stays the
   operator's way to switch the house.
 

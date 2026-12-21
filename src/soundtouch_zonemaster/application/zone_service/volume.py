@@ -235,7 +235,7 @@ class VolumeGuard(SpeakerBook):
         try:
             await asyncio.sleep(MUTE_HOLD_S)
             for step in steps:
-                if self._paused_at is not None:
+                if self._held_by_the_pause(speaker.device_id):
                     await self._hold_it_at_zero(speaker, level)
                     return
                 # The target is read from the note at every step rather than held from the start:
@@ -248,19 +248,28 @@ class VolumeGuard(SpeakerBook):
                     self.log("zone", f"{speaker.name}: fade stopped at step {step} ({type(exc).__name__})")
                     break
                 await asyncio.sleep(step_s)
-            if self._paused_at is not None:
+            if self._held_by_the_pause(speaker.device_id):
                 await self._hold_it_at_zero(speaker, level)
                 return
             await self._put_one_back(speaker, level)
         except asyncio.CancelledError:
             with contextlib.suppress(Exception):
-                if self._paused_at is not None:
+                if self._held_by_the_pause(speaker.device_id):
                     await self._hold_it_at_zero(speaker, level)
                 else:
                     await self._put_one_back(speaker, level, wait_for_the_save=False)
             raise
         finally:
             self._fading.pop(speaker.device_id, None)
+
+    def _held_by_the_pause(self, device_id: str) -> bool:
+        """Whether the pause keeps this box at zero: the house is paused and the box is in its zone.
+
+        Only a box in the zone. One that leaves it while the house is paused - taken out of
+        multiroom, switched off, gone to AUX - is no longer the house's to keep quiet, and the next
+        pass gives it its own level back; held, it would play its own station at zero.
+        """
+        return self._paused_at is not None and device_id in self._joined
 
     async def _hold_it_at_zero(self, speaker: Speaker, level: int) -> None:
         """A fade the pause caught: the box back to zero, its level noted for the end of the pause.
@@ -485,20 +494,23 @@ class VolumeGuard(SpeakerBook):
         last step has returned - without that there is a moment where the box has a note and no
         fade, and rescuing it there reports a join that did not finish about one that did.
 
+        While the house is paused, a box in the zone keeps its note for the end of the pause. A box
+        that has LEFT the zone meanwhile gets its level back here: taken out of multiroom, it is
+        handed the channel to play on its own, and at zero nobody would hear it.
+
         It needs no zone and no master, which is why it is here and why the volume calls are module
         functions: a stood-down service still has to be able to give a speaker its volume back.
         """
-        if self._paused_at is not None:
-            return  # the pause holds every note until it ends (``HousePause._end_the_pause``)
         for device_id, level in list(self._muted.items()):
             speaker = self._speakers.get(device_id)
-            if speaker is None or self._fade_is_running(device_id):
+            if speaker is None or self._fade_is_running(device_id) or self._held_by_the_pause(device_id):
                 continue
             try:
                 put_back = await self._write_the_note(speaker, level)
             except Exception as exc:  # noqa: BLE001 - the next pass tries again
                 self.log("zone", f"{speaker.name}: volume still not put back ({type(exc).__name__})")
                 continue
-            self.log("zone", f"{speaker.name}: volume put back to {put_back} after a join that did not finish")
+            why = "as it left the paused house" if self._paused_at is not None else "after a join that did not finish"
+            self.log("zone", f"{speaker.name}: volume put back to {put_back} {why}")
             self._muted.pop(device_id, None)
             await self._save_the_state()

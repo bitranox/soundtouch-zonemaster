@@ -9,12 +9,16 @@ Three measured rules decide what a press means, and all three are here: a select
 press (the master's own station change comes back looking exactly like one), a thumb acts when it
 is LET GO because the same key carries two gestures, and a box that is asleep chooses the channel
 only while nothing is playing.
+
+A volume key at a box is never forwarded: the box moves itself and reports its level. While the
+house is paused, such a report from a box in the zone is that room's own and steps nobody, a tapped
+thumb or not; the box keeps the note the pause made for it (``_a_volume_report``).
 """
 
 from typing import TYPE_CHECKING
 
 from ...domain.calibration import GESTURE_KEYS
-from ...domain.enums import ChannelNotice, FrameKind, KeyState
+from ...domain.enums import ChannelNotice, FrameKind, KeyState, SourceName
 from ...domain.presses import AskedAtTheFrame
 from .dialling import ROTATION_OF, STEP_OF, Dialling
 
@@ -50,8 +54,24 @@ class KeyReading(Dialling):
                 self.log("key", f"{self._name(event.device_id)}: {event.key.key} {event.key.state}")
             self._noted_switched_on(event)
             self._a_frame_named_a_source(event)
+            woke = self._leaves_standby(event)
             self.policy.observe(event)
+            if woke:
+                self._a_wake_ends_the_pause(event.device_id)
             self._wanted.set()
+
+    def _leaves_standby(self, event: SpeakerEvent) -> bool:
+        """Whether this frame is a box asleep until now naming the source a box switched on names.
+
+        Asked before the policy takes the frame in, which is what changes the answer. A press is
+        the other way a wake arrives, and often the first (``Dialling._a_press``); whichever comes
+        first ends a pause, the second finds none.
+        """
+        return (
+            bool(event.device_id)
+            and event.source == SourceName.LOCAL_INTERNET_RADIO
+            and self.policy.is_asleep(event.device_id)
+        )
 
     def _a_channel_notice(self, event: SpeakerEvent) -> bool:
         """Whether this is no frame but word of the box's channel: its level is then not known any more."""
