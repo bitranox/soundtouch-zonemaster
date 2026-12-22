@@ -59,6 +59,14 @@ All notable changes to this project are documented here. The format follows
 - `library shelves` lists the station library's shelves with their numbers and station counts: every
   style, and every country with a station of at least `library.country_floor` votes. The country
   numbers were only in the service's log before.
+- The settings page of the web page shows the version of the service that answers it, and
+  `GET /api/v1/settings` carries it as `version`.
+- A play or a step from the web page that nobody hears yet says why: no speaker is on, or another
+  program holds a port the zone needs, so switching a speaker on would not help. The JSON answer
+  carries it as `waiting_for` (`no_speaker` or `zone_port_held`), null for every other outcome.
+- The web page's play, step, pause and house volume lines in the service log name the browser's
+  address ("<address> on the page"), as the speaker, settings and power lines already did, so a log
+  tells which device made the house play, go quiet or louder.
 
 ### Changed
 
@@ -73,6 +81,11 @@ All notable changes to this project are documented here. The format follows
   multiroom while paused gets its own level back (`docs/guide/remote.md`). `POST /api/v1/switch` is
   gone from the JSON API; `soundtouch-zonemaster-service switch` stays the operator's way to switch
   the house.
+- The web page's volume bars are hidden by default; the - and + buttons stay and keep the - at the
+  start and the + at the end of their row. A tap on a bar set the volume to where it landed, which
+  happened by accident while scrolling or swiping. The settings page offers three ways for this
+  browser: buttons only (the default), buttons and a slider you drag (it moves only when the gesture
+  starts on its handle), and buttons and a slider you tap (the earlier behaviour).
 
 ### Fixed
 
@@ -124,6 +137,8 @@ All notable changes to this project are documented here. The format follows
   to a speaker out of multiroom, is logged as that, not as "starting a channel".
 - The web page gives up on a request the house does not answer and says so, instead of waiting for as
   long as the connection stands.
+- Two quick taps on the web page's power button or pause whose answers came back out of order no
+  longer leave the older tap's sentence on screen; only the newest tap's answer is said.
 
 ### Security
 
@@ -135,6 +150,12 @@ All notable changes to this project are documented here. The format follows
   when the library is loaded. Written to the log as it was, an escape sequence in a name acted on the
   terminal showing the log, and a newline made a line of its own. A stored name of nothing but control
   characters is shown as the station's id.
+- The web page's two volume routes are bounded, so a host in the allowed networks can no longer
+  raise every room by 100 within a second. Each browser (IP address) may step 40 a second with a
+  burst of 40, a step up costing its size and a step down 1; steps up from all browsers together
+  may raise the house by 120 a second with a burst of 60, which no number of addresses gets past.
+  A step over the bound is answered 429 `busy` before the house sees it. The page's own bar never
+  meets it, and a step down is never refused by the house-wide bound.
 
 ## [0.7.2] - 2026-12-16
 

@@ -259,7 +259,13 @@ the left. A change holds in the house at once and after a restart, because it is
   and whether a Lifestyle console plays with the house. "Set everything here back to its
   default" puts back what somebody set, on the page, with `prefs set` or by a calibration.
 - **Each speaker** has a page of its own. The one of a console holds the same switch.
+- **Volume control on this page**: buttons only (the default; the volume bars are hidden and the
+  - and + buttons stay), buttons and a slider you drag (the bar moves only when a finger or the
+  mouse starts on its handle), or buttons and a slider you tap (a tap anywhere on the bar sets the
+  volume there). For this browser only, like the language.
 - **Language**: English, German or Russian, for this browser only.
+
+The foot of the settings page names the version of the service that answers it.
 
 Display, sound, alarm, combined speakers and each speaker's own values have their pages already and
 are not integrated yet: every button there says so, and no value is shown.
@@ -295,7 +301,7 @@ computer can use too.
 on, the configured value it goes back to, and who set it (`app` for the page, `cli`, `calibration`,
 or null while the configuration decides). `consoles` lists the Lifestyle consoles the house knows,
 each with its `id`, `name` and whether it is `allowed` to play with the house. The value of
-`membership.consoles_allowed` is a list of such ids.
+`membership.consoles_allowed` is a list of such ids. `version` is the release of the service.
 
 A `POST` must say `Content-Type: application/json`. For example, from a computer on an allowed
 network:
@@ -306,9 +312,12 @@ curl --json '{"number": "2111"}' http://192.0.2.10:8400/api/v1/play
 
 Play and step answer when the station has answered, after at most `play_bound_s` seconds (the status
 names it, because it follows the library settings), with
-`{"outcome": ..., "number": ..., "name": ..., "instead": ..., "switched_on": ...}`. `instead` is
-true when another station of the shelf plays than the one asked for, `switched_on` when the play
-switched the house on. The outcomes:
+`{"outcome": ..., "number": ..., "name": ..., "instead": ..., "switched_on": ..., "waiting_for": ...}`.
+`instead` is true when another station of the shelf plays than the one asked for, `switched_on` when
+the play switched the house on. `waiting_for` says why nobody hears a `waiting` answer yet, and is
+null for every other outcome: `no_speaker` (no speaker is on, or every one is on its way out; it
+plays as soon as one is switched on) or `zone_port_held` (another program holds a port the zone
+needs, so switching a speaker on does not help). The outcomes:
 
 | Outcome        | What happened                                                                        |
 |----------------|--------------------------------------------------------------------------------------|
@@ -331,6 +340,13 @@ without the JSON content type), `not_found`, `not_on_the_shelf` and `no_such_num
 `timeout` (408, a request body that did not arrive within 5 seconds), `too_large` (413),
 `misdirected` (421), for a speaker `no_such_speaker` (404, an id the house does not know),
 `protected` (423, a console the page may not operate), `off` (409, a volume step for a speaker in
-standby) and `unknown` (409, a speaker that has not said yet whether it is on), `busy` (429 while another search runs or four plays and steps are under way, or
-503 when the house database did not answer within 5 seconds) and `unavailable` (503, for example
+standby) and `unknown` (409, a speaker that has not said yet whether it is on), `busy` (429 while
+another search runs, four plays and steps are under way, or a volume step is over the bound below,
+or 503 when the house database did not answer within 5 seconds) and `unavailable` (503, for example
 for a play or a step while the service is stopping).
+
+The two volume routes share one bound, so a script or a stuck page cannot turn the house up faster
+than a person does. Each browser (one IP address) may step 40 a second, with a burst of 40: a step
+up costs its size, a step down costs 1. Steps up from all browsers together may also raise the
+house by 120 a second, with a burst of 60. The page's own bar climbs 10 every 300 ms, so three
+pages climbing at once stay inside it. A step down never counts against the house's bound.
