@@ -1283,6 +1283,45 @@ const scenarios = {
     const nobody = [regions.app.byClass("page-title")[0].textContent, regions.app.byClass("card").length];
     return { shown, asked, nobody };
   },
+  // Every layout pressed in turn, then the first one again: which places the plan shows, which button
+  // is marked, what the plan says of itself, and whether anything was asked for or kept.
+  async settingsLayouts() {
+    await startPage(statusOf(PLAYING), "#/settings/group");
+    const outside = [];
+    globalThis.fetch = async (path) => outside.push(path);
+    localStorage.setItem = (key) => outside.push(key);
+    const buttons = regions.app.byClass("layout-button");
+    const look = () => {
+      const [plan] = regions.app.byClass("room-plan");
+      const places = plan.byClass("place").map((one) => [one.textContent, one.className.split(" ").filter((name) => name.startsWith("at-"))]);
+      return {
+        chosen: buttons.filter((one) => one.getAttribute("aria-pressed") === "true").map((one) => one.textContent),
+        places,
+        seats: plan.byClass("place-seat").length,
+        label: plan.getAttribute("aria-label"),
+        said: regions.app.byClass("layout-said").map((one) => [one.textContent, one.getAttribute("aria-live")]),
+        kept: regions.app.byClass("layout-button").every((one, index) => one === buttons[index]),
+      };
+    };
+    const opened = look();
+    const pressed = [];
+    for (const button of [...buttons, buttons[0]]) {
+      button.focus();
+      button.click();
+      await settled();
+      pressed.push({ ...look(), focus: document.activeElement === button, notice: toast() });
+    }
+    let raised = 0;
+    buttons.at(-1).click();
+    const places = regions.app.byClass("place");
+    for (const place of places) {
+      place.click();
+      await settle();
+      if (toast()) raised += 1;
+      regions.toast.click();
+    }
+    return { names: buttons.map((one) => one.textContent), opened, pressed, outside, asked, raised: [raised, places.length] };
+  },
   // A pause, and the buttons tapped before any status shows it: the main button, then a row's.
   async afterPause() {
     const later = heldTimers();
@@ -1526,7 +1565,7 @@ const ownStart = new Set([
   "speakerTiles",
   "volumeSlide",
   "doublePress",
-  ...["settingsEntry", "settingsOverview", "settingsSteppers", "settingsUnread", "settingsReset", "settingsConsole", "settingsPlanned", "settingsLate"],
+  ...["settingsEntry", "settingsOverview", "settingsSteppers", "settingsUnread", "settingsReset", "settingsConsole", "settingsPlanned", "settingsLayouts", "settingsLate"],
 ]);
 
 if (!ownStart.has(scenario)) await startI18n(["en"]);

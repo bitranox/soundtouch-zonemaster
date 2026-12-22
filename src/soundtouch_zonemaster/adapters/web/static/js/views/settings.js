@@ -3,9 +3,10 @@
 // that it is not built, and shows no value, because none is set.
 import { add, el, replace } from "../dom.js";
 import { backHeader, header, mount, sayError, statusLine } from "../chrome.js";
-import { decimal, language, languageName, offeredLanguages, t, use } from "../i18n.js";
+import { decimal, language, languageName, offeredLanguages, plural, t, use } from "../i18n.js";
 import { icon } from "../icons.js";
 import { lastStatus, loadStatus } from "../house.js";
+import { inTheRoom, LAYOUTS } from "../layouts.js";
 import { oncePerDoubleTap } from "../press.js";
 import { consolePlays, consoles, letConsolePlay, loadSettings, putAllBack, runningVersion, settingsKnown, shownValue, stepped, STEPPERS, stepSetting, watchSettings } from "../settings.js";
 import { SLIDER_MODES, sliderMode, useSliderMode } from "../slidermode.js";
@@ -324,12 +325,34 @@ function alarmPage() {
 
 function groupPage() {
   const page = frame(t("settings.group"), t("settings.group.intro"));
-  const place = (name) => soon({ class: "place is-planned" }, t(`settings.place.${name}`));
-  const seat = el("span", { class: "place-seat" }, t("settings.place.you"));
-  const room = el("div", { class: "room-plan" }, place("left"), place("centre"), place("right"), seat, place("backLeft"), place("bass"), place("backRight"));
   add(
     page.root,
-    plannedCard(t("settings.layout"), plannedChoice("settings.stereo", "settings.surround"), room, hint("settings.place.hint")),
+    plannedCard(t("settings.layout"), ...layoutChoice(), hint("settings.place.hint")),
     plannedCard(t("settings.newSpeaker"), plannedField("settings.newSpeaker.name"), plannedButton("settings.combine"), plannedButton("settings.separate")),
   );
+}
+
+// The layouts and the plan of the room, which draws the one that is chosen. The choice is for looking
+// only, and starts at stereo with every visit: there is no combined speaker yet that could keep it.
+function layoutChoice() {
+  const plan = el("div", { class: "room-plan", role: "group" });
+  const said = el("p", { class: "settings-hint layout-said", "aria-live": "polite" });
+  const buttons = LAYOUTS.map((layout) => el("button", { type: "button", class: "pair-button layout-button", onclick: () => choose(layout) }, layoutName(layout)));
+  const choose = (layout) => {
+    buttons.forEach((button, index) => button.setAttribute("aria-pressed", LAYOUTS[index] === layout ? "true" : "false"));
+    const text = `${layoutName(layout)}, ${plural("settings.layout.speakers", layout.places.length)}`;
+    plan.setAttribute("aria-label", text);
+    said.textContent = text;
+    replace(plan, inTheRoom(layout).map(roomCell));
+  };
+  choose(LAYOUTS[0]);
+  return [el("div", { class: "layout-buttons" }, buttons), said, plan];
+}
+
+const layoutName = ({ number }) => (number === "2.0" ? t("settings.stereo") : number);
+
+function roomCell(name) {
+  const cell = `at-${name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
+  if (name === "seat") return el("span", { class: `place-seat ${cell}` }, t("settings.place.you"));
+  return soon({ class: `place is-planned ${cell}` }, t(`settings.place.${name}`));
 }

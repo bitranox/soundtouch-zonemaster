@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows
   configured values. The language is chosen there too, where the page's head had a button for it.
   Pages for the display, the sound, the alarm, combined speakers and each speaker's own values are in
   place, and say that they are not integrated yet.
+- The page for combined speakers shows ten layouts, from Stereo (2.0) to 7.1, and draws
+  where each speaker of the chosen one stands in the room. Combining speakers is still not
+  built, and the choice is not kept.
 - `GET /api/v1/settings` and `PUT` and `DELETE /api/v1/settings/{name}` in the page's JSON API.
 - `membership.idle_off_min` (default 30 minutes, 0 never): a house paused from the page, or on a
   music channel that played to its end, for that long switches every speaker in multiroom off, the

@@ -271,7 +271,12 @@ the left. A change holds in the house at once and after a restart, because it is
 The foot of the settings page names the version of the service that answers it.
 
 Display, sound, alarm, combined speakers and each speaker's own values have their pages already and
-are not integrated yet: every button there says so, and no value is shown.
+are not integrated yet: the buttons there say so, and no value is shown.
+
+On the page for combined speakers the layouts can already be looked at: Stereo (2.0), 2.1, 3.0, 3.1,
+4.0, 4.1, 5.0, 5.1, 6.1 and 7.1. A press on one draws the room with the places that layout has, seen
+from above with the front at the top. It is a picture only: speakers cannot be put on the places
+yet, and the page opens with stereo every time.
 
 ## The JSON behind it
 

@@ -1676,7 +1676,9 @@ button.speaker-tile:hover {
   font-weight: 600;
 }
 
-.lang-button[aria-pressed="true"] {
+.lang-button[aria-pressed="true"],
+.layout-button[aria-pressed="true"] {
+  border-color: var(--amber);
   background: var(--amber);
   color: var(--amber-ink);
 }
@@ -1846,13 +1848,74 @@ button.speaker-tile:hover {
   background: var(--line);
 }
 
+/* Two layouts in the first line, four in each of the others: ten buttons without a gap. */
+.layout-buttons {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.layout-button:nth-child(-n + 2) {
+  grid-column: span 2;
+}
+
+/* "7.1" drawn with kerning tucks its point under the 7 until it reads as 71. */
+.layout-button,
+.layout-said {
+  font-kerning: none;
+}
+
+/* The room seen from above, its front at the top. A place has the same cell in every layout and one a
+   layout lacks stays empty, so the room keeps its size; left is the person's left in every language. */
 .room-plan {
+  direction: ltr;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: minmax(56px, auto) minmax(44px, auto) repeat(2, minmax(56px, auto));
   gap: 10px;
   padding: 12px;
   border-radius: 18px;
   border: 2px solid var(--line);
+}
+
+.at-left {
+  grid-area: 1 / 1;
+}
+
+.at-centre {
+  grid-area: 1 / 2;
+}
+
+.at-right {
+  grid-area: 1 / 3;
+}
+
+.at-bass {
+  grid-area: 2 / 2;
+}
+
+.at-side-left {
+  grid-area: 3 / 1;
+}
+
+.at-seat {
+  grid-area: 3 / 2;
+}
+
+.at-side-right {
+  grid-area: 3 / 3;
+}
+
+.at-back-left {
+  grid-area: 4 / 1;
+}
+
+.at-back-centre {
+  grid-area: 4 / 2;
+}
+
+.at-back-right {
+  grid-area: 4 / 3;
 }
 
 .place {
@@ -1865,9 +1928,16 @@ button.speaker-tile:hover {
   overflow-wrap: anywhere;
 }
 
+/* The bass speaker is no full speaker: a round, filled one. */
+.place.at-bass {
+  min-height: 44px;
+  border-radius: 22px;
+  border-style: solid;
+  background: var(--raised);
+}
+
 .place-seat {
-  grid-column: 1 / -1;
-  padding: 14px 0;
+  align-self: center;
   text-align: center;
   font-size: 14px;
   color: var(--muted);

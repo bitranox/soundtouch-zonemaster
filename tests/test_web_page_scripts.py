@@ -745,3 +745,54 @@ def test_a_setting_that_is_not_built_says_so_and_shows_no_value(tmp_path: Path) 
         assert not one["untranslated"], f"{name} shows a text's key: the catalogs miss it"
     assert shown["asked"] == []
     assert shown["nobody"] == ["The house does not know this speaker.", 0]
+
+
+# The places each layout has, in the order they are met from the front of the room to the back.
+LAYOUT_PLACES = {
+    "Stereo (2.0)": ["Left", "Right"],
+    "2.1": ["Left", "Right", "Bass"],
+    "3.0": ["Left", "Centre", "Right"],
+    "3.1": ["Left", "Centre", "Right", "Bass"],
+    "4.0": ["Left", "Right", "Back left", "Back right"],
+    "4.1": ["Left", "Right", "Bass", "Back left", "Back right"],
+    "5.0": ["Left", "Centre", "Right", "Back left", "Back right"],
+    "5.1": ["Left", "Centre", "Right", "Bass", "Back left", "Back right"],
+    "6.1": ["Left", "Centre", "Right", "Bass", "Back left", "Back centre", "Back right"],
+    "7.1": ["Left", "Centre", "Right", "Bass", "Side left", "Side right", "Back left", "Back right"],
+}
+# The cell of the plan each place is drawn in, whatever the layout.
+PLACE_CELLS = {
+    "Left": "at-left",
+    "Centre": "at-centre",
+    "Right": "at-right",
+    "Bass": "at-bass",
+    "Side left": "at-side-left",
+    "Side right": "at-side-right",
+    "Back left": "at-back-left",
+    "Back centre": "at-back-centre",
+    "Back right": "at-back-right",
+}
+
+
+def _plan(name: str) -> dict[str, object]:
+    """What the page shows once the layout ``name`` is chosen."""
+    says = f"{name}, {len(LAYOUT_PLACES[name])} speakers"
+    return {
+        "chosen": [name],
+        "places": [[place, [PLACE_CELLS[place]]] for place in LAYOUT_PLACES[name]],
+        "seats": 1,
+        "label": says,
+        "said": [[says, "polite"]],
+        "kept": True,
+    }
+
+
+def test_each_speaker_layout_draws_its_own_places(tmp_path: Path) -> None:
+    """The choice is only drawn: grouping is not built, so nothing is asked of the house or kept."""
+    shown = _run(tmp_path, "settingsLayouts")
+    assert shown["names"] == list(LAYOUT_PLACES)
+    assert shown["opened"] == _plan("Stereo (2.0)"), "stereo is chosen when the page opens"
+    for name, one in zip([*LAYOUT_PLACES, "Stereo (2.0)"], shown["pressed"], strict=True):
+        assert one == {**_plan(name), "focus": True, "notice": ""}, name
+    assert shown["raised"] == [8, 8], "a place still says that it is not built"
+    assert (shown["outside"], shown["asked"]) == ([], [])

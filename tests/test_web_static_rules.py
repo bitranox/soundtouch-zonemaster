@@ -13,6 +13,7 @@ _OUTSIDE = re.compile(r"https?://", re.IGNORECASE)
 _INLINE_STYLE_JS = re.compile(
     r"""\bel\(\s*["'][\w-]+["']\s*,\s*\{[^}]*?["']?\bstyle["']?\s*:|setAttribute\(\s*["']style["']"""
 )
+_PLACE_CELL = re.compile(r"^\.at-([a-z-]+) \{\s*grid-area: (\d) / (\d);\s*\}", re.MULTILINE)
 _INLINE_STYLE_HTML = re.compile(r"<style\b|\sstyle\s*=", re.IGNORECASE)
 
 
@@ -37,6 +38,27 @@ def test_no_inline_style_the_csp_would_block() -> None:
     found = [p.name for p in scripts if _INLINE_STYLE_JS.search(p.read_text(encoding="utf-8"))]
     found += [p.name for p in pages if _INLINE_STYLE_HTML.search(p.read_text(encoding="utf-8"))]
     assert found == []
+
+
+def test_every_place_of_the_room_plan_has_a_cell_of_its_own() -> None:
+    """Left is drawn left in every layout, and in a language read from right to left too."""
+    css = (STATIC_ROOT / "app.css").read_text(encoding="utf-8")
+    cells = {name: (int(row), int(column)) for name, row, column in _PLACE_CELL.findall(css)}
+    assert cells == {
+        "left": (1, 1),
+        "centre": (1, 2),
+        "right": (1, 3),
+        "bass": (2, 2),
+        "side-left": (3, 1),
+        "seat": (3, 2),
+        "side-right": (3, 3),
+        "back-left": (4, 1),
+        "back-centre": (4, 2),
+        "back-right": (4, 3),
+    }
+    plan = re.search(r"^\.room-plan \{([^}]*)\}", css, re.MULTILINE)
+    assert plan is not None
+    assert "direction: ltr;" in plan[1]
 
 
 @pytest.mark.parametrize(
