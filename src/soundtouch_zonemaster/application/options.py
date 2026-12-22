@@ -242,11 +242,13 @@ def shelf_order_or_refuse(*, house_countries: Iterable[str], world_floor: int, c
 
 
 def _library_timings_or_refuse(options: ServiceOptions) -> None:
-    """Refuse a library deadline, the settle time or the fallback outside its bounds, by its config key.
+    """Refuse a library deadline, the settle time, the fallback or the asking-again time outside its bounds.
 
-    Every deadline must be more than 0, because an asyncio deadline of 0 gives up before the first
-    byte - the no-audio time is one; the settle time may be 0, which updates as soon as the service
-    runs, and so may the fallback, which then tries no further station.
+    Each is refused by its config key. Every deadline must be more than 0, because an asyncio
+    deadline of 0 gives up before the first byte - the no-audio time is one; the settle time may be
+    0, which updates as soon as the service runs, and so may the fallback, which then tries no
+    further station. The asking-again time starts at 1 s, not 0: it paces how often a remembered
+    station that gave no audio is asked again, and 0 would ask it again the moment an asking ends.
     """
     for key, value, longest in (
         ("latest_deadline_s", options.library_latest_deadline_s, _LONGEST_LATEST_DEADLINE_S),

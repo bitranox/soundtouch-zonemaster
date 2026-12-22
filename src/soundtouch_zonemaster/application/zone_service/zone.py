@@ -33,7 +33,7 @@ from .constants import JOIN_RETRY_S, LEVEL_ASK_AGAIN_S, LEVEL_READ_BOUND_S, wait
 from .volume import VolumeGuard
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from ...domain.channellist import Channel
     from ...domain.speakers import Speaker
@@ -191,7 +191,7 @@ class ZoneReconcile(VolumeGuard):
         self._asking_again = task
         self._starting.add(task)
         task.add_done_callback(self._starting.discard)
-        task.add_done_callback(self._say_if_starting_a_channel_failed)
+        task.add_done_callback(self._say_if_it_failed("asking the remembered library number again"))
 
     def _remembered_but_unheard(self) -> bool:
         """Whether the house is on a library number whose station no asking in this run has heard."""
@@ -393,7 +393,7 @@ class ZoneReconcile(VolumeGuard):
         task = asyncio.create_task(self._hand_over_once_heard(device_id, address, channel))
         self._starting.add(task)
         task.add_done_callback(self._starting.discard)
-        task.add_done_callback(self._say_if_starting_a_channel_failed)
+        task.add_done_callback(self._say_if_it_failed("handing a library station to a box out of multiroom"))
 
     async def _hand_over_once_heard(self, device_id: str, address: str, channel: Channel) -> None:
         """Hand the released box the library ``channel`` once it gave audio, if nothing changed meanwhile.
@@ -605,11 +605,23 @@ class ZoneReconcile(VolumeGuard):
 
     def _say_if_starting_a_channel_failed(self, task: asyncio.Task[object]) -> None:
         """One line for a channel start that raised. A cancel is how a stop ends it, not news."""
-        if task.cancelled():
-            return
-        failure = task.exception()
-        if failure is not None:
-            self.log(ERROR_KIND, f"starting a channel: {type(failure).__name__}: {failure}")
+        self._say_if_it_failed("starting a channel")(task)
+
+    def _say_if_it_failed(self, what: str) -> Callable[[asyncio.Task[object]], None]:
+        """The done-callback of a background task: one line naming ``what`` it was doing when it raised.
+
+        Kept apart per task so a failure reads as what failed: a re-asking or a hand-over that
+        raised is no channel start, and a line saying so would send the reader to the wrong code.
+        """
+
+        def say(task: asyncio.Task[object]) -> None:
+            if task.cancelled():
+                return
+            failure = task.exception()
+            if failure is not None:
+                self.log(ERROR_KIND, f"{what}: {type(failure).__name__}: {failure}")
+
+        return say
 
     async def _stop_starting_channels(self) -> None:
         """End any channel start still in flight, so a stop does not wait out a dead station."""
