@@ -681,7 +681,7 @@ class Dialling(HousePause):
             # zone was stopped on one stream and re-buffered onto the next. The number is
             # remembered above, and _take_in starts it once, when there is somebody to hear it.
             return None
-        if master.station is not None and self._on_air == channel.number:
+        if master.station is not None and self._channel_of_the_zone() == channel.number:
             # Dialling the channel that is already playing is not a change. Without this, an
             # awake box pressing the preset it is already listening to restarts the stream and
             # stumbles every room in the house.

@@ -110,6 +110,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A number asked for again while the house is still changing to another one is no longer answered
+  "already playing". Play on channel 3 and then on 2 again, before 3 had started, left the house on 3
+  with 2 remembered; it now ends on 2, from the web page and from a preset key.
 - On the web page's main screen, a speaker tile shows the whole of "Not in multiroom" and "Not heard
   from yet"; on a small phone, and in German on a wider one too, the end was cut off. On the smallest
   phones the settings' labels stand above their buttons, so their words no longer break in the middle.

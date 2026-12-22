@@ -11895,6 +11895,47 @@ async def test_a_held_key_right_after_the_page_s_play_goes_on_in_the_new_book_wh
             assert fake.seen[mark:] == [*_STEPPED_IN_THE_NEW_BOOK[:-1], "playlistinfo", "play 3"]
 
 
+@pytest.mark.parametrize("asked_from", ["the page", "a speaker"])
+async def test_the_number_playing_asked_again_while_another_loads_ends_on_it(
+    world: World, tmp_path: Path, asked_from: str
+) -> None:
+    """Backlog rank 331: on channel 2, Play 3, then 2 again before mpd has loaded 3.
+
+    What plays is still 2, so the second wish was answered "already playing it", and 3 went on
+    loading and took the house, with 2 booked.
+    """
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _one_and_two_books(world, tmp_path, fake)
+        logs: list[str] = []
+        async with _running(options, logs) as service:
+            await _both_wake(world)
+            await _press_preset(world.studio, STUDIO_ID, 2)
+            await eventually(lambda: _station_name(service) == "Hoerbuecher", "the house is on the first book")
+            loading = fake.held['load "kids"'] = asyncio.Event()
+            mark, fetched = len(fake.seen), len(world.fetches)
+            await service.play("3", asked_by=PEER)
+            await eventually(lambda: 'load "kids"' in fake.seen[mark:], "mpd is loading the second book")
+
+            if asked_from == "the page":
+                answer = await service.play("2", asked_by=PEER)
+                assert answer == PlayAnswer(outcome=PlayOutcome.PLAYING, number="2", name="Hoerbuecher")
+            else:
+                await _press_preset(world.studio, STUDIO_ID, 2)
+                await eventually(lambda: _state_of(options).channel == "2", "the number was booked")
+            loading.set()
+
+            await eventually(lambda: 'load "books"' in fake.seen[mark:], "mpd was given the first book back")
+            await eventually(lambda: len(world.fetches) > fetched, "and its stream was fetched afresh")
+            assert _station_name(service) == "Hoerbuecher"
+            assert [line for line in fake.seen[mark:] if line.startswith("load ")] == ['load "kids"', 'load "books"']
+
+            # The control: with nothing else under way, the number playing is still no change.
+            settled = len(fake.seen)
+            await service.play("2", asked_by=PEER)
+            assert _said(logs, "dialled 2: already playing it"), logs
+            assert fake.seen[settled:] == []
+
+
 async def test_a_step_that_finds_its_start_loading_waits_for_it_and_steps_in_the_new_book(
     world: World, tmp_path: Path
 ) -> None:

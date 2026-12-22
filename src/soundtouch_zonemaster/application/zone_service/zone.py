@@ -707,28 +707,37 @@ class ZoneReconcile(VolumeGuard):
         once it holds MPD, so that giving up overtakes no start still loading: no number is booked
         while the pass runs, so that one is for the same channel.
         """
-        mine = None if in_the_pass else self._a_start_s_token()
-        async with self._mpd_lock.taken_soon() if in_the_pass else self._mpd_lock.taken() as held:
-            if held is False:
-                return False
-            if mine is None:
-                mine = self._a_start_s_token()
-            if mine != self._starts_asked:
-                return True
-            await self._remember_where_mpd_is()
-            # Asked again before the load: a start overtaken while MPD said where it was must not
-            # load a channel the later start replaces, costing the book's place a rewind.
-            if mine != self._starts_asked:
-                return True
-            if channel.kind is ChannelKind.MPD:
-                await self._put_mpd_on(channel)
-            if mine != self._starts_asked:
-                return True
-        # From the lock's release to play() taking its generation nothing may suspend: releasing
-        # it does not, and the item every slave is shown takes the speaker's form, which never
-        # waits (the fetch completes the channel's own url itself, waiting for the registry). A
-        # start let into the lock by this release therefore reaches play() after this one does,
-        # and its later generation wins there as its later token won here.
+        mine = None if in_the_pass else self._a_start_s_token(channel)
+        try:
+            async with self._mpd_lock.taken_soon() if in_the_pass else self._mpd_lock.taken() as held:
+                if held is False:
+                    return False
+                if mine is None:
+                    mine = self._a_start_s_token(channel)
+                if mine != self._starts_asked:
+                    return True
+                await self._remember_where_mpd_is()
+                # Asked again before the load: a start overtaken while MPD said where it was must not
+                # load a channel the later start replaces, costing the book's place a rewind.
+                if mine != self._starts_asked:
+                    return True
+                if channel.kind is ChannelKind.MPD:
+                    await self._put_mpd_on(channel)
+                if mine != self._starts_asked:
+                    return True
+            # From the lock's release to play() taking its generation nothing may suspend: releasing
+            # it does not, and the item every slave is shown takes the speaker's form, which never
+            # waits (the fetch completes the channel's own url itself, waiting for the registry). A
+            # start let into the lock by this release therefore reaches play() after this one does,
+            # and its later generation wins there as its later token won here.
+            await self._play_on(master, channel)
+            return True
+        finally:
+            if mine == self._starts_asked:
+                self._headed_for = None
+
+    async def _play_on(self, master: ZoneMasterPort, channel: Channel) -> None:
+        """Point the zone at the stream of ``channel``: the last half of its start."""
         location = self.locations.for_a_speaker(_speaker_location_of(channel))
         station = await master.play(
             StationRequest(
@@ -745,12 +754,21 @@ class ZoneReconcile(VolumeGuard):
             # finishes last; it comes back None, and a line that wrote the number regardless would
             # leave the house recorded as being on the channel that lost.
             self._on_air = channel.number
-        return True
 
-    def _a_start_s_token(self) -> int:
-        """The count a channel start keeps, which overtakes every start before it."""
+    def _a_start_s_token(self, channel: Channel) -> int:
+        """The count a start of ``channel`` keeps, which overtakes every start before it."""
         self._starts_asked += 1
+        self._headed_for = channel.number
         return self._starts_asked
+
+    def _channel_of_the_zone(self) -> str | None:
+        """The number of the channel the zone is on, or will be on once the start under way is done.
+
+        The latest start wins, so while one runs the zone is as good as on its channel. Read from
+        what plays alone, the number still playing would count as no change while another loads, and
+        the house would end on that other one.
+        """
+        return self._headed_for if self._headed_for is not None else self._on_air
 
     def _the_mpd_connection(self) -> MpdControlPort:
         """The one control connection, opened the first time anything here needs it.
@@ -1032,6 +1050,7 @@ class ZoneReconcile(VolumeGuard):
             # A start still in its MPD half was handed the master this stand-down stops: it gives
             # up at its next token check rather than play() on it and fetch for nobody.
             self._starts_asked += 1
+            self._headed_for = None
         await self._let_mpd_go()
         await self._stop_fading()
         await self._stop_house_writes()

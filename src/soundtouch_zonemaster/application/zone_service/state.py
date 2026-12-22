@@ -322,6 +322,12 @@ class ServiceState:
 
         A start that finds the count moved on has been overtaken by a later one, and gives up
         rather than load MPD or take the zone after it (``ZoneReconcile._start_the_channel``)."""
+        self._headed_for: str | None = None
+        """The channel number the LATEST start is putting on the zone, while it is still under way.
+
+        :attr:`_on_air` is written only once a start has won, so until then it names the channel the
+        zone is about to leave. What asks which channel the zone is on asks
+        ``ZoneReconcile._channel_of_the_zone``, which reads this first."""
         self._mpd_lock = MpdLock()
         """Held across EVERY exchange with MPD: a channel start's MPD half, a file step, the pause,
         the idle watch and the stand-down. Taken inside the pass's lock where both are held, and
