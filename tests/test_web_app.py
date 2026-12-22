@@ -10,6 +10,7 @@ import pytest
 from lib_cli_exit_tools import SigIntInterrupt, SigTermInterrupt
 
 from soundtouch_zonemaster.adapters.web.app import build_app
+from soundtouch_zonemaster.adapters.web.budget import VOLUME_BURST, VOLUME_PER_S, StepBudget
 from soundtouch_zonemaster.adapters.web.guard import MAX_BODY_BYTES
 from soundtouch_zonemaster.adapters.web.lines import MAX_REFUSED_PEERS, OncePer
 from soundtouch_zonemaster.adapters.web.models import status_json
@@ -137,24 +138,24 @@ class FakeHouse:
         if favourite in self.favourites_kept:
             self.favourites_kept.remove(favourite)
 
-    async def play(self, number: str) -> PlayAnswer | None:
-        self._ask(f"play {number}")
+    async def play(self, number: str, *, asked_by: str) -> PlayAnswer | None:
+        self._ask(f"play {number} {asked_by}")
         return self.played
 
-    async def step(self, steps: int) -> PlayAnswer:
-        self._ask(f"step {steps:+d}")
+    async def step(self, steps: int, *, asked_by: str) -> PlayAnswer:
+        self._ask(f"step {steps:+d} {asked_by}")
         return PlayAnswer(outcome=PlayOutcome.NOWHERE, number="12", name="Twelve")
 
-    async def pause(self) -> bool:
-        self._ask("pause")
+    async def pause(self, *, asked_by: str) -> bool:
+        self._ask(f"pause {asked_by}")
         return True
 
     async def all_off(self, *, asked_by: str) -> bool:
         self._ask(f"off {asked_by}")
         return False
 
-    def turn(self, step: int) -> bool:
-        self._ask(f"turn {step:+d}")
+    def turn(self, step: int, *, asked_by: str) -> bool:
+        self._ask(f"turn {step:+d} {asked_by}")
         return self.heard
 
     async def speaker_power(self, device_id: str, *, on: bool, asked_by: str) -> bool:
@@ -466,7 +467,7 @@ async def test_a_play_is_answered_with_what_came_of_it() -> None:
         "instead": True,
         "switched_on": True,
     }
-    assert house.asked == ["play 2111"]
+    assert house.asked == [f"play 2111 {INSIDE[0]}"], "the browser's address goes with it, for the log"
 
 
 async def test_a_number_nothing_has_is_no_such_number() -> None:
@@ -547,7 +548,15 @@ async def test_a_step_a_pause_an_off_and_a_volume_step_reach_the_house() -> None
     assert [answer.json()["outcome"] for answer in stepped] == ["nowhere", "nowhere"]
     assert (paused.json(), off.json()) == ({"changed": True}, {"changed": False}), "each says what the house said"
     assert [answer.status_code for answer in turned] == [204, 204]
-    assert house.asked == ["step +1", "step -1", "pause", f"off {INSIDE[0]}", "turn -10", "turn +10"]
+    peer = INSIDE[0]
+    assert house.asked == [
+        f"step +1 {peer}",
+        f"step -1 {peer}",
+        f"pause {peer}",
+        f"off {peer}",
+        f"turn -10 {peer}",
+        f"turn +10 {peer}",
+    ]
 
 
 async def test_the_house_switch_is_no_route_of_the_page() -> None:
@@ -563,6 +572,48 @@ async def test_a_volume_step_nobody_would_hear_is_refused_by_code() -> None:
         answer = await client.post("/api/v1/volume", json={"step": 2})
     assert answer.status_code == 409
     assert answer.json() == {"ok": False, "error": "nobody"}
+
+
+class _Clock:
+    """A monotonic clock a test moves by hand."""
+
+    def __init__(self) -> None:
+        self.now = 100.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_the_volume_budget_lets_a_climb_of_the_page_s_own_bar_through_and_no_faster() -> None:
+    """Up costs its size and down costs 1; what is spent comes back at ``VOLUME_PER_S``."""
+    clock = _Clock()
+    budget = StepBudget(clock=clock)
+    assert [budget.spend(10) for _ in range(3)] == [True] * 3
+    assert budget.spend(-10), "a step down costs 1, not its size"
+    assert not budget.spend(10), "9 left: a burst is four of the largest step at most"
+    clock.now += 0.3  # the page's own climb: 10 every 300 ms
+    assert [budget.spend(10) for _ in range(3)] == [True, True, False], "0.3 s brought 12 back"
+    clock.now += 10.0
+    assert [budget.spend(1) for _ in range(int(VOLUME_BURST))] == [True] * int(VOLUME_BURST), "it fills to the burst"
+    assert not budget.spend(1), "and no further, however long it waited"
+    clock.now -= 5.0
+    assert not budget.spend(1), "a clock that went back gives nothing back"
+    assert VOLUME_PER_S > 10 / 0.3, "the page's own climb (MAX_STEP every CLIMB_MS) never meets the bound"
+
+
+@pytest.mark.parametrize("path", ["/api/v1/volume", "/api/v1/speakers/AABBCC0000A1/volume"])
+async def test_volume_steps_faster_than_a_person_are_refused_busy_before_the_house_sees_them(path: str) -> None:
+    """Backlog [264]: one host may not raise every room by 100 within a second, nor write a line per request."""
+    house = FakeHouse()
+    async with _client(house) as client:
+        started = asyncio.get_running_loop().time()
+        answers = [await client.post(path, json={"step": 10}) for _ in range(20)]
+        took = asyncio.get_running_loop().time() - started
+    codes = [answer.status_code for answer in answers]
+    assert 429 in codes, f"20 steps of +10 in {took:.2f} s all reached the house"
+    assert {answer.json()["error"] for answer in answers if answer.status_code == 429} == {"busy"}
+    assert len(house.asked) == codes.count(204), "a refused step never reaches the house"
+    assert 10 * len(house.asked) <= VOLUME_BURST + VOLUME_PER_S * took + 10, "what got through is within the budget"
 
 
 async def test_each_speaker_control_reaches_the_house_with_the_id_and_who_asked() -> None:

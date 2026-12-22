@@ -8057,7 +8057,7 @@ async def test_a_play_while_another_program_holds_a_zone_port_answers_waiting(wo
             await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
             await eventually(lambda: any("a port is busy" in line for line in logs), "a pass found the port held")
 
-            answer = await service.play("12")
+            answer = await service.play("12", asked_by=PEER)
 
             assert answer == PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve")
             assert joins(world.studio) == [], "and nobody was taken into a zone"
@@ -8067,7 +8067,9 @@ async def test_a_play_while_another_program_holds_a_zone_port_answers_waiting(wo
             await eventually(
                 lambda: _station_url(service) == f"{world.station_url}?c=12", "it plays once the port is free"
             )
-            assert await service.play("1") == PlayAnswer(outcome=PlayOutcome.PLAYING, number="1", name="One")
+            assert await service.play("1", asked_by=PEER) == PlayAnswer(
+                outcome=PlayOutcome.PLAYING, number="1", name="One"
+            )
     await nothing_answers_on(MASTER, 40002)
 
 
@@ -8188,10 +8190,10 @@ async def test_a_play_on_a_house_switched_off_books_the_number_and_switches_it_o
     logs: list[str] = []
     async with _running(options, logs) as service:
         await eventually(lambda: any("registry" in line for line in logs), "the service started")
-        answer = await service.play("12")
+        answer = await service.play("12", asked_by=PEER)
         assert answer == PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve", switched_on=True)
-        dialled = next(n for n, line in enumerate(logs) if "the page dialled 12: Twelve" in line)
-        switched = next(n for n, line in enumerate(logs) if "the page switched the house on" in line)
+        dialled = next(n for n, line in enumerate(logs) if f"{PEER} on the page dialled 12: Twelve" in line)
+        switched = next(n for n, line in enumerate(logs) if f"{PEER} on the page switched the house on" in line)
         assert dialled < switched
         await _both_wake(world)
         await eventually(lambda: _station_url(service) == f"{world.station_url}?c=12", "the house came on with 12")
@@ -8204,7 +8206,7 @@ async def test_a_play_reads_the_switch_row_and_not_what_the_service_last_acted_o
     async with _running(options, []) as service:
         await _both_wake(world)
         _flip(options, on=False)
-        answer = await service.play("12")
+        answer = await service.play("12", asked_by=PEER)
         assert answer == PlayAnswer(outcome=PlayOutcome.PLAYING, number="12", name="Twelve", switched_on=True)
         assert _is_on(options), "or the service would stand the house down at its next poll"
 
@@ -8238,7 +8240,7 @@ async def test_a_play_before_the_released_boxes_report_standby_answers_waiting(
         await _both_wake(world)
         await _off_and_the_zone_dissolved(world, options)
 
-        answer = await service.play("12")
+        answer = await service.play("12", asked_by=PEER)
 
         assert answer == PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve", switched_on=True)
         await asyncio.sleep(0.3)
@@ -8264,7 +8266,7 @@ async def test_a_stray_word_of_our_stream_after_the_off_does_not_make_a_play_hea
             "the stray frame was read to the end",
         )
 
-        answer = await service.play("12")
+        answer = await service.play("12", asked_by=PEER)
 
         assert answer == PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve", switched_on=True)
 
@@ -8277,7 +8279,9 @@ async def test_a_play_with_one_box_asleep_and_one_that_never_left_answers_playin
         await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=SourceName.STANDBY))
         await eventually(lambda: len(_slaves(service)) == 1, "the hallway is out, and the studio never left")
 
-        assert await service.play("12") == PlayAnswer(outcome=PlayOutcome.PLAYING, number="12", name="Twelve")
+        assert await service.play("12", asked_by=PEER) == PlayAnswer(
+            outcome=PlayOutcome.PLAYING, number="12", name="Twelve"
+        )
 
 
 async def test_a_play_once_a_released_box_is_in_the_zone_again_answers_playing(world: World, tmp_path: Path) -> None:
@@ -8292,7 +8296,9 @@ async def test_a_play_once_a_released_box_is_in_the_zone_again_answers_playing(w
         await eventually(lambda: len(_slaves(service)) == 2, "both are in the zone again")
         await eventually(lambda: sum(" joined; " in line for line in logs) == 4, "for the second time each")
 
-        assert await service.play("12") == PlayAnswer(outcome=PlayOutcome.PLAYING, number="12", name="Twelve")
+        assert await service.play("12", asked_by=PEER) == PlayAnswer(
+            outcome=PlayOutcome.PLAYING, number="12", name="Twelve"
+        )
 
 
 async def test_a_play_with_a_released_box_just_switched_on_answers_playing(world: World, tmp_path: Path) -> None:
@@ -8307,7 +8313,7 @@ async def test_a_play_with_a_released_box_just_switched_on_answers_playing(world
         await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
         await eventually(lambda: not service.policy.is_asleep(STUDIO_ID), "the studio is waking")
 
-        answer = await service.play("12")
+        answer = await service.play("12", asked_by=PEER)
 
         assert answer == PlayAnswer(outcome=PlayOutcome.PLAYING, number="12", name="Twelve", switched_on=True)
         await eventually(lambda: len(joins(world.studio)) == 2, "and it was taken in")
@@ -8328,7 +8334,7 @@ async def test_a_play_between_an_off_seen_and_the_zone_dissolved_answers_waiting
         await eventually(lambda: any("switch" in line and line.endswith(": off") for line in logs), "the Off was seen")
         assert dissolves(world.studio) == [], "the control: the join still holds the zone"
 
-        answer = await service.play("12")
+        answer = await service.play("12", asked_by=PEER)
 
         assert answer == PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve", switched_on=True)
         await eventually(lambda: len(dissolves(world.studio)) == 1, "the Off was acted on after it")
@@ -8342,7 +8348,7 @@ async def test_a_play_whose_house_is_switched_off_while_it_asks_changes_nothing(
         _with_library(options, tmp_path, _rock(stations, "/late-mp3"))
         async with _running(options, [], ports=_library_ports()) as service:
             await _both_wake(world)
-            playing = asyncio.create_task(service.play("2111"))
+            playing = asyncio.create_task(service.play("2111", asked_by=PEER))
             await eventually(lambda: "/late-mp3" in stations.asked, "the station is being asked")
             _flip(options, on=False)
             assert await playing == PlayAnswer(outcome=PlayOutcome.SWITCHED_OFF, number="2111", name="Station 1")
@@ -8360,7 +8366,7 @@ async def test_a_number_dialled_at_a_box_while_a_play_reads_the_switch_row_wins(
         gate = store.gates["is_on"] = threading.Event()
         reads = len(store.named("is_on"))
         try:
-            earlier = asyncio.create_task(service.play("1"))
+            earlier = asyncio.create_task(service.play("1", asked_by=PEER))
             await eventually(lambda: len(store.named("is_on")) > reads, "the play is reading the switch row")
             await _dial(world, "12")
             await eventually(lambda: any("Studio dialled 12: Twelve" in line for line in logs), "12 was dialled")
@@ -8379,7 +8385,7 @@ async def test_a_play_that_finds_no_audio_leaves_the_house_switched_off(world: W
         _with_library(options, tmp_path, _rock(stations, "/html", "/missing"))
         async with _running(options, logs, ports=_library_ports()) as service:
             await eventually(lambda: any("registry" in line for line in logs), "the service started")
-            answer = await service.play("2111")
+            answer = await service.play("2111", asked_by=PEER)
             assert answer == PlayAnswer(outcome=PlayOutcome.NO_AUDIO, number="2111", name="Station 1")
             assert not _is_on(options)
 
@@ -8398,7 +8404,7 @@ async def test_a_play_whose_write_fails_never_switches_the_house_on_without_its_
         await eventually(lambda: len(store.named("is_on")) > 1, "the service is up")
         store.fails.add(refused)
         with pytest.raises(StoreError, match=refused):
-            await service.play("12")
+            await service.play("12", asked_by=PEER)
         store.fails.clear()
         assert not _is_on(options)
         assert (_state_of(options).channel == "12") is booked
@@ -8417,15 +8423,17 @@ async def test_a_play_whose_save_is_refused_leaves_the_house_on_what_it_plays(wo
     logs: list[str] = []
     async with _running_on_a_slow_store(options, logs, stall_s=0.0) as (service, store):
         await _both_wake(world)
-        await service.play("1")
+        await service.play("1", asked_by=PEER)
         await eventually(lambda: _station_url(service) == f"{world.station_url}?c=1", "the house plays 1")
         store.fails.add("save_state")
         with pytest.raises(StoreError, match="save_state"):
-            await service.play("12")
+            await service.play("12", asked_by=PEER)
         store.fails.clear()
         await _nothing_of_twelve_is_left(service, options, world.station_url)
         assert len([line for line in logs if "dialled 12" in line and "not booked" in line]) == 1
-        assert await service.play("12") == PlayAnswer(outcome=PlayOutcome.PLAYING, number="12", name="Twelve")
+        assert await service.play("12", asked_by=PEER) == PlayAnswer(
+            outcome=PlayOutcome.PLAYING, number="12", name="Twelve"
+        )
         await eventually(lambda: _station_url(service) == f"{world.station_url}?c=12", "the second asking plays 12")
 
 
@@ -8439,15 +8447,15 @@ async def test_a_number_not_booked_is_not_what_a_save_behind_it_leaves_in_the_da
         await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
         await eventually(lambda: _faded_back(world.studio, 30), "the studio joined and faded back up")
         await eventually(lambda: not _state_of(options).muted, "the fade is over")
-        await service.play("1")
+        await service.play("1", asked_by=PEER)
         saves = len(store.named("save_state"))
         refused = store.gates["save_state"] = threading.Event()
         behind = threading.Event()
         store.fails.add("save_state")
         try:
-            play = asyncio.create_task(service.play("12"))
+            play = asyncio.create_task(service.play("12", asked_by=PEER))
             await eventually(lambda: len(store.named("save_state")) > saves, "the number is being saved")
-            assert service.turn(-2)
+            assert service.turn(-2, asked_by=PEER)
             store.gates["save_state"] = behind
             refused.set()
             with pytest.raises(StoreError, match="save_state"):
@@ -8468,7 +8476,11 @@ async def test_a_number_nothing_has_answers_none_and_writes_no_line(world: World
         async with _running(options, logs, ports=_library_ports()) as service:
             await _both_wake(world)
             before = _state_of(options).channel
-            assert [await service.play(number) for number in ("5", "2166", "999999")] == [None, None, None]
+            assert [await service.play(number, asked_by=PEER) for number in ("5", "2166", "999999")] == [
+                None,
+                None,
+                None,
+            ]
             assert not [line for line in logs if "the page" in line]
     assert _state_of(options).channel == before
 
@@ -8483,16 +8495,16 @@ async def test_a_fifth_play_at_once_is_refused_and_a_finished_one_makes_room(wor
             gate = store.gates["is_on"] = threading.Event()
             reads = len(store.named("is_on"))
             try:
-                four = [asyncio.create_task(service.play("2111")) for _ in range(4)]
+                four = [asyncio.create_task(service.play("2111", asked_by=PEER)) for _ in range(4)]
                 await eventually(lambda: len(store.named("is_on")) > reads, "the first reads the switch row")
                 with pytest.raises(DialsBusyError):
-                    await service.play("2111")
+                    await service.play("2111", asked_by=PEER)
                 with pytest.raises(DialsBusyError):
-                    await service.step(1)
+                    await service.step(1, asked_by=PEER)
             finally:
                 gate.set()
             await asyncio.gather(*four)
-            assert await service.play("2166") is None, "there is room again"
+            assert await service.play("2166", asked_by=PEER) is None, "there is room again"
 
 
 _NINE: Final = ("1", "2", "3", "4", "5", "6", "11", "12", "13")
@@ -8568,7 +8580,7 @@ async def test_the_last_of_many_quick_plays_wins_while_the_zone_is_busy(world: W
     _nine_channels(world, options)
     async with _running(options, []) as service:
         async with _while_a_box_is_taken_in(world, service):
-            tapped = await _tapped_in_a_row(lambda n: service.play(_NINE[n + 1]))
+            tapped = await _tapped_in_a_row(lambda n: service.play(_NINE[n + 1], asked_by=PEER))
             overtaken = [await asyncio.wait_for(play, _AT_ONCE_S) for play in tapped[:-1]]
             assert not tapped[-1].done(), "the control: the zone is still busy"
         assert overtaken == [
@@ -8584,7 +8596,7 @@ async def test_every_one_of_many_quick_steps_counts_while_the_zone_is_busy(world
     _nine_channels(world, options)
     async with _running(options, []) as service:
         async with _while_a_box_is_taken_in(world, service):
-            tapped = await _tapped_in_a_row(lambda _: service.step(1))
+            tapped = await _tapped_in_a_row(lambda _: service.step(1, asked_by=PEER))
             overtaken = [await asyncio.wait_for(step, _AT_ONCE_S) for step in tapped[:-1]]
             assert not tapped[-1].done(), "the control: the zone is still busy"
         assert overtaken == [
@@ -8599,9 +8611,9 @@ async def test_a_step_moves_on_from_a_play_that_still_waits_for_the_zone(world: 
     _nine_channels(world, options)
     async with _running(options, []) as service:
         async with _while_a_box_is_taken_in(world, service):
-            play = asyncio.create_task(service.play("5"))
+            play = asyncio.create_task(service.play("5", asked_by=PEER))
             await asyncio.sleep(0.05)
-            step = asyncio.create_task(service.step(1))
+            step = asyncio.create_task(service.step(1, asked_by=PEER))
             answer = await asyncio.wait_for(play, _AT_ONCE_S)
             assert not step.done(), "the control: the zone is still busy"
         assert answer == PlayAnswer(outcome=PlayOutcome.OVERTAKEN, number="5", name="C5")
@@ -8614,12 +8626,12 @@ async def test_a_pause_ends_at_once_the_plays_that_wait_for_the_zone(world: Worl
     _nine_channels(world, options)
     async with _running(options, []) as service:
         async with _while_a_box_is_taken_in(world, service):
-            play = asyncio.create_task(service.play("5"))
+            play = asyncio.create_task(service.play("5", asked_by=PEER))
             await asyncio.sleep(0.05)
-            paused = asyncio.create_task(service.pause())
+            paused = asyncio.create_task(service.pause(asked_by=PEER))
             answer = await asyncio.wait_for(play, _AT_ONCE_S)
             assert not paused.done(), "the control: the pause waits for the zone too"
-            step = asyncio.create_task(service.step(1))
+            step = asyncio.create_task(service.step(1, asked_by=PEER))
             await asyncio.sleep(0.05)
             assert not step.done(), "the control: the zone is still busy"
         assert answer == PlayAnswer(outcome=PlayOutcome.STOPPED, number="5", name="C5")
@@ -8636,7 +8648,9 @@ async def test_a_play_that_is_being_booked_is_not_cut_short_by_a_later_one(world
     async with _running_on_a_slow_store(options, [], stall_s=0.0) as (service, store):
         await _both_wake(world)
         await eventually(lambda: len(_slaves(service)) == 2, "both are in the zone")
-        async with _tapped_before_a_save_that_hangs(store, service.play("2"), service.play("3")) as (booked, later):
+        async with _tapped_before_a_save_that_hangs(
+            store, service.play("2", asked_by=PEER), service.play("3", asked_by=PEER)
+        ) as (booked, later):
             await asyncio.sleep(0.2)
             assert not booked.done() and not later.done(), "the control: 2 is being booked and 3 waits behind it"
         assert await booked == PlayAnswer(outcome=PlayOutcome.PLAYING, number="2", name="C2")
@@ -8653,7 +8667,7 @@ async def test_a_step_inside_a_music_channel_that_waits_for_the_zone_ends_with_a
             await _on_the_mpd_channel(world, service)
             # A play of the same number holds the zone's lock while it is saved, and changes nothing.
             asked = len(fake.seen)
-            taps = (service.play("12"), service.step(1), service.play("1"))
+            taps = (service.play("12", asked_by=PEER), service.step(1, asked_by=PEER), service.play("1", asked_by=PEER))
             async with _tapped_before_a_save_that_hangs(store, *taps) as (held, step, later):
                 ended = await asyncio.wait_for(asyncio.shield(step), _AT_ONCE_S)
                 assert not held.done(), "the control: the lock is still held"
@@ -8673,9 +8687,9 @@ async def test_a_step_the_music_player_is_being_told_is_not_cut_short_by_a_later
         await _on_the_mpd_channel(world, service)
         answered = fake.held["play 3"] = asyncio.Event()
         try:
-            step = asyncio.create_task(service.step(1))
+            step = asyncio.create_task(service.step(1, asked_by=PEER))
             await eventually(lambda: "play 3" in fake.seen, "the music player is told to move")
-            later = asyncio.create_task(service.play("1"))
+            later = asyncio.create_task(service.play("1", asked_by=PEER))
             await asyncio.sleep(0.2)
             assert not step.done() and not later.done(), "the control: it has not answered yet"
         finally:
@@ -8702,7 +8716,7 @@ async def test_a_play_past_its_bound_answers_still_asking_and_books_the_station_
         running = asyncio.create_task(service.run())
         try:
             await _both_wake(world)
-            answer = await service.play("2111")
+            answer = await service.play("2111", asked_by=PEER)
             assert answer == PlayAnswer(outcome=PlayOutcome.STILL_ASKING, number="2111", name=None)
             await eventually(lambda: _station_url(service) == stations.url("/late-mp3"), "it plays all the same")
         finally:
@@ -8718,7 +8732,7 @@ async def test_a_play_whose_browser_went_away_goes_on(world: World, tmp_path: Pa
         _with_library(options, tmp_path, _rock(stations, "/late-mp3"))
         async with _running(options, [], ports=_library_ports()) as service:
             await _both_wake(world)
-            request = asyncio.create_task(service.play("2111"))
+            request = asyncio.create_task(service.play("2111", asked_by=PEER))
             await eventually(lambda: "/late-mp3" in stations.asked, "the station is being asked")
             request.cancel()
             with pytest.raises(asyncio.CancelledError):
@@ -8735,7 +8749,7 @@ async def test_a_play_nobody_waits_for_says_its_own_failure(world: World, tmp_pa
         gate = store.gates["save_state"] = threading.Event()
         store.fails.add("save_state")
         saves = len(store.named("save_state"))
-        request = asyncio.create_task(service.play("12"))
+        request = asyncio.create_task(service.play("12", asked_by=PEER))
         await eventually(lambda: len(store.named("save_state")) > saves, "the number is being saved")
         request.cancel()
         gate.set()
@@ -8753,7 +8767,7 @@ async def test_a_service_stopped_while_a_play_asks_books_nothing(world: World, t
         async with _running(options, [], ports=_library_ports()) as service:
             await _both_wake(world)
             before = _state_of(options).channel
-            playing = asyncio.create_task(service.play("2111"))
+            playing = asyncio.create_task(service.play("2111", asked_by=PEER))
             await eventually(lambda: "/late-mp3" in stations.asked, "the station is being asked")
         with pytest.raises(DialsStoppedError):
             await playing
@@ -8768,8 +8782,8 @@ async def test_two_steps_at_once_reach_two_stations(world: World, tmp_path: Path
         _with_library(options, tmp_path, _rock(stations, "/mp3", "/late-mp3", "/aac"))
         async with _running(options, [], ports=_library_ports()) as service:
             await _both_wake(world)
-            await service.play("2111")
-            first, second = await asyncio.gather(service.step(1), service.step(1))
+            await service.play("2111", asked_by=PEER)
+            first, second = await asyncio.gather(service.step(1, asked_by=PEER), service.step(1, asked_by=PEER))
             assert first == PlayAnswer(outcome=PlayOutcome.OVERTAKEN, number="21112", name="Station 2")
             assert second == PlayAnswer(outcome=PlayOutcome.PLAYING, number="21113", name="Station 3")
 
@@ -8787,21 +8801,31 @@ async def test_two_steps_at_once_through_the_house_s_own_channels_move_by_two(wo
     )
     async with _running(options, []) as service:
         await _both_wake(world)
-        await asyncio.gather(service.step(1), service.step(1))
+        await asyncio.gather(service.step(1, asked_by=PEER), service.step(1, asked_by=PEER))
         await eventually(lambda: _station_url(service) == f"{world.station_url}?c=3", "two steps on from 1")
 
 
 async def test_a_step_from_the_page_that_changes_no_number_answers_what_it_did(world: World, tmp_path: Path) -> None:
-    """A house with one channel has nowhere to go; inside a music channel a step moves by a track."""
-    async with _running(_options(world, tmp_path), []) as service:
+    """A house with one channel has nowhere to go; inside a music channel a step moves by a track.
+
+    Each line names the browser that asked (backlog [264]): "the page" alone says nothing of who did it.
+    """
+    logs: list[str] = []
+    async with _running(_options(world, tmp_path), logs) as service:
         await _both_wake(world)
-        assert await service.step(1) == PlayAnswer(outcome=PlayOutcome.NOWHERE, number="1", name="Channel 1")
+        assert await service.step(1, asked_by=PEER) == PlayAnswer(
+            outcome=PlayOutcome.NOWHERE, number="1", name="Channel 1"
+        )
+        assert any(f"{PEER} on the page stepped +1: there is nowhere to step to" in line for line in logs)
     async with (
         _mpd(status_lines=PLAYING_AT_61_5) as fake,
-        _running(_radio_and_mpd(world, tmp_path, fake), []) as service,
+        _running(_radio_and_mpd(world, tmp_path, fake), logs) as service,
     ):
         await _on_the_mpd_channel(world, service)
-        assert await service.step(1) == PlayAnswer(outcome=PlayOutcome.STEPPED, number="12", name="Hoerbuecher")
+        assert await service.step(1, asked_by=PEER) == PlayAnswer(
+            outcome=PlayOutcome.STEPPED, number="12", name="Hoerbuecher"
+        )
+        assert any(f"{PEER} on the page stepped +1 file inside 12" in line for line in logs)
 
 
 async def test_a_step_on_a_house_switched_off_changes_nothing(world: World, tmp_path: Path) -> None:
@@ -8811,7 +8835,7 @@ async def test_a_step_on_a_house_switched_off_changes_nothing(world: World, tmp_
     async with _running(options, []) as service:
         await _both_wake(world)
         _flip(options, on=False)
-        answer = await service.step(1)
+        answer = await service.step(1, asked_by=PEER)
         assert answer.outcome is PlayOutcome.SWITCHED_OFF
         assert not _is_on(options)
         assert _station_url(service) == f"{world.station_url}?c=1"
@@ -8841,10 +8865,10 @@ async def test_a_pause_ends_a_play_still_asking_although_nothing_plays(world: Wo
         _with_library(options, tmp_path, _rock(stations, "/late-mp3"))
         async with _running(options, logs, ports=_library_ports()) as service:
             await eventually(lambda: any("registry" in line for line in logs), "the service started")
-            playing = asyncio.create_task(service.play("2111"))
+            playing = asyncio.create_task(service.play("2111", asked_by=PEER))
             await eventually(lambda: "/late-mp3" in stations.asked, "the station is being asked")
             tapped_at = time.monotonic()
-            assert await service.pause() is False, "the control: nobody was in the zone to pause"
+            assert await service.pause(asked_by=PEER) is False, "the control: nobody was in the zone to pause"
             assert await playing == PlayAnswer(outcome=PlayOutcome.STOPPED, number="2111", name="Station 1")
             assert time.monotonic() - tapped_at < 1.0, "the station is not asked to its end"
             assert not _is_on(options)
@@ -8863,10 +8887,13 @@ async def test_a_pause_ends_the_plays_before_it_wherever_they_wait(world: World,
         saves, reads = len(store.named("save_state")), len(store.named("is_on"))
         try:
             # Together, so that both have read the switch row before the save holds up the store's one thread.
-            earlier, later = asyncio.create_task(service.play("2")), asyncio.create_task(service.play("3"))
+            earlier, later = (
+                asyncio.create_task(service.play("2", asked_by=PEER)),
+                asyncio.create_task(service.play("3", asked_by=PEER)),
+            )
             await eventually(lambda: len(store.named("save_state")) > saves, "2 is being saved")
             await asyncio.sleep(0.1)
-            off = asyncio.create_task(service.pause())
+            off = asyncio.create_task(service.pause(asked_by=PEER))
             await asyncio.sleep(0.1)
         finally:
             gate.set()
@@ -8888,10 +8915,10 @@ async def test_a_play_after_a_pause_wins_over_the_play_the_pause_ended(world: Wo
         _with_library(options, tmp_path, _rock(stations, "/late-mp3"))
         async with _running(options, [], ports=_library_ports()) as service:
             await _both_wake(world)
-            ended = asyncio.create_task(service.play("2111"))
+            ended = asyncio.create_task(service.play("2111", asked_by=PEER))
             await eventually(lambda: "/late-mp3" in stations.asked, "the station is being asked")
-            assert await service.pause()
-            answer = await service.play("12")
+            assert await service.pause(asked_by=PEER)
+            answer = await service.play("12", asked_by=PEER)
             assert answer == PlayAnswer(outcome=PlayOutcome.PLAYING, number="12", name="Twelve")
             assert (await ended) == PlayAnswer(outcome=PlayOutcome.STOPPED, number="2111", name="Station 1")
             assert _is_on(options)
@@ -8908,7 +8935,7 @@ async def test_a_pause_from_the_page_leaves_a_number_dialled_at_a_speaker_alone(
             await _both_wake(world)
             await _dial(world, "2111")
             await eventually(lambda: "/late-mp3" in stations.asked, "the station is being asked")
-            assert await service.pause()
+            assert await service.pause(asked_by=PEER)
             await eventually(lambda: _station_url(service) == stations.url("/late-mp3"), "the key's number plays")
 
 
@@ -8922,7 +8949,7 @@ async def test_a_step_is_overtaken_by_a_number_dialled_after_its_tap(world: Worl
         gate = store.gates["is_on"] = threading.Event()
         reads = len(store.named("is_on"))
         try:
-            step = asyncio.create_task(service.step(1))
+            step = asyncio.create_task(service.step(1, asked_by=PEER))
             await eventually(lambda: len(store.named("is_on")) > reads, "the step is reading the switch row")
             await _dial(world, "3")
             await eventually(lambda: any("Studio dialled 3: C3" in line for line in logs), "3 was dialled")
@@ -8942,7 +8969,7 @@ async def test_an_overtaken_step_does_not_move_the_music_player(world: World, tm
             gate = store.gates["is_on"] = threading.Event()
             reads, asked = len(store.named("is_on")), len(fake.seen)
             try:
-                step = asyncio.create_task(service.step(1))
+                step = asyncio.create_task(service.step(1, asked_by=PEER))
                 await eventually(lambda: len(store.named("is_on")) > reads, "the step is reading the switch row")
                 dialled = len([line for line in logs if "Studio dialled 12: Hoerbuecher" in line])
                 await _dial(world, "12")
@@ -8968,9 +8995,9 @@ async def test_five_stations_tapped_in_a_row_ask_the_fifth_and_stop_asking_the_f
             started = time.monotonic()
             silent: list[asyncio.Task[PlayAnswer | None]] = []
             for n in range(1, 5):
-                silent.append(asyncio.create_task(service.play(f"2111{n}")))
+                silent.append(asyncio.create_task(service.play(f"2111{n}", asked_by=PEER)))
                 await eventually(lambda n=n: stations.asked.count("/late-mp3") == n, f"station {n} is being asked")
-            fifth = await service.play("21115")
+            fifth = await service.play("21115", asked_by=PEER)
             assert fifth == PlayAnswer(outcome=PlayOutcome.PLAYING, number="21115", name="Station 5")
             outcomes = [answer.outcome for answer in await asyncio.gather(*silent) if answer is not None]
             assert outcomes == [PlayOutcome.OVERTAKEN] * 4
@@ -8985,7 +9012,7 @@ async def test_a_number_dialled_at_a_speaker_stops_the_page_s_asking_at_once(wor
         _with_library(options, tmp_path, _rock(stations, "/late-mp3"))
         async with _running(options, [], ports=_library_ports()) as service:
             await _both_wake(world)
-            playing = asyncio.create_task(service.play("2111"))
+            playing = asyncio.create_task(service.play("2111", asked_by=PEER))
             await eventually(lambda: "/late-mp3" in stations.asked, "the station is being asked")
             await _dial(world, "12")
             answer = await asyncio.wait_for(playing, timeout=5.0)
@@ -9004,7 +9031,9 @@ async def test_a_step_inside_a_music_channel_nobody_hears_leaves_the_music_playe
                 await box.notify(now_playing_frame(device_id=device_id, source=SourceName.STANDBY))
             await eventually(lambda: service.master is not None and not service.master.slaves, "the zone is empty")
             asked = len(fake.seen)
-            assert await service.step(1) == PlayAnswer(outcome=PlayOutcome.NOBODY, number="12", name="Hoerbuecher")
+            assert await service.step(1, asked_by=PEER) == PlayAnswer(
+                outcome=PlayOutcome.NOBODY, number="12", name="Hoerbuecher"
+            )
             assert not [line for line in fake.seen[asked:] if line.startswith("play ")]
 
 
@@ -9029,7 +9058,7 @@ async def test_what_a_step_inside_a_music_channel_answers(
             if refused is not None:
                 fake.refuse[refused] = "not now"
             asked = len(fake.seen)
-            assert await service.step(1) == PlayAnswer(outcome=outcome, number="12", name="Hoerbuecher")
+            assert await service.step(1, asked_by=PEER) == PlayAnswer(outcome=outcome, number="12", name="Hoerbuecher")
             played = [line for line in fake.seen[asked:] if line.startswith("play ")]
             assert played == (["play 0"] if outcome is PlayOutcome.STEPPED else [])
             fake.refuse.clear()
@@ -9062,9 +9091,9 @@ async def test_a_play_or_step_that_arrives_once_the_stop_has_begun_is_refused(wo
         await eventually(lambda: len(dissolves(world.studio)) == 1, "the stand-down dissolved the zone")
         assert not page.stopped, "the control: the page still answers"
         with pytest.raises(DialsStoppedError):
-            await service.play("12")
+            await service.play("12", asked_by=PEER)
         with pytest.raises(DialsStoppedError):
-            await service.step(1)
+            await service.step(1, asked_by=PEER)
     finally:
         # Once only: a second cancel cuts the stand-down short, and the next test finds the ports taken.
         if not task.cancelling():
@@ -9712,23 +9741,23 @@ async def test_a_volume_step_from_the_page_moves_every_box_in_multiroom_once(wor
             lambda: _faded_back(world.studio, 30) and _faded_back(world.hallway, 20), "both joins faded back up"
         )
         await _tap_key(STUDIO_IP, KeyName.THUMBS_UP)
-        assert service.turn(2)
+        assert service.turn(2, asked_by=PEER)
         await eventually(lambda: (world.studio.volume, world.hallway.volume) == (32, 22), "both moved, each by two")
         await _tap_key(STUDIO_IP, KeyName.THUMBS_DOWN)  # the other thumb: up again so soon is a double tap
         await world.studio.turn_the_knob(35)
         await eventually(lambda: world.hallway.volume == 25, "the hand's three came on top of the page's two")
         assert world.hallway.volumes[-2:] == [22, 25]
-    assert any("house +2 from the page" in line for line in logs)
+    assert any(f"house +2 from {PEER} on the page" in line for line in logs)
 
 
 async def test_a_volume_step_from_the_page_is_owed_to_a_box_that_is_off(world: World, tmp_path: Path) -> None:
     options = _options(world, tmp_path)
     async with _running(options, []) as service:
-        assert not service.turn(2), "nobody is in multiroom, so nobody would hear it"
+        assert not service.turn(2, asked_by=PEER), "nobody is in multiroom, so nobody would hear it"
         await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
         await eventually(lambda: _faded_back(world.studio, 30), "the studio joined and faded back up")
         assert owed_volume(options) == {}, "a refused step is owed to nobody"
-        assert service.turn(-2)
+        assert service.turn(-2, asked_by=PEER)
         await eventually(lambda: world.studio.volume == 28, "the studio went down")
         await eventually(lambda: owed_volume(options) == {HALLWAY_ID: -2}, "the hallway is owed it")
 
@@ -9751,12 +9780,12 @@ async def test_a_step_that_moves_nobody_in_multiroom_is_owed_to_nobody(
             lambda: _faded_back(world.studio, near_the_end) and _box_is_quiet(options, world.studio),
             "it joined and is quiet",
         )
-        assert service.turn(step)
+        assert service.turn(step, asked_by=PEER)
         await eventually(lambda: world.studio.volume == end and _box_is_quiet(options, world.studio), "at the end")
         await eventually(lambda: owed_volume(options) == {HALLWAY_ID: step}, "a step somebody heard is owed")
-        assert service.turn(step), "the page is answered as before"
+        assert service.turn(step, asked_by=PEER), "the page is answered as before"
         await eventually(lambda: _box_is_quiet(options, world.studio), "nothing to hear")
-        assert service.turn(-step)
+        assert service.turn(-step, asked_by=PEER)
         await eventually(lambda: world.studio.volume == near_the_end, "the studio is back")
         await eventually(lambda: owed_volume(options) == {}, "and so is the hallway")
 
@@ -9771,12 +9800,12 @@ async def test_a_step_is_judged_by_where_the_queued_ones_take_a_box(world: World
             lambda: _faded_back(world.studio, 4) and _box_is_quiet(options, world.studio), "joined and quiet"
         )
         world.studio.slow["POST /volume"] = 0.3
-        assert service.turn(-2)
+        assert service.turn(-2, asked_by=PEER)
         await eventually(lambda: world.studio.volume == 2, "the first write is out, and unanswered")
-        assert service.turn(-2)
-        assert service.turn(-2)
+        assert service.turn(-2, asked_by=PEER)
+        assert service.turn(-2, asked_by=PEER)
         await eventually(lambda: world.studio.volume == 0 and _box_is_quiet(options, world.studio), "all written")
-        assert service.turn(2)
+        assert service.turn(2, asked_by=PEER)
         await eventually(lambda: owed_volume(options) == {HALLWAY_ID: -2}, "two down and one up")
 
 
@@ -9787,9 +9816,9 @@ async def test_a_step_is_judged_by_the_level_a_fading_box_is_going_to(world: Wor
     async with _running(options, []) as service:
         await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
         await eventually(lambda: _state_of(options).muted == {STUDIO_ID: 2}, "its level is noted")
-        assert service.turn(-2)
-        assert service.turn(-2)
-        assert service.turn(2)
+        assert service.turn(-2, asked_by=PEER)
+        assert service.turn(-2, asked_by=PEER)
+        assert service.turn(2, asked_by=PEER)
         await eventually(lambda: _state_of(options).muted == {STUDIO_ID: 2}, "down to nothing and up again")
         await eventually(lambda: owed_volume(options) == {}, "and the hallway the same")
 
@@ -9809,7 +9838,7 @@ async def test_a_step_one_box_can_still_take_is_owed_in_full(world: World, tmp_p
             "both joined",
         )
         for level in (28, 26):
-            assert service.turn(-2)
+            assert service.turn(-2, asked_by=PEER)
             await eventually(lambda level=level: world.hallway.volume == level, f"the hallway at {level}")
         await eventually(lambda: owed_volume(options) == {CONSOLE_ID: -4}, "both are owed")
         assert world.studio.volume == 0
@@ -9824,7 +9853,7 @@ async def test_a_step_counts_for_a_box_whose_level_nobody_knows(world: World, tm
         await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
         await eventually(lambda: STUDIO_IP in _slaves(service), "the studio joined")
         await eventually(lambda: _said(logs, "volume: Bose Studio: its volume did not come"), "the question failed")
-        assert service.turn(-2)
+        assert service.turn(-2, asked_by=PEER)
         await eventually(lambda: owed_volume(options) == {HALLWAY_ID: -2}, "owed")
 
 
@@ -9849,7 +9878,7 @@ async def test_a_step_that_lands_during_a_fade_s_last_write_is_not_lost(world: W
     async with _running(options, []) as service:
         await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
         await eventually(lambda: _faded_back(world.studio, 30), "the last write of the fade arrived")
-        assert service.turn(-2)
+        assert service.turn(-2, asked_by=PEER)
         await eventually(lambda: world.studio.volume == 28, "the step was written behind it")
         await eventually(lambda: not _state_of(options).muted, "and the note is gone")
 
@@ -9862,7 +9891,7 @@ async def test_a_second_step_starts_from_the_first_before_the_box_reports_it(wor
         await eventually(lambda: not _state_of(options).muted, "the fade is over")
         world.studio.report_on_volume = False
         for level in (28, 26):
-            assert service.turn(-2)
+            assert service.turn(-2, asked_by=PEER)
             await eventually(lambda level=level: world.studio.volume == level, f"down to {level}")
             await eventually(lambda: not _a_house_volume_write_is_running(), "the write has returned")
 
@@ -9878,7 +9907,7 @@ async def test_five_quick_steps_from_the_page_arrive_as_five(world: World, tmp_p
         await eventually(lambda: not _state_of(options).muted and not world.studio.answering, "and is quiet")
         world.studio.volume_report_late_s = 0.25
         for _ in range(5):
-            assert service.turn(2)
+            assert service.turn(2, asked_by=PEER)
             await asyncio.sleep(gap_s)
         await eventually(lambda: not _a_house_volume_write_is_running() and not world.studio.answering, "all reported")
         assert world.studio.volume == 30
@@ -9952,7 +9981,7 @@ async def test_a_step_never_starts_from_a_level_the_box_left_while_nobody_listen
         world.studio.volume = 10
         if back:
             await world.studio.mend_the_channel()
-        assert service.turn(2)
+        assert service.turn(2, asked_by=PEER)
         await eventually(lambda: not _a_house_volume_write_is_running(), "the writes are over")
         assert world.studio.volumes[-1] == 12
         assert world.hallway.volumes[-1] == 22
@@ -9967,13 +9996,13 @@ async def test_a_level_written_while_nobody_listened_is_no_starting_point_either
     async with _running(options, logs) as service:
         await _joined_at(world, options, 40, 20)
         await _cut_off(service, logs, world.studio)
-        assert service.turn(2)
+        assert service.turn(2, asked_by=PEER)
         await eventually(lambda: world.studio.volume == 42, "written without a channel")
         await eventually(lambda: not _a_house_volume_write_is_running(), "and the write has returned")
         world.studio.volume = 10
         if back:
             await world.studio.mend_the_channel()
-        assert service.turn(2)
+        assert service.turn(2, asked_by=PEER)
         await eventually(lambda: not _a_house_volume_write_is_running(), "the writes are over")
         assert world.studio.volumes[-2:] == [42, 12]
 
@@ -9987,12 +10016,12 @@ async def test_a_step_behind_a_write_that_outlived_the_channel_starts_from_where
     async with _running(options, logs) as service:
         await _joined_at(world, options, 40, 20)
         answer = world.studio.held["/volume"] = asyncio.Event()
-        assert service.turn(2)
+        assert service.turn(2, asked_by=PEER)
         await eventually(lambda: world.studio.volume == 42, "the write is out")
         await _cut_off(service, logs, world.studio)
         await world.studio.mend_the_channel()
         await world.studio.turn_the_knob(10)
-        assert service.turn(2)
+        assert service.turn(2, asked_by=PEER)
         answer.set()
         await eventually(lambda: not _a_house_volume_write_is_running(), "the writes are over")
         assert world.studio.volumes[-2:] == [42, 12]
@@ -10042,7 +10071,7 @@ async def test_a_level_written_before_a_box_was_ever_heard_is_no_starting_point(
         await eventually(lambda: _faded_back(world.studio, 40), "the join faded back up")
         await eventually(lambda: _box_is_quiet(options, world.studio), "and the studio is quiet")
         world.studio.volume = 10
-        assert service.turn(2)
+        assert service.turn(2, asked_by=PEER)
         await eventually(lambda: not _a_house_volume_write_is_running(), "the writes are over")
         assert world.studio.volumes[-1] == 12
 
@@ -10067,7 +10096,7 @@ async def test_a_box_that_is_heard_again_is_read_once_and_then_believed(world: W
         )
         asked = _asked_its_volume(world.studio)
         for level in (12, 14, 16):
-            assert service.turn(2)
+            assert service.turn(2, asked_by=PEER)
             await eventually(lambda level=level: world.studio.volume == level, f"up to {level}")
             await eventually(lambda: not _a_house_volume_write_is_running(), "and the write has returned")
         assert _asked_its_volume(world.studio) == asked + 1
@@ -10081,10 +10110,10 @@ async def test_a_step_on_a_box_whose_channel_is_up_reads_nothing(world: World, t
         await _joined_at(world, options, 40, 20)
         asked = _asked_its_volume(world.studio)
         for level in (42, 44, 46):
-            assert service.turn(2)
+            assert service.turn(2, asked_by=PEER)
             await eventually(lambda level=level: world.studio.volume == level, f"up to {level}")
         await world.studio.turn_the_knob(30)
-        assert service.turn(2)
+        assert service.turn(2, asked_by=PEER)
         await eventually(lambda: world.studio.volume == 32, "and from a level a hand set")
         assert _asked_its_volume(world.studio) == asked
 
@@ -10146,7 +10175,9 @@ def test_the_page_asks_a_box_within_the_page_s_own_bound() -> None:
 async def _playing_twelve(world: World, service: ZoneService) -> None:
     """Both boxes in the zone on 12, each faded back to the 30 a fresh box reports."""
     await _both_wake(world)
-    assert await service.play("12") == PlayAnswer(outcome=PlayOutcome.PLAYING, number="12", name="Twelve")
+    assert await service.play("12", asked_by=PEER) == PlayAnswer(
+        outcome=PlayOutcome.PLAYING, number="12", name="Twelve"
+    )
     await eventually(lambda: _station_url(service) == f"{world.station_url}?c=12", "the zone is on 12")
     await eventually(lambda: _faded_back(world.studio, 30) and _faded_back(world.hallway, 30), "both faded back up")
 
@@ -10159,7 +10190,7 @@ async def test_a_pause_mutes_every_box_in_the_zone_and_the_passes_leave_it_so(wo
     async with _running(options, logs) as service:
         await _playing_twelve(world, service)
 
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
 
         assert (world.studio.volume, world.hallway.volume) == (0, 0)
         status = await service.page_status()
@@ -10168,10 +10199,10 @@ async def test_a_pause_mutes_every_box_in_the_zone_and_the_passes_leave_it_so(wo
         assert _state_of(options).muted == {STUDIO_ID: 30, HALLWAY_ID: 30}, "a restart puts them back"
         await asyncio.sleep(10 * options.registry_poll_s)  # passes that would put a forgotten mute back
         assert (world.studio.volume, world.hallway.volume) == (0, 0)
-        assert not await service.pause(), "paused already"
+        assert not await service.pause(asked_by=PEER), "paused already"
         assert _is_on(options), "a pause is not the switch"
         assert len(_slaves(service)) == 2, "and nobody left the zone"
-    assert any("page: paused the house" in line for line in logs)
+    assert any(f"page: {PEER} paused the house" in line for line in logs)
 
 
 async def test_a_play_of_the_paused_number_puts_every_level_back(world: World, tmp_path: Path) -> None:
@@ -10180,10 +10211,10 @@ async def test_a_play_of_the_paused_number_puts_every_level_back(world: World, t
     logs: list[str] = []
     async with _running(options, logs) as service:
         await _playing_twelve(world, service)
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
         fetched = len(world.fetches)
 
-        answer = await service.play("12")
+        answer = await service.play("12", asked_by=PEER)
 
         assert answer == PlayAnswer(outcome=PlayOutcome.PLAYING, number="12", name="Twelve")
         await eventually(lambda: (world.studio.volume, world.hallway.volume) == (30, 30), "both put back")
@@ -10198,9 +10229,9 @@ async def test_a_step_from_the_page_ends_the_pause_on_the_next_station(world: Wo
     _one_and_twelve(world, options)
     async with _running(options, []) as service:
         await _playing_twelve(world, service)
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
 
-        assert (await service.step(1)).outcome is PlayOutcome.PLAYING
+        assert (await service.step(1, asked_by=PEER)).outcome is PlayOutcome.PLAYING
 
         await eventually(lambda: _station_url(service) == f"{world.station_url}?c=1", "the zone moved on to 1")
         await eventually(lambda: (world.studio.volume, world.hallway.volume) == (30, 30), "both put back")
@@ -10211,13 +10242,13 @@ async def test_a_page_volume_step_while_paused_moves_the_level_the_pause_ends_on
     _one_and_twelve(world, options)
     async with _running(options, []) as service:
         await _playing_twelve(world, service)
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
 
-        assert service.turn(2)
+        assert service.turn(2, asked_by=PEER)
         await asyncio.sleep(0.3)
         assert (world.studio.volume, world.hallway.volume) == (0, 0), "nothing is heard while paused"
 
-        await service.play("12")
+        await service.play("12", asked_by=PEER)
         await eventually(lambda: (world.studio.volume, world.hallway.volume) == (32, 32), "both at the moved level")
 
 
@@ -10236,7 +10267,7 @@ async def test_a_box_the_page_puts_into_multiroom_while_paused_joins_muted(
         assert await service.speaker_mode(HALLWAY_ID, mode=SpeakerMode.ALONE, asked_by=PEER)
         await eventually(lambda: HALLWAY_IP not in _slaves(service), "the hallway plays on its own")
         await eventually(lambda: not service.policy.is_asleep(HALLWAY_ID), "and said it is playing again")
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
         written = len(world.hallway.volumes)
 
         assert await service.speaker_mode(HALLWAY_ID, mode=SpeakerMode.MULTIROOM, asked_by=PEER)
@@ -10246,7 +10277,7 @@ async def test_a_box_the_page_puts_into_multiroom_while_paused_joins_muted(
         assert set(world.hallway.volumes[written:]) == {0}, f"heard while paused: {world.hallway.volumes[written:]}"
         assert (await service.page_status()).paused
 
-        await service.play("12")
+        await service.play("12", asked_by=PEER)
         await eventually(lambda: (world.studio.volume, world.hallway.volume) == (30, 30), "both put back")
 
 
@@ -10261,14 +10292,14 @@ async def test_a_pause_in_the_middle_of_a_fade_stops_the_climb_at_zero(world: Wo
         await eventually(lambda: any(0 < level < 30 for level in world.hallway.volumes), "the hallway climbs")
         climbed = len(world.hallway.volumes)
 
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
         await eventually(lambda: world.hallway.volume == 0, "the hallway went quiet with the house")
         quiet_at = len(world.hallway.volumes)
         await asyncio.sleep(options.fade_s + 0.5)  # the rest of the climb, had it gone on
 
         assert world.hallway.volumes[quiet_at:] == [], "no step of the climb after the pause"
         assert 30 not in world.hallway.volumes[climbed:], "the cut climb was not put back first, not even for a moment"
-        await service.play("12")
+        await service.play("12", asked_by=PEER)
         await eventually(lambda: (world.studio.volume, world.hallway.volume) == (30, 30), "both put back")
 
 
@@ -10278,10 +10309,10 @@ async def test_a_step_inside_a_paused_music_channel_ends_the_pause(world: World,
         async with _running(options, []) as service:
             await _on_the_mpd_channel(world, service)
             await eventually(lambda: _faded_back(world.studio, 30) and _faded_back(world.hallway, 30), "both up")
-            assert await service.pause()
+            assert await service.pause(asked_by=PEER)
             await eventually(lambda: (world.studio.volume, world.hallway.volume) == (0, 0), "both quiet")
 
-            assert (await service.step(1)).outcome is PlayOutcome.STEPPED
+            assert (await service.step(1, asked_by=PEER)).outcome is PlayOutcome.STEPPED
 
             await eventually(lambda: (world.studio.volume, world.hallway.volume) == (30, 30), "both put back")
             assert not (await service.page_status()).paused
@@ -10291,7 +10322,7 @@ async def test_a_pause_with_nobody_in_the_zone_changes_nothing(world: World, tmp
     options = _options(world, tmp_path)
     async with _running(options, []) as service:
         await eventually(lambda: service.master is not None, "the zone stands, empty")
-        assert not await service.pause()
+        assert not await service.pause(asked_by=PEER)
         assert not (await service.page_status()).paused
 
 
@@ -10302,20 +10333,20 @@ async def test_a_pause_on_a_music_channel_pauses_mpd_and_a_play_rewinds_from_its
         options = _radio_and_mpd(world, tmp_path, fake)
         async with _running(options, []) as service:
             await _both_wake(world)
-            answer = await service.play("12")
+            answer = await service.play("12", asked_by=PEER)
             assert answer is not None
             assert answer.outcome is PlayOutcome.PLAYING
             await eventually(lambda: (_station_url(service) or "").endswith("?c=12"), "the zone is on 12")
             await eventually(lambda: any(line.startswith("play") for line in fake.seen), "mpd took the channel")
             seen = len(fake.seen)
 
-            assert await service.pause()
+            assert await service.pause(asked_by=PEER)
 
             assert fake.seen[seen:] == ["status", "pause 1"], "its place first, then the pause"
             assert positions_of(options)["12"] == Place(track=2, seconds=61.5)
             seen = len(fake.seen)
 
-            await service.play("12")
+            await service.play("12", asked_by=PEER)
 
             assert fake.seen[seen:] == ["seek 2 41.500", "pause 0"], "rewound by mpd.rewind_s, then on"
 
@@ -10326,7 +10357,7 @@ async def test_a_pause_on_a_music_channel_pauses_mpd_and_a_play_rewinds_from_its
 async def _paused_on_twelve(world: World, service: ZoneService) -> None:
     """Both boxes in the zone on 12 at 30, then paused and quiet."""
     await _playing_twelve(world, service)
-    assert await service.pause()
+    assert await service.pause(asked_by=PEER)
     await eventually(lambda: (world.studio.volume, world.hallway.volume) == (0, 0), "both quiet")
 
 
@@ -10354,7 +10385,7 @@ async def test_the_paused_music_channel_dialled_at_a_box_goes_on_from_its_place(
         async with _running(options, []) as service:
             await _on_the_mpd_channel(world, service)
             await eventually(lambda: _faded_back(world.studio, 30) and _faded_back(world.hallway, 30), "both up")
-            assert await service.pause()
+            assert await service.pause(asked_by=PEER)
             seen = len(fake.seen)
 
             await _press_preset_as_a_slave(world.studio, STUDIO_ID, 1)
@@ -10372,7 +10403,7 @@ async def test_another_channel_dialled_at_a_box_while_music_is_paused_leaves_mpd
         async with _running(options, []) as service:
             await _on_the_mpd_channel(world, service)
             await eventually(lambda: _faded_back(world.studio, 30) and _faded_back(world.hallway, 30), "both up")
-            assert await service.pause()
+            assert await service.pause(asked_by=PEER)
             seen = len(fake.seen)
 
             await _press_preset_as_a_slave(world.studio, STUDIO_ID, 1)
@@ -10447,7 +10478,7 @@ async def test_a_key_held_at_a_paused_box_near_the_top_ends_at_the_top(world: Wo
         await _both_wake(world)
         await eventually(lambda: _faded_back(world.studio, 98) and _faded_back(world.hallway, 30), "both up")
         await eventually(lambda: not _state_of(options).muted, "and the fades are over")
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
         await eventually(lambda: not world.studio.answering, "the studio said it is at zero")
         await asyncio.sleep(0.05)
 
@@ -10554,7 +10585,7 @@ async def test_a_turned_box_is_like_any_other_once_it_has_named_its_level(world:
         await asyncio.sleep(0.1)
         world.studio.volume_report_late_s = 0.4
 
-        assert service.turn(2)
+        assert service.turn(2, asked_by=PEER)
         await eventually(lambda: world.studio.volume == 34, "the page moved it")
         await asyncio.sleep(0.05)
         await world.studio.notify(volume_frame(device_id=STUDIO_ID, level=33))
@@ -10574,7 +10605,7 @@ async def test_a_second_pause_right_after_a_turn_notes_the_level_the_turn_led_to
         await eventually(lambda: (world.studio.volume, world.hallway.volume) == (32, 30), "both are back")
         await eventually(lambda: not _state_of(options).muted, "and the notes are gone")
         world.studio.slow["POST /volume"] = 0.4
-        pausing = asyncio.create_task(service.pause())
+        pausing = asyncio.create_task(service.pause(asked_by=PEER))
         await asyncio.sleep(0.2)
         await world.studio.notify(volume_frame(device_id=STUDIO_ID, level=34))
         assert await pausing
@@ -10592,7 +10623,7 @@ async def test_presses_made_while_the_music_is_slow_to_go_on_count_from_the_seco
         async with _running(options, []) as service:
             await _on_the_mpd_channel(world, service)
             await eventually(lambda: _faded_back(world.studio, 30) and _faded_back(world.hallway, 30), "both up")
-            assert await service.pause()
+            assert await service.pause(asked_by=PEER)
             await eventually(lambda: not world.studio.answering, "the studio said it is at zero")
             await asyncio.sleep(0.05)
             written = len(world.studio.volumes)
@@ -10620,7 +10651,7 @@ async def test_presses_made_while_another_box_is_being_taken_in_count_from_the_s
         await eventually(lambda: HALLWAY_IP not in _slaves(service), "the hallway plays on its own")
         await eventually(lambda: not service.policy.is_asleep(HALLWAY_ID), "and said it is playing again")
         await eventually(lambda: not _state_of(options).muted, "the fades are over")
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
         await eventually(lambda: not world.studio.answering, "the studio said it is at zero")
         await asyncio.sleep(0.05)
         world.hallway.slow["POST /setZone"] = 1.5
@@ -10673,7 +10704,7 @@ async def test_a_paused_box_whose_level_was_lost_comes_back_at_its_own_level(
         await eventually(lambda: not _state_of(options).muted, "the fades are over")
         if not muted:
             world.studio.refuse = frozenset({"POST /volume"})
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
         world.studio.refuse = frozenset({"GET /volume"})
         await asyncio.sleep(OWN_REPORT_S + 0.2)
         await _cut_off(service, logs, world.studio)
@@ -10699,7 +10730,7 @@ async def test_a_box_the_pause_could_not_quieten_is_put_back_by_the_first_press_
         await _playing_twelve(world, service)
         await eventually(lambda: not _state_of(options).muted, "the fades are over")
         world.studio.refuse = frozenset({"POST /volume"})
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
         world.studio.refuse = frozenset()
         await asyncio.sleep(OWN_REPORT_S + 0.2)
 
@@ -10720,12 +10751,12 @@ async def test_a_volume_key_while_music_is_paused_puts_the_music_on_from_its_pla
         options = _radio_and_mpd(world, tmp_path, fake)
         async with _running(options, []) as service:
             await _both_wake(world)
-            answer = await service.play("12")
+            answer = await service.play("12", asked_by=PEER)
             assert answer is not None
             assert answer.outcome is PlayOutcome.PLAYING
             await eventually(lambda: any(line.startswith("play") for line in fake.seen), "mpd took the channel")
             await eventually(lambda: _faded_back(world.studio, 30) and _faded_back(world.hallway, 30), "both up")
-            assert await service.pause()
+            assert await service.pause(asked_by=PEER)
             await eventually(lambda: not world.studio.answering, "the studio said it is at zero")
             await asyncio.sleep(0.05)
             seen = len(fake.seen)
@@ -10754,10 +10785,10 @@ async def test_the_late_reports_of_our_own_writes_never_end_the_pause(
             await eventually(lambda: _faded_back(world.studio, 30) and _faded_back(world.hallway, 30), "both up")
             await eventually(lambda: not _state_of(options).muted, "and the fades are over")
         if before == "just stepped":
-            assert service.turn(2)
+            assert service.turn(2, asked_by=PEER)
             await eventually(lambda: world.studio.volume == 32, "the step was written")
 
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
         await asyncio.sleep(1.5)
 
         assert (await service.page_status()).paused, [line for line in logs if "pause" in line]
@@ -10773,7 +10804,7 @@ async def test_a_hand_from_just_before_the_pause_does_not_end_it(world: World, t
         await _playing_twelve(world, service)
         await eventually(lambda: not _state_of(options).muted, "the fades are over")
         world.studio.slow[while_out] = 0.4
-        pausing = asyncio.create_task(service.pause())
+        pausing = asyncio.create_task(service.pause(asked_by=PEER))
         await asyncio.sleep(0.2)
         await world.studio.notify(volume_frame(device_id=STUDIO_ID, level=33))
         assert await pausing
@@ -10792,7 +10823,7 @@ async def test_a_turn_that_met_the_pause_moves_no_level_the_others_come_back_at(
         await eventually(lambda: not _state_of(options).muted, "the fades are over")
         await _tap_key(STUDIO_IP, KeyName.THUMBS_UP)
         world.studio.slow["POST /volume"] = 0.4
-        pausing = asyncio.create_task(service.pause())
+        pausing = asyncio.create_task(service.pause(asked_by=PEER))
         await asyncio.sleep(0.2)
         await world.studio.notify(volume_frame(device_id=STUDIO_ID, level=33))
         assert await pausing
@@ -10813,7 +10844,7 @@ async def test_a_box_the_page_joined_while_paused_climbs_to_its_own_level_moved_
         assert await service.speaker_mode(HALLWAY_ID, mode=SpeakerMode.ALONE, asked_by=PEER)
         await eventually(lambda: HALLWAY_IP not in _slaves(service), "the hallway plays on its own")
         await eventually(lambda: not service.policy.is_asleep(HALLWAY_ID), "and said it is playing again")
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
         assert await service.speaker_mode(HALLWAY_ID, mode=SpeakerMode.MULTIROOM, asked_by=PEER)
         await eventually(lambda: len(joins(world.hallway)) == 2, "the hallway joined again")
         await eventually(lambda: world.hallway.volume == 0 and not world.hallway.answering, "and is quiet")
@@ -10841,7 +10872,7 @@ async def test_a_join_the_house_tries_again_by_itself_leaves_the_house_paused(wo
         await _both_wake(world)
         await eventually(lambda: any("did not join" in line for line in logs), "the hallway refused once")
         await eventually(lambda: _faded_back(world.studio, 30), "the studio is up")
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
         world.hallway.refuse = frozenset()
 
         await eventually(
@@ -10866,7 +10897,7 @@ async def test_a_box_switched_on_from_the_page_while_paused_ends_the_pause(
         await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
         await eventually(lambda: _faded_back(world.studio, 30), "the studio joined and faded back up")
         await eventually(lambda: service.policy.is_asleep(HALLWAY_ID), "the hallway said it sleeps")
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
 
         if button == "power":
             assert await service.speaker_power(HALLWAY_ID, on=True, asked_by=PEER)
@@ -10925,7 +10956,7 @@ async def test_a_box_switched_on_while_the_house_is_paused_ends_the_pause(
     async with _running(options, logs) as service:
         await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
         await eventually(lambda: _faded_back(world.studio, 30), "the studio joined and faded back up")
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
         await eventually(lambda: world.studio.volume == 0, "the studio is quiet")
 
         if wake == "naming its own station":
@@ -10949,11 +10980,11 @@ async def test_a_box_switched_on_while_music_is_paused_puts_the_music_on_from_it
         async with _running(options, []) as service:
             await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
             await eventually(lambda: _faded_back(world.studio, 30), "the studio joined and faded back up")
-            answer = await service.play("12")
+            answer = await service.play("12", asked_by=PEER)
             assert answer is not None
             assert answer.outcome is PlayOutcome.PLAYING
             await eventually(lambda: any(line.startswith("play") for line in fake.seen), "mpd took the channel")
-            assert await service.pause()
+            assert await service.pause(asked_by=PEER)
             seen = len(fake.seen)
 
             await _press_preset(world.hallway, HALLWAY_ID, 1)
@@ -11066,7 +11097,7 @@ async def test_all_off_while_paused_ends_the_pause_and_leaves_each_box_at_its_le
     _one_and_twelve(world, options)
     async with _running(options, []) as service:
         await _playing_twelve(world, service)
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
 
         assert await service.all_off(asked_by=PEER)
 
@@ -11093,7 +11124,7 @@ async def test_a_house_paused_for_the_idle_time_switches_every_box_in_multiroom_
         await asyncio.sleep(1.0)
         assert len(_slaves(service)) == 2, "the control: a house that plays is not idle"
 
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
 
         await eventually(lambda: _slaves(service) == (), "both were released", timeout=5.0)
         await eventually(lambda: (world.studio.volume, world.hallway.volume) == (30, 30), "each at its own level")
@@ -11120,7 +11151,7 @@ async def test_an_idle_time_of_zero_never_switches_anybody_off(world: World, tmp
     _one_and_twelve(world, options)
     async with _running(options, []) as service:
         await _playing_twelve(world, service)
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
         await asyncio.sleep(1.5)
         assert len(_slaves(service)) == 2
 
@@ -11131,7 +11162,7 @@ async def test_an_idle_time_set_during_a_pause_holds_for_that_pause(world: World
     _one_and_twelve(world, options)
     async with _running(options, [], idle_minute_s=_SHORT_MINUTE_S) as service:
         await _playing_twelve(world, service)
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
         await service.store.set_preferences({PreferenceName.IDLE: 1.0}, source=PreferenceSource.APP)
         await eventually(lambda: _slaves(service) == (), "both were released", timeout=8.0)
 
@@ -11141,7 +11172,7 @@ async def test_an_idle_time_set_to_never_during_a_pause_keeps_the_speakers_on(wo
     _one_and_twelve(world, options)
     async with _running(options, [], idle_minute_s=_SHORT_MINUTE_S) as service:
         await _playing_twelve(world, service)
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
         await service.store.set_preferences({PreferenceName.IDLE: 0.0}, source=PreferenceSource.APP)
         await asyncio.sleep(4.5)
         assert len(_slaves(service)) == 2
@@ -11242,7 +11273,7 @@ async def test_an_idle_time_set_to_never_just_before_it_runs_out_keeps_the_speak
     _one_and_twelve(world, options)
     async with _running(options, [], idle_minute_s=_SHORT_MINUTE_S) as service:
         await _playing_twelve(world, service)
-        assert await service.pause()
+        assert await service.pause(asked_by=PEER)
         await asyncio.sleep(2.9)
         await service.set_setting(PreferenceName.IDLE, 0, asked_by=PEER)
         await asyncio.sleep(1.5)

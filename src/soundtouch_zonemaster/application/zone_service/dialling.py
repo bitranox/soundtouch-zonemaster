@@ -60,7 +60,8 @@ class Dial:
     it is never out of multiroom and nothing is taken in for it. ``ticket`` is the count the number
     completed at and ``audience`` who it plays for (``ServiceState._audience_of``); the two decide
     which of two numbers still being asked is the later wish. ``switch_on`` says that the house was
-    off when the page asked, so booking the number turns it on; a key never does.
+    off when the page asked, so booking the number turns it on; a key never does. ``asked_by`` is the
+    browser's address for the page's number, which the log names; None for a key.
     """
 
     device_id: str | None
@@ -68,6 +69,7 @@ class Dial:
     ticket: int
     audience: str | None
     switch_on: bool = False
+    asked_by: str | None = None
 
 
 class Dialling(HousePause):
@@ -413,16 +415,26 @@ class Dialling(HousePause):
             return
         await self._dialled_house_number(dial, channel)
 
-    def _a_dial(self, device_id: str | None, number: str) -> Dial:
+    def _a_dial(self, device_id: str | None, number: str, *, asked_by: str | None = None) -> Dial:
         """The next number to complete, with the ticket that orders it among the others."""
         self._dials_asked += 1
-        return Dial(device_id=device_id, number=number, ticket=self._dials_asked, audience=self._audience_of(device_id))
+        return Dial(
+            device_id=device_id,
+            number=number,
+            ticket=self._dials_asked,
+            audience=self._audience_of(device_id),
+            asked_by=asked_by,
+        )
+
+    def _who_dialled(self, dial: Dial) -> str:
+        """Who asked for ``dial``, for a log line: the box, or the browser on the page."""
+        return self._who(dial.device_id, peer=dial.asked_by)
 
     async def _dialled_house_number(self, dial: Dial, channel: Channel) -> PlayAnswer:
         """A number of the house's own list: nothing is asked of its station, so it is booked at once."""
         self._note_for_the_page(dial, channel.name)
         self._a_number_named(dial.ticket, audience=dial.audience, heading_for=None)
-        self.log("dial", f"{self._who(dial.device_id)} dialled {dial.number}: {channel.name}")
+        self.log("dial", f"{self._who_dialled(dial)} dialled {dial.number}: {channel.name}")
         return await self._book_and_start(dial, channel)
 
     def _note_for_the_page(self, dial: Dial, name: str) -> None:
@@ -441,7 +453,7 @@ class Dialling(HousePause):
             return False
         # A step of the page has no number until it knows where it leads.
         did = f"dialled {dial.number}" if dial.number else "stepped"
-        self.log("dial", f"{self._who(dial.device_id)} {did}: a later number came first; not playing it")
+        self.log("dial", f"{self._who_dialled(dial)} {did}: a later number came first; not playing it")
         return True
 
     def _stopped_since(self, dial: Dial) -> bool:
@@ -478,7 +490,7 @@ class Dialling(HousePause):
 
     async def _dialled_library_number(self, dial: Dial) -> PlayAnswer | None:
         """A library number: the station it names, heard and booked; None when it names none."""
-        said = f"{self._who(dial.device_id)} dialled {dial.number}"
+        said = f"{self._who_dialled(dial)} dialled {dial.number}"
         pick = await self._library_number_named(dial.number, said=said, ticket=dial.ticket, audience=dial.audience)
         return None if pick is None else await self._hear_and_book(dial, pick)
 
@@ -522,7 +534,7 @@ class Dialling(HousePause):
         client can lose a cancel that lands while it connects.
         """
         heard = await self._a_station_that_gives_audio(
-            pick, said=f"{self._who(dial.device_id)} dialled {dial.number}", otherwise="leaving the zone as it was"
+            pick, said=f"{self._who_dialled(dial)} dialled {dial.number}", otherwise="leaving the zone as it was"
         )
         return self._ended_for_the_page(dial) or heard or PlayOutcome.NO_AUDIO
 
@@ -540,14 +552,14 @@ class Dialling(HousePause):
             self._start_the_channel_soon(master, channel)
         outcome = PlayOutcome.PLAYING if self._somebody_hears_the_house() else PlayOutcome.WAITING
         # Last, once the number is saved: a house that comes on must not come on without it.
-        switched_on = dial.switch_on and await self._switched_on_by_the_page()
+        switched_on = dial.switch_on and await self._switched_on_by_the_page(dial)
         return PlayAnswer(outcome=outcome, number=channel.number, name=channel.name, switched_on=switched_on)
 
-    async def _switched_on_by_the_page(self) -> bool:
+    async def _switched_on_by_the_page(self, dial: Dial) -> bool:
         """Write the switch row on; say whether it moved. The service acts on the row at its next poll."""
         switched = await self.store.set_switch(on=True)
         if switched:
-            self.log("switch", "the page switched the house on")
+            self.log("switch", f"{self._who_dialled(dial)} switched the house on")
         return switched
 
     async def _book_the_dialled_number(self, dial: Dial, channel: Channel) -> ZoneMasterPort | PlayOutcome | None:
@@ -593,7 +605,7 @@ class Dialling(HousePause):
                 self._now_on(was_on[0], heard=was_on[1])
                 await self._write_the_state()
                 return PlayOutcome.STOPPED
-            await self._end_the_pause(number=channel.number, why=f"{self._who(dial.device_id)} dialled {dial.number}")
+            await self._end_the_pause(number=channel.number, why=f"{self._who_dialled(dial)} dialled {dial.number}")
             return self._master_to_start(dial, channel)
 
     async def _saved_or_put_back(
@@ -614,7 +626,7 @@ class Dialling(HousePause):
             self._queue_the_state()
             self.log(
                 ERROR_KIND,
-                f"{self._who(dial.device_id)} dialled {dial.number}: not booked, its save failed"
+                f"{self._who_dialled(dial)} dialled {dial.number}: not booked, its save failed"
                 f" ({type(exc).__name__}: {exc})",
             )
             raise
@@ -656,7 +668,7 @@ class Dialling(HousePause):
             # and the only way through was a radio channel in between. The CHANNEL's number,
             # not the dialled one: a library station plays under its permanent number, so
             # its short rank and its own number are one channel.
-            self.log("dial", f"{self._who(dial.device_id)} dialled {dial.number}: already playing it")
+            self.log("dial", f"{self._who_dialled(dial)} dialled {dial.number}: already playing it")
             return None
         return master
 
@@ -796,23 +808,24 @@ class Dialling(HousePause):
         # fresh start, and the zone is on the lowest channel there is rather than on nothing.
         waits = None if dial is None else self._channel_the_page_waits_for()
         playing = waits or self._the_channel_to_play()
+        who = self._who(device_id) if dial is None else self._who_dialled(dial)
         shelf_from = self._library_number_to_step_from(playing, audience=self._audience_of(device_id))
         if shelf_from is not None:
-            return await self._step_the_shelf(device_id, shelf_from, steps)
+            return await self._step_the_shelf(who, shelf_from, steps)
         if playing is not None and playing.kind is ChannelKind.MPD:
-            return await self._step_inside(device_id, playing, steps, by_directory=held, dial=dial)
+            return await self._step_inside(who, playing, steps, by_directory=held, dial=dial)
         rotation = self._channels.rotation_numbers()
         moved = self._channels.step(playing.number if playing is not None else None, steps)
         if moved is None or len(rotation) < MIN_CHANNELS_TO_STEP:
             number = playing.number if playing is not None else self._channel or ""
-            return self._nowhere_to_step(device_id, steps, number=number, name=playing.name if playing else None)
+            return self._nowhere_to_step(who, steps, number=number, name=playing.name if playing else None)
         was = playing.number if playing is not None else "nothing"
-        self.log("dial", f"{self._who(device_id)} stepped {steps:+d}: {was} to {moved}")
+        self.log("dial", f"{who} stepped {steps:+d}: {was} to {moved}")
         return moved
 
-    def _nowhere_to_step(self, device_id: str | None, steps: int, *, number: str, name: str | None) -> PlayAnswer:
+    def _nowhere_to_step(self, who: str, steps: int, *, number: str, name: str | None) -> PlayAnswer:
         """A step with nothing to step to, said once: the house stays on ``number``."""
-        self.log("dial", f"{self._who(device_id)} stepped {steps:+d}: there is nowhere to step to")
+        self.log("dial", f"{who} stepped {steps:+d}: there is nowhere to step to")
         return PlayAnswer(outcome=PlayOutcome.NOWHERE, number=number, name=name)
 
     def _library_number_to_step_from(self, playing: Channel | None, *, audience: str | None) -> str | None:
@@ -831,7 +844,7 @@ class Dialling(HousePause):
             return self._channel
         return None
 
-    async def _step_the_shelf(self, device_id: str | None, number: str, steps: int) -> str | PlayAnswer:
+    async def _step_the_shelf(self, who: str, number: str, steps: int) -> str | PlayAnswer:
         """Next or previous on a library station: the station ``steps`` along its shelf, by its own number.
 
         The shelf is the one the playing station's permanent number names, in shelf order and
@@ -840,17 +853,16 @@ class Dialling(HousePause):
         library number goes - asked for audio first, and on to the next one when it gives none. A
         station playing on a shelf it no longer stands on steps from that shelf's #1.
         """
-        name = self._who(device_id)
-        current = await self._library_pick(number, why=f"{name} stepped {steps:+d}")
+        current = await self._library_pick(number, why=f"{who} stepped {steps:+d}")
         moved = None if current is None else await self._shelf_step(current, after=current.station.id, steps=steps)
         if current is None or moved is None or moved.station.id == current.station.id:
             here = None if current is None else current.station.name
-            return self._nowhere_to_step(device_id, steps, number=number, name=here)
-        self.log("dial", f"{name} stepped {steps:+d}: {number} to {moved.permanent}")
+            return self._nowhere_to_step(who, steps, number=number, name=here)
+        self.log("dial", f"{who} stepped {steps:+d}: {number} to {moved.permanent}")
         return moved.permanent
 
     async def _step_inside(
-        self, device_id: str | None, channel: Channel, steps: int, *, by_directory: bool, dial: Dial | None
+        self, who: str, channel: Channel, steps: int, *, by_directory: bool, dial: Dial | None
     ) -> PlayAnswer:
         """Page through the files of the MPD channel the zone is on, without changing the channel.
 
@@ -867,7 +879,7 @@ class Dialling(HousePause):
         told anything: a file stepped past in an empty flat is a place in the book lost unheard.
         """
         unit = "directory" if by_directory else "file"
-        said = f"{self._who(device_id)} stepped {steps:+d} {unit} inside {channel.number}: {channel.name}"
+        said = f"{who} stepped {steps:+d} {unit} inside {channel.number}: {channel.name}"
         if dial is None:
             self.log("dial", said)
         async with self._lock:

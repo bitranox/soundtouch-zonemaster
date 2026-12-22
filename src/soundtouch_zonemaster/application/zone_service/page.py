@@ -163,15 +163,17 @@ class PageAnswers(KeyReading):
         self._take_the_preferences(await self.store.load_preferences())
         return answer
 
-    async def play(self, number: str) -> PlayAnswer | None:
+    async def play(self, number: str, *, asked_by: str) -> PlayAnswer | None:
         return await self._asked_by_the_page(
-            lambda: self._until_ended(self._a_dial(None, number), self._play), number=number
+            lambda: self._until_ended(self._a_dial(None, number, asked_by=asked_by), self._play), number=number
         )
 
-    async def step(self, steps: int) -> PlayAnswer:
+    async def step(self, steps: int, *, asked_by: str) -> PlayAnswer:
         """A step takes its place among the wishes at the tap, as a play does; its number it learns later."""
         return await self._asked_by_the_page(
-            lambda: self._until_ended(self._a_dial(None, ""), lambda dial: self._step_the_house(dial, steps=steps)),
+            lambda: self._until_ended(
+                self._a_dial(None, "", asked_by=asked_by), lambda dial: self._step_the_house(dial, steps=steps)
+            ),
             number=self._channel or "",
         )
 
@@ -213,12 +215,12 @@ class PageAnswers(KeyReading):
         self._page_off_at = self._dials_asked
         self._end_page_waits(before=self._page_off_at)
 
-    async def pause(self) -> bool:
+    async def pause(self, *, asked_by: str) -> bool:
         """The page's Stop: every box in the zone muted and MPD paused; whether anybody was listening."""
         self._end_the_page_s_earlier_wishes()
         paused = await bounded(self._pause_the_house())
         if paused:
-            self.log("page", "page: paused the house")
+            self.log("page", f"page: {asked_by} paused the house")
         return paused
 
     async def all_off(self, *, asked_by: str) -> bool:
@@ -267,11 +269,11 @@ class PageAnswers(KeyReading):
             raise SpeakerRefusedError(SpeakerRefusal.PROTECTED, device_id)
         return speaker
 
-    def turn(self, step: int) -> bool:
+    def turn(self, step: int, *, asked_by: str) -> bool:
         """Refused when nobody is in multiroom. A speaker that is off is owed only a step somebody can hear."""
         if not self._in_multiroom():
             return False
-        self._house_stepped(None, step)
+        self._house_stepped(None, step, peer=asked_by)
         return True
 
     def _volume_in_multiroom(self) -> int | None:

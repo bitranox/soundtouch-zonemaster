@@ -787,23 +787,24 @@ class HouseFace(Protocol):
     async def add_favourite(self, favourite: Favourite) -> None: ...
     async def remove_favourite(self, favourite: Favourite) -> None: ...
 
-    async def play(self, number: str) -> PlayAnswer | None:
+    async def play(self, number: str, *, asked_by: str) -> PlayAnswer | None:
         """Put the house on ``number``, switching it on when it is off; None when nothing has that number.
 
+        ``asked_by`` is the browser's address, for the log, as for every request below that takes it.
         The answer comes once the number is booked, or after a bound as ``still_asking`` while the
         asking goes on. A caller that stops waiting ends nothing. Raises ``DialsBusyError`` when
         too many plays and steps are under way, ``DialsStoppedError`` when the service stops first.
         """
         ...
 
-    async def step(self, steps: int) -> PlayAnswer:
+    async def step(self, steps: int, *, asked_by: str) -> PlayAnswer:
         """Next (``1``) or previous (``-1``), as a speaker's step keys mean it where the house is now.
 
         It never switches the house on, and it shares ``play``'s bounds and refusals.
         """
         ...
 
-    async def pause(self) -> bool:
+    async def pause(self, *, asked_by: str) -> bool:
         """The page's Stop: every speaker in multiroom muted, MPD paused; whether anybody heard the house.
 
         A play, a step or a number dialled at a speaker ends the pause. It also ends every play and
@@ -819,7 +820,7 @@ class HouseFace(Protocol):
         """
         ...
 
-    def turn(self, step: int) -> bool:
+    def turn(self, step: int, *, asked_by: str) -> bool:
         """Move every speaker in multiroom by ``step`` from its own level; False when none is in it.
 
         Not a coroutine: it only queues the writes, so no request ever waits on a speaker.

@@ -312,12 +312,13 @@ class VolumeGuard(SpeakerBook):
         else:
             self._queue_the_state()
 
-    def _house_stepped(self, source_id: str | None, step: int) -> None:
+    def _house_stepped(self, source_id: str | None, step: int, *, peer: str | None = None) -> None:
         """Move every other box by the step a person just made at ``source_id`` (rank 191).
 
-        From the web page (None) there is no box to leave out, and every thumb window is closed
-        first. A level written here comes back as that box's report, and a report from a box whose
-        window is open is read as a step made by hand: the house would move a second time.
+        From the web page (None, the browser's address as ``peer``) there is no box to leave out,
+        and every thumb window is closed first. A level written here comes back as that box's
+        report, and a report from a box whose window is open is read as a step made by hand: the
+        house would move a second time.
 
         Every box the registry lists is one of three things, and each takes the step its own way:
 
@@ -358,7 +359,7 @@ class VolumeGuard(SpeakerBook):
             self._queue_the_state()
         self.log(
             "volume",
-            f"house {step:+d} from {self._who(source_id)}: {self._names(written) or 'nobody'} now"
+            f"house {step:+d} from {self._who(source_id, peer=peer)}: {self._names(written) or 'nobody'} now"
             + (f", {self._names(noted)} as it comes in" if noted else "")
             + (f", {self._names(owed)} when it joins" if owed else ""),
         )

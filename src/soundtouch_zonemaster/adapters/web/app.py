@@ -21,6 +21,7 @@ from ...domain.browse import SpeakerRefusal, SpeakerRefusedError, query_or_refus
 from ...domain.favourites import FavouriteRefusal, FavouriteRefusedError
 from ...domain.library import ShelfKind
 from ...domain.preferences import PreferenceRefusedError
+from .budget import StepBudget
 from .guard import PageGuard
 from .lines import OncePer
 from .models import (
@@ -85,7 +86,7 @@ def build_app(
     *, house: HouseFace, access: AllowedSubnets, address: PageAddress, bundle: StaticBundle, log: LogFn
 ) -> PageGuard:
     """The page as one ASGI app: the guard around Starlette's routes."""
-    pages = _Routes(house=house, bundle=bundle)
+    pages = _Routes(house=house, bundle=bundle, budget=StepBudget(clock=time.monotonic))
     failures = _Failures(log=log, limit=OncePer(window_s=FAILURE_LINE_EVERY_S, clock=time.monotonic))
     routes = [
         Route("/", _answering(pages.index, failures=failures)),
@@ -131,11 +132,12 @@ class _Failures:
 
 
 class _Routes:
-    """One handler per route, over one house and one bundle; one search at a time."""
+    """One handler per route, over one house and one bundle; one search at a time, volume steps within a budget."""
 
-    def __init__(self, *, house: HouseFace, bundle: StaticBundle) -> None:
+    def __init__(self, *, house: HouseFace, bundle: StaticBundle, budget: StepBudget) -> None:
         self._house = house
         self._bundle = bundle
+        self._budget = budget
         self._languages = tuple(
             sorted(key.removeprefix("i18n/").removesuffix(".json") for key in bundle.files if key.startswith("i18n/"))
         )
@@ -201,16 +203,16 @@ class _Routes:
 
     async def play(self, request: Request) -> Response:
         asked = body_or_refuse(PlayBody, await request.body())
-        answer = await self._house.play(asked.number)
+        answer = await self._house.play(asked.number, asked_by=_peer(request))
         return _error(404, "no_such_number") if answer is None else _json(play_json(answer))
 
     async def step(self, request: Request) -> Response:
         asked = body_or_refuse(StepBody, await request.body())
-        return _json(play_json(await self._house.step(asked.steps)))
+        return _json(play_json(await self._house.step(asked.steps, asked_by=_peer(request))))
 
     async def pause(self, request: Request) -> Response:
         body_or_refuse(EmptyBody, await request.body())
-        return _json({"changed": await self._house.pause()})
+        return _json({"changed": await self._house.pause(asked_by=_peer(request))})
 
     async def all_off(self, request: Request) -> Response:
         body_or_refuse(EmptyBody, await request.body())
@@ -218,7 +220,9 @@ class _Routes:
 
     async def volume(self, request: Request) -> Response:
         asked = body_or_refuse(VolumeBody, await request.body())
-        if not self._house.turn(asked.step):
+        if not self._budget.spend(asked.step):
+            return _error(429, "busy")  # nothing failed, so nothing is logged
+        if not self._house.turn(asked.step, asked_by=_peer(request)):
             return _error(409, "nobody")
         return Response(status_code=204, headers=_NO_STORE)
 
@@ -237,6 +241,8 @@ class _Routes:
     async def speaker_volume(self, request: Request) -> Response:
         device_id = device_id_or_refuse(str(request.path_params["id"]))
         asked = body_or_refuse(VolumeBody, await request.body())
+        if not self._budget.spend(asked.step):
+            return _error(429, "busy")
         self._house.speaker_turn(device_id, asked.step, asked_by=_peer(request))
         return Response(status_code=204, headers=_NO_STORE)
 

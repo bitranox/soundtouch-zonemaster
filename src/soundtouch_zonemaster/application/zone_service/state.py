@@ -644,9 +644,11 @@ class ServiceState:
         """Set the hold threshold: how long a key must stay down to be held rather than tapped."""
         self._longpresses.threshold_s = hold_s
 
-    def _who(self, device_id: str | None) -> str:
-        """Who asked, for a log line: the box by its name, or the house's web page when it was no box."""
-        return "the page" if device_id is None else self._name(device_id)
+    def _who(self, device_id: str | None, *, peer: str | None = None) -> str:
+        """Who asked, for a log line: the box by its name, or the web page and the browser's address on it."""
+        if device_id is not None:
+            return self._name(device_id)
+        return "the page" if peer is None else f"{peer} on the page"
 
     def _name(self, device_id: str) -> str:
         """What to call a box in the log; its id if the registry has never named it."""
