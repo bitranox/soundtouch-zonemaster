@@ -9504,6 +9504,33 @@ PEER = "192.0.2.7"
 """The browser a page request came from, as the web adapter hands it to the service."""
 
 
+async def test_a_box_reconnecting_while_the_zone_dissolves_is_not_joined_again(world: World, tmp_path: Path) -> None:
+    """Backlog rank 255: a transport channel opened during the stand-down is refused, not joined.
+
+    Seen once in the house: the switch went off while a box played, and the box reconnected in the
+    few milliseconds between 'standing down' and the dissolve reaching it - it was joined at a
+    frame of a zone that was being let go, and its handler outlived the master.
+    """
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    released = asyncio.Event()
+    async with _running(options, logs) as service:
+        await _both_wake(world)
+        world.hallway.held["/setZone"] = released
+        _flip(options, on=False)
+        await eventually(lambda: _said(logs, "standing down: dissolving the zone"), "the stand-down began")
+        said_before = len(logs)
+        reader, writer = await asyncio.open_connection(MASTER, 40002, local_addr=(STUDIO_IP, 0))
+        try:
+            ended = await asyncio.wait_for(reader.read(1), timeout=5.0)
+        finally:
+            writer.close()
+            released.set()
+        await eventually(lambda: service.master is None, "the zone is let go")
+    assert ended == b"", "the master closed the channel without sending it a join"
+    assert not [line for line in logs[said_before:] if "joins at frame" in line], logs[said_before:]
+
+
 async def test_a_speaker_switched_off_from_the_page_leaves_the_zone_and_is_not_taken_back(
     world: World, tmp_path: Path
 ) -> None:

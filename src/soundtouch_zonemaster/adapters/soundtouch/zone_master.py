@@ -189,6 +189,12 @@ class ZoneMaster:
     """Held only for the switch itself, never for the wait that precedes it."""
     _http_api: HttpApi | None = None
     """Kept from :meth:`start`, because shutting down means stopping ITS background work too."""
+    _dissolving: bool = False
+    """Set by :meth:`dissolve`: from then on a transport channel a box opens is refused, not joined.
+
+    The listeners stay open until :meth:`stop`, and a box whose channel dropped a moment before
+    reconnects within milliseconds - seen in the house, joined at a frame of the zone being let
+    go, its handler outliving the master (backlog rank 255)."""
     _servers: list[asyncio.AbstractServer | asyncio.DatagramTransport] = field(
         default_factory=list[asyncio.AbstractServer | asyncio.DatagramTransport]
     )
@@ -525,6 +531,7 @@ class ZoneMaster:
         past the unit's ``TimeoutStopSec``: systemd's SIGKILL then landed in here and every box not
         told yet stayed bound to a master that had gone.
         """
+        self._dissolving = True
         if self._http_api is not None:
             await self._http_api.aclose()
         body = zonexml.dissolve_body(device_id=self.device_id, bind_ip=self.bind_ip)
@@ -551,6 +558,8 @@ class ZoneMaster:
 
         This is the third of the three join paths, and the only one that was not doing this.
         """
+        if self._dissolving:
+            raise connections.CannotServeError("the zone is being dissolved")
         slave = self.slaves.get(tc.conn.peer)
         if slave is None:
             self.log("master", f"transport from unknown {tc.conn.peer}; accepting anyway")
