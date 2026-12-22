@@ -12,11 +12,13 @@ The bucket is per browser because the page's own bar climbs ``MAX_STEP`` (10) ev
 33 a second, and a drag to the bottom sends at most ten steps down at once, so one browser never
 meets its own bound; two climbing at once (two phones, or the house bar on one and a speaker bar on
 another) would empty a shared bucket in a second and a half, and one host over the rate would make
-every other page answer busy. A browser is its address, and an IPv6 one its /64, since one host
-holds a whole /64; an IPv4 address mapped into IPv6 is its IPv4 address.
+every other page answer busy. A browser is its address, an IPv6 one in one spelling and an IPv4
+address mapped into IPv6 as its IPv4 address. Not an IPv6 /64: every device of a home network
+shares one, so keying by it would put all the phones of the house into one bucket again.
 
-The house's bucket is what bounds a host with many addresses: each address gets a burst of its own,
-but every step up of all of them together comes out of one bucket sized for a few climbs at once.
+The house's bucket is what bounds a host with many addresses (an IPv6 host may hold a whole /64):
+each address gets a burst of its own, but every step up of all of them together comes out of one
+bucket sized for a few climbs at once.
 
 At most ``MAX_PEERS`` browser buckets are kept, so the memory does not grow with the number of
 addresses that ask. A bucket full again is dropped first, since a new browser gets exactly that;
@@ -49,7 +51,6 @@ HOUSE_UP_BURST: Final = 60.0
 start together each get their first steps through, and well under the 100 of a whole room."""
 MAX_PEERS: Final = 64
 """The most browsers a bucket is kept for at once; far above the phones and tablets of one house."""
-_IPV6_HOST_PREFIX: Final = 64
 
 
 class _Bucket:
@@ -128,13 +129,11 @@ class PeerBudgets:
 
 
 def _browser(peer: str) -> str:
-    """The key of ``peer``'s bucket: an IPv6 address's /64, a mapped IPv4 its IPv4, anything else itself."""
+    """The key of ``peer``'s bucket: an address in one spelling, a mapped IPv4 as its IPv4, anything else itself."""
     try:
         address = ipaddress.ip_address(peer)
     except ValueError:
         return peer  # not an address ("an unknown peer"): one bucket for all such
-    if isinstance(address, ipaddress.IPv4Address):
-        return str(address)
-    if address.ipv4_mapped is not None:
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
         return str(address.ipv4_mapped)
-    return str(ipaddress.IPv6Network((address.packed, _IPV6_HOST_PREFIX), strict=False))
+    return str(address)

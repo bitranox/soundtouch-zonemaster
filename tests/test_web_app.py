@@ -704,7 +704,8 @@ def test_many_browsers_together_cannot_raise_the_house_past_its_own_bound() -> N
     budgets = PeerBudgets(clock=clock)
     admitted = 0
     for second in range(50):  # 5 s, 40 new addresses every 0.1 s, each with a whole burst of its own
-        admitted += sum(budgets.spend(f"198.51.100.{second}-{n}", MAX_PAGE_STEP) for n in range(40))
+        addresses = (f"2001:db8:0:1:0:0:{second:x}:{n:x}" for n in range(40))  # all of one /64
+        admitted += sum(budgets.spend(address, MAX_PAGE_STEP) for address in addresses)
         clock.now += 0.1
     raised = admitted * MAX_PAGE_STEP
     assert raised <= HOUSE_UP_BURST + HOUSE_UP_PER_S * 5.0, f"{raised} raised in 5 s"
@@ -759,17 +760,25 @@ def test_a_bucket_pushed_out_before_it_filled_again_hands_its_level_to_the_newco
     assert not budgets.spend("newcomer", 1), "it took the level of the spent bucket it pushed out"
 
 
+def test_two_addresses_of_one_ipv6_64_are_two_browsers() -> None:
+    """Every device of a home network shares its /64: one phone over its rate leaves the others' steps alone."""
+    clock = _Clock()
+    budgets = PeerBudgets(clock=clock)
+    _spend_to_nothing(budgets, "2001:db8:0:1::5")
+    assert budgets.spend("2001:db8:0:1::6", MAX_PAGE_STEP), "its own burst, for a step up"
+    assert budgets.spend("2001:db8:0:1::6", -MAX_PAGE_STEP), "and for a step down"
+
+
 @pytest.mark.parametrize(
     ("first", "second", "shared"),
     [
-        ("2001:db8:0:1::5", "2001:db8:0:1:ffff::6", True),
-        ("2001:db8:0:1::5", "2001:db8:0:2::5", False),
+        ("2001:db8:0:1::5", "2001:0DB8:0000:0001:0000:0000:0000:0005", True),
         ("::ffff:192.0.2.5", "192.0.2.5", True),
         ("192.0.2.5", "192.0.2.6", False),
     ],
 )
-def test_an_ipv6_browser_is_one_bucket_per_64_and_a_mapped_ipv4_its_ipv4(first: str, second: str, shared: bool) -> None:
-    """A host owns a whole /64, so each of its addresses is the same browser to the budget."""
+def test_one_address_in_another_spelling_is_the_same_browser(first: str, second: str, *, shared: bool) -> None:
+    """An IPv6 address in any spelling is one browser; an IPv4 address mapped into IPv6 is its IPv4 address."""
     clock = _Clock()
     budgets = PeerBudgets(clock=clock)
     _spend_to_nothing(budgets, first)
