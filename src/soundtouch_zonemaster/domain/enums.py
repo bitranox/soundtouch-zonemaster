@@ -244,6 +244,8 @@ class SourceName(StrEnum):
 
     LOCAL_INTERNET_RADIO = "LOCAL_INTERNET_RADIO"
     STANDBY = "STANDBY"
+    INVALID_SOURCE = "INVALID_SOURCE"
+    """The box says it has no source: what a selection it could not play leaves behind."""
 
 
 class PlayStatus(StrEnum):

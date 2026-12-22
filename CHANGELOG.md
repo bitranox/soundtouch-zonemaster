@@ -110,6 +110,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A speaker that reports it has no source (`INVALID_SOURCE`) while it plays the house's stream stays in
+  the zone. It was let go, and when it was the last one the station was stopped under it, although it
+  had played on without a break.
 - A number asked for again while the house is still changing to another one is no longer answered
   "already playing". Play on channel 3 and then on 2 again, before 3 had started, left the house on 3
   with 2 remembered; it now ends on 2, from the web page and from a preset key.

@@ -29,6 +29,12 @@ sources themselves: it begins on standby-to-internet-radio, survives further int
 box's OWN station, which is what it names first), and is ended at once by anything else. A box
 woken directly onto AUX is therefore never taken, where it used to be a member for one frame.
 
+**INVALID_SOURCE names no source, so it takes no box out of our stream.** Measured in the house's
+log of 2026-12-21 and 22: three times a box in the zone reported it while it played our stream, and
+each time its transport went on reporting PLAYING, in one case for 13 minutes, until the house
+stopped the stream. Read as "gone elsewhere" it let that box go, and with the last box went the
+station. A box that did go elsewhere names where: another source, a stream of its own, or standby.
+
 Nothing here acts. It answers which speakers should be in the zone; ``ZoneMaster.add_slave`` and
 ``slave_left`` remain the only things that change one.
 """
@@ -130,7 +136,7 @@ class Membership:
             heard = _Heard(last_seen=event.received_at)
             self._heard[event.device_id] = heard
         heard.last_seen = event.received_at
-        if event.source is None:
+        if event.source is None or (event.source == SourceName.INVALID_SOURCE and self._plays_our_stream(heard)):
             return
         heard.pressed_off_at = None
         heard.handed_at = None

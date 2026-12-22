@@ -150,6 +150,31 @@ def test_a_speaker_on_aux_is_not_a_member() -> None:
     assert policy.target_members([speaker()]) == frozenset()
 
 
+def test_a_box_playing_our_stream_that_says_it_has_no_source_stays_a_member() -> None:
+    """Backlog rank 318: a box says INVALID_SOURCE and plays our stream on, for minutes."""
+    clock = FakeClock()
+    policy = _policy(clock)
+    policy.observe(playing(SourceName.LOCAL_INTERNET_RADIO, MASTER, at=clock.t))
+
+    policy.observe(playing(SourceName.INVALID_SOURCE, SPEAKER_ID, at=clock.t))
+    assert policy.target_members([speaker()]) == {SPEAKER_ID}
+
+    policy.observe(playing("AUX", SPEAKER_ID, at=clock.t))
+    assert policy.target_members([speaker()]) == frozenset(), "a source it does name still takes it out"
+
+
+def test_a_box_not_on_our_stream_that_says_it_has_no_source_is_no_member() -> None:
+    """What a selection a box could not play leaves behind, recorded 2026-09-21 outside the zone."""
+    clock = FakeClock()
+    policy = _policy(clock)
+    policy.observe(playing(SourceName.LOCAL_INTERNET_RADIO, SPEAKER_ID, at=clock.t))
+
+    policy.observe(playing(SourceName.INVALID_SOURCE, SPEAKER_ID, at=clock.t))
+
+    assert policy.target_members([speaker()]) == frozenset()
+    assert policy.last_source(SPEAKER_ID) == SourceName.INVALID_SOURCE
+
+
 def test_a_source_nobody_has_measured_keeps_the_speaker_out() -> None:
     """The user's call: a mistake costs a box that stays silent, never music taken from somebody."""
     clock = FakeClock()

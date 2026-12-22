@@ -671,6 +671,26 @@ async def _both_wake(world: World) -> None:
     await eventually(lambda: len(joins(world.hallway)) == 1, "the hallway was taken into the zone")
 
 
+async def test_a_box_that_says_it_has_no_source_ends_no_zone(world: World, tmp_path: Path) -> None:
+    """Backlog rank 318: the last box in the zone said INVALID_SOURCE while it played, and the house
+    stopped the station under it. Then somebody puts that box on AUX, and it is let go."""
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: _said(logs, "zone: Bose Studio joined;"), "the studio joined")
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO, owner=options.device_id))
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=SourceName.INVALID_SOURCE))
+        # The barrier: a second box is taken in, so a pass has decided on the report before it.
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
+        await eventually(lambda: _said(logs, "zone: Bose Hallway joined;"), "the hallway joined after it")
+        assert set(_slaves(service)) == {STUDIO_IP, HALLWAY_IP}
+        assert not _said(logs, "nothing left in the zone"), logs
+
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=AUX))
+        await eventually(lambda: _slaves(service) == (HALLWAY_IP,), "a box that names another source is let go")
+
+
 async def test_a_box_joins_when_it_wakes_and_is_let_go_untouched_when_somebody_takes_it(
     world: World, tmp_path: Path
 ) -> None:
