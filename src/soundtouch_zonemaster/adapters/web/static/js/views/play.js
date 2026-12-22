@@ -19,9 +19,11 @@ const FOLLOWED_BY_MS = [1500, 4000]; // the speakers have taken a pause or a pow
 // A play is laid over a pause the house has answered already, so one that comes to nothing leaves it.
 const PLAY = "play";
 
-let newest = null; // the newest tap that asks the house for something: only its answer is said
+// The newest tap that asks the house for something: only its answer is said. ``asking``, which a play and
+// a step have, takes their "Asking ..." down.
+let newest = null;
 let stepped = 0; // counts every step: what number the house is on after one is the step's answer to say
-let speakerPresses = 0; // counts the presses on single speakers: after one, what a press on the house did is old news
+let speakerPresses = 0; // counts the presses on single speakers: after one, that the house is off is old news
 const ownOffs = new Set(); // the speakers' own "off"s still to be answered, for the power button's next press
 let playCount = 0; // counts every play: a later one is what the house is asked for
 let stopCount = 0; // counts every pause and power off: an older answer changes nothing after one
@@ -102,12 +104,11 @@ export async function step(steps) {
 }
 
 async function dial({ name, asking, ask, wanted }) {
-  const mine = { asking: true };
+  const mine = { asking: say(asking, { stay: true }) };
   const playsSoFar = playCount;
   const stopsSoFar = stopCount;
   const steppedSoFar = stepped;
   newest = mine;
-  say(asking, { stay: true });
   let tell;
   try {
     // Only the house knows how long it may ask stations; a page that has not heard from it yet asks.
@@ -168,10 +169,12 @@ export async function pauseHouse() {
   stopCount += 1;
   drop(openWish(PLAY));
   const wanted = wishPaused();
-  await ask({ request: api.pause, wanted: [wanted], done: "pause.done", nothing: "pause.nothing", stands: () => openPause() === wanted });
+  // A sleeping speaker switched on since ends the pause again; any other press on a speaker leaves it.
+  const stands = () => openPause() === wanted && isPausing();
+  await ask({ request: api.pause, wanted: [wanted], done: "pause.done", nothing: "pause.nothing", stands });
 }
 
-/** A speaker by itself was pressed (views/speakers.js): what a press on the house did is not said over that. */
+/** A speaker by itself was pressed (views/speakers.js): that the house is off is not said over that. */
 export function speakerPressed() {
   speakerPresses += 1;
 }
@@ -195,7 +198,8 @@ export async function allOff() {
   }
   // With nobody left to switch off the house changes nothing, but its pause is over all the same.
   const request = () => goingOn(api.allOff, (answer) => answer.changed || wanted.length === 0);
-  await ask({ request, wanted, done: "off.done", nothing: "off.nothing", beside: [...ownOffs] });
+  const pressesSoFar = speakerPresses;
+  await ask({ request, wanted, done: "off.done", nothing: "off.nothing", stands: () => speakerPresses === pressesSoFar, beside: [...ownOffs] });
 }
 
 function askedAlone(id, off) {
@@ -211,16 +215,20 @@ export const housePowerSpins = (status) => Boolean(status?.speakers.some(allGoin
 
 // Asks the house and settles what was wished: a refusal, and an answer that nothing was changed, take
 // it back. Of two taps only the newest one's answer is said; without words of its own, only a refusal,
-// and no answer once a later press has made it old news (``stands``). Without words, ``wanted`` is one
-// speaker's and is settled as a press on that speaker is. ``beside`` are such askings of the same press:
-// what one of them changed counts, and one refused says so itself, before the house's answer or after
-// it, but not over a later play still being asked. So the answer is said only once all of them are in,
-// and not at all over a refusal (that speaker may still come on) or a later press on a speaker.
+// and no answer once a later press has made it old news (``stands``), but always the house's own refusal:
+// its speakers show as on again. A press with words ends what is still being asked, so that one's
+// "Asking ..." goes with the press: the answer that would replace it may never be said. Without words,
+// ``wanted`` is one speaker's and is settled as a press on that speaker is. ``beside`` are such askings
+// of the same press: what one of them changed counts, and one refused says so itself, before the house's
+// answer or after it, but not over a later play still being asked. So the answer is said only once all of
+// them are in, and not at all over a refusal: that speaker may still come on.
 // Gives what the house changed, null for a refusal.
 async function ask({ request, wanted, done = null, nothing = null, stands = () => true, beside = [] }) {
   const mine = {};
-  if (done) newest = mine;
-  const pressesSoFar = speakerPresses;
+  if (done) {
+    newest?.asking?.();
+    newest = mine;
+  }
   let tell = () => {};
   let outcome = null;
   try {
@@ -239,10 +247,9 @@ async function ask({ request, wanted, done = null, nothing = null, stands = () =
     const others = await Promise.all(beside);
     if (others.includes(null)) tell = () => {};
     else if (others.includes(true)) tell = () => say(t(done));
+    if (!stands()) tell = () => {}; // pressed while they were out
   }
-  // The house's own refusal is said over a press on a speaker: its speakers show as on again.
-  const oldNews = done && (newest !== mine || (outcome !== null && speakerPresses !== pressesSoFar));
-  if (!oldNews) tell();
+  if (!done || newest === mine) tell();
   lookAgain(...FOLLOWED_BY_MS);
   return outcome;
 }

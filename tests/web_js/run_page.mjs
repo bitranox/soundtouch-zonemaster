@@ -2597,11 +2597,13 @@ for (const mode of ["immediate", "spinner"]) {
   }
   scenarios[`offBehindAnOn/withRoom1/${mode}`] = offBehindAnOn(roomsZone(), { changed: true }, true);
   // Room1 is in multiroom, ``comingOn`` (tile numbers) are on their way in, and the house's power button is
-  // pressed. ``answers`` are given in turn: a tile's own "off" by its number, the house's as "house", and
-  // "play", "power" and a tile's "tap" are later presses. Gives the notice standing after each and
-  // the waits then running, and the tiles at the end.
+  // pressed. ``given`` comes in turn after that: the answer to a tile's own request by its number, the house's
+  // to its power button as "house", to a pause as "paused" and to a play as "played"; "play", "power", "pause"
+  // and a tile's "tap" are presses. Gives the notice standing after each and the waits then running, and the
+  // tiles at the end. ``inTurn`` is the same without that first press.
   const OWN_OFF = { taken: { changed: true }, nothing: { changed: false }, refused: new Refusal(503, "busy") };
-  const offAnswered = (comingOn, given) => async () => {
+  const ANSWERS_AT = { house: "/api/v1/off", paused: "/api/v1/pause", played: "/api/v1/play" };
+  const inTurn = (comingOn, given) => async () => {
     const arriving = (index) => (comingOn.includes(index) ? AT_AUX : {});
     const later = await begin(roomsZone());
     house = () => ({ changed: true });
@@ -2613,20 +2615,23 @@ for (const mode of ["immediate", "spinner"]) {
       passTime(1000);
       regions.app.byClass("power")[0].click();
     };
-    power();
-    await settled();
     const notices = [];
     const looks = [];
     for (const [who, answer] of given) {
-      if (who === "play") play("12", "Twelve");
+      if (who === "play") play(...(answer ?? ["12", "Twelve"]));
       else if (who === "power") power();
+      else if (who === "pause") pauseHouse();
       else if (who === "tap") await tapTile(answer);
-      else open.get(who === "house" ? "/api/v1/off" : `/api/v1/speakers/AABBCC0000A${who + 1}/power`).shift()(answer);
+      else open.get(ANSWERS_AT[who] ?? `/api/v1/speakers/AABBCC0000A${who + 1}/power`).shift()(answer);
       await settled();
       notices.push(toast());
       looks.push(later.delays());
     }
     return { notices, looks, tiles: [0, ...comingOn].map((index) => roomLook(index).tile) };
+  };
+  const offAnswered = (comingOn, given) => async () => {
+    const { notices, looks, tiles } = await inTurn(comingOn, [["power"], ...given])();
+    return { notices: notices.slice(1), looks: looks.slice(1), tiles };
   };
   const HOUSE_OFF = ["house", { changed: true }];
   for (const [name, own] of Object.entries(OWN_OFF)) {
@@ -2650,6 +2655,21 @@ for (const mode of ["immediate", "spinner"]) {
     scenarios[`offAnswered/powerAgain/${name}/${mode}`] = offAnswered([1], [HOUSE_OFF, ["power"], ...order]);
   }
   scenarios[`offAnswered/refusedBehindPlay/${mode}`] = offAnswered([1], [HOUSE_OFF, ["play"], [1, refused]]);
+  // A play is still being asked when the power button or a pause ends it, and a speaker is tapped after
+  // that: Room3 sleeps, so its tap ends a pause; Room1 is in multiroom and goes off.
+  for (const [press, stop] of Object.entries({ power: "house", pause: "paused" })) {
+    const begun = [["play"], [press]];
+    const over = ["played", played("stopped", { number: "12", name: "Twelve" })];
+    for (const [name, answer] of Object.entries(OWN_OFF)) {
+      scenarios[`endedPlay/${press}/${name}/${mode}`] = inTurn([], [...begun, ["tap", 2], [stop, answer], over]);
+      scenarios[`endedPlay/${press}/${name}/noTap/${mode}`] = inTurn([], [...begun, [stop, answer], over]);
+    }
+    scenarios[`endedPlay/${press}/playFirst/${mode}`] = inTurn([], [...begun, over, ["tap", 2], [stop, taken]]);
+    scenarios[`endedPlay/${press}/playRefused/${mode}`] = inTurn([], [...begun, ["tap", 2], ["played", refused], [stop, taken]]);
+    scenarios[`endedPlay/${press}/laterPlay/${mode}`] = inTurn([], [...begun, ["tap", 2], ["play", ["13", "Thirteen"]], [stop, taken], over]);
+    scenarios[`endedPlay/${press}/tapRefused/${mode}`] = inTurn([], [...begun, ["tap", 2], [2, refused], [stop, taken], over]);
+  }
+  scenarios[`pauseBesideTap/${mode}`] = inTurn([], [["pause"], ["tap", 0], ["paused", taken]]);
   // The house is going off already when Room2 is tapped on, and the power button is pressed again.
   scenarios[`offTwice/${mode}`] = async () => {
     await begin(roomsZone());

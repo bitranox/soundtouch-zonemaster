@@ -22,8 +22,9 @@ export function notIntegrated() {
 }
 
 // ``stay`` keeps the text until the next one: what the house is still doing has no time of its own.
+// Gives what takes this text down again; it leaves one said since alone.
 export function say(text, { stay = false } = {}) {
-  put(el("div", { class: "toast" }, el("span", { class: "toast-text" }, el("span", { class: "toast-head" }, text))), stay ? null : READ_MS);
+  return put(el("div", { class: "toast" }, el("span", { class: "toast-text" }, el("span", { class: "toast-head" }, text))), stay ? null : READ_MS);
 }
 
 export function sayFailure(error) {
@@ -39,6 +40,9 @@ function put(card, ms) {
     if (mine === showing) replace(region, card);
   }); // a fresh node restarts the entry animation
   if (ms !== null) timer = setTimeout(hide, ms);
+  return () => {
+    if (mine === showing) hide();
+  };
 }
 
 export function hide() {

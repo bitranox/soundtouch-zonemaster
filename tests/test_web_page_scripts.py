@@ -23,6 +23,7 @@ from soundtouch_zonemaster.domain.preferences import PreferenceName, checked
 PAUSED = "The house is paused. Play goes on from here."
 ALL_OFF = "Every speaker in multiroom is switched off."
 NOTHING_TO_SWITCH_OFF = "No speaker is in multiroom. Nothing was switched off."
+NOTHING_TO_PAUSE = "No speaker is in multiroom. Nothing was paused."
 STOPPED = "The house was paused or switched off in the meantime."
 PAUSE: list[str | dict[str, str]] = ["/api/v1/pause", {}]
 OFF: list[str | dict[str, str]] = ["/api/v1/off", {}]
@@ -1346,6 +1347,57 @@ def test_a_second_press_of_the_power_button_does_not_hide_a_speaker_that_refused
 def test_a_speaker_s_refusal_to_go_off_does_not_hide_that_a_later_play_is_asked(tmp_path: Path, mode: str) -> None:
     asking = "Asking Twelve ..."
     assert _run(tmp_path, f"offAnswered/refusedBehindPlay/{mode}")["notices"] == ["", asking, asking]
+
+
+SAID_OF_A_STOP = {
+    "power": {"taken": ALL_OFF, "nothing": NOTHING_TO_SWITCH_OFF, "refused": BUSY},
+    "pause": {"taken": PAUSED, "nothing": NOTHING_TO_PAUSE, "refused": BUSY},
+}
+STOPS = pytest.mark.parametrize("press", ["power", "pause"])
+
+
+@MODES
+@STOPS
+@pytest.mark.parametrize("answer", ["taken", "nothing", "refused"])
+def test_a_play_ended_by_a_stop_is_not_said_to_be_asked_any_more(
+    tmp_path: Path, press: str, answer: str, mode: str
+) -> None:
+    """The power button or a pause ends the play; a tap on a speaker after it leaves the stop's own answer unsaid."""
+    asking = "Asking Twelve ..."
+    said = SAID_OF_A_STOP[press][answer]
+    alone = _run(tmp_path / "alone", f"endedPlay/{press}/{answer}/noTap/{mode}")
+    assert alone["notices"] == [asking, "", said, said]
+    tapped = _run(tmp_path / "tapped", f"endedPlay/{press}/{answer}/{mode}")
+    after = said if answer == "refused" else ""
+    assert tapped["notices"] == [asking, "", "", after, after]
+
+
+@MODES
+@STOPS
+@pytest.mark.parametrize("order", ["playFirst", "playRefused"])
+def test_a_play_ended_by_a_stop_leaves_no_notice_when_it_is_answered_first(
+    tmp_path: Path, press: str, order: str, mode: str
+) -> None:
+    assert _run(tmp_path, f"endedPlay/{press}/{order}/{mode}")["notices"] == ["Asking Twelve ...", "", "", "", ""]
+
+
+@MODES
+@STOPS
+def test_what_was_pressed_after_a_stop_keeps_its_notice(tmp_path: Path, press: str, mode: str) -> None:
+    """The next play is still being asked, or the speaker tapped has refused, when the stop is answered."""
+    later = _run(tmp_path / "play", f"endedPlay/{press}/laterPlay/{mode}")
+    assert later["notices"] == ["Asking Twelve ...", "", "", *["Asking Thirteen ..."] * 3]
+    refused = _run(tmp_path / "refused", f"endedPlay/{press}/tapRefused/{mode}")
+    assert refused["notices"][:4] == ["Asking Twelve ...", "", "", BUSY]
+    # A speaker that stays off ends no pause, so then the house's answer is news again.
+    last = PAUSED if press == "pause" else BUSY
+    assert refused["notices"][4:] == [last, last]
+
+
+@MODES
+def test_a_pause_is_said_also_after_a_speaker_was_switched_off(tmp_path: Path, mode: str) -> None:
+    """Only a sleeping speaker switched on ends a pause: any other press on one leaves the house paused."""
+    assert _run(tmp_path, f"pauseBesideTap/{mode}")["notices"] == ["", "", PAUSED]
 
 
 @MODES
