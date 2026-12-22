@@ -13,6 +13,7 @@ import { sayFailure } from "../toast.js";
 import { pressVolume, slideVolume, speakerLevel, turning, volumeKey } from "../turns.js";
 import { drop, granted, leftAsItIs, speakerKey, speakerWish, spins } from "../wishes.js";
 import { volumeSlider } from "../volume.js";
+import { speakerPressed } from "./play.js";
 
 const REPORTED_BY_MS = [600, 2500]; // a box says what it did a moment after the house answered
 
@@ -43,6 +44,7 @@ export function eachSpeaker(attrs, build, none = null) {
 // asked again.
 async function ask(wanted, request) {
   if (wanted === null) return;
+  speakerPressed();
   try {
     const { changed } = await request();
     (changed ? granted : leftAsItIs)(wanted);

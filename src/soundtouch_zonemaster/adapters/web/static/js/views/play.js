@@ -21,6 +21,8 @@ const PLAY = "play";
 
 let newest = null; // the newest tap that asks the house for something: only its answer is said
 let stepped = 0; // counts every step: what number the house is on after one is the step's answer to say
+let speakerPresses = 0; // counts the presses on single speakers: after one, what a press on the house did is old news
+const ownOffs = new Set(); // the speakers' own "off"s still to be answered, for the power button's next press
 let playCount = 0; // counts every play: a later one is what the house is asked for
 let stopCount = 0; // counts every pause and power off: an older answer changes nothing after one
 
@@ -100,7 +102,7 @@ export async function step(steps) {
 }
 
 async function dial({ name, asking, ask, wanted }) {
-  const mine = {};
+  const mine = { asking: true };
   const playsSoFar = playCount;
   const stopsSoFar = stopCount;
   const steppedSoFar = stepped;
@@ -169,6 +171,11 @@ export async function pauseHouse() {
   await ask({ request: api.pause, wanted: [wanted], done: "pause.done", nothing: "pause.nothing", stands: () => openPause() === wanted });
 }
 
+/** A speaker by itself was pressed (views/speakers.js): what a press on the house did is not said over that. */
+export function speakerPressed() {
+  speakerPresses += 1;
+}
+
 // The power button: every speaker in multiroom goes to standby, each keeping its level; a speaker
 // playing on its own is left alone. Like a pause it ends a play still being asked. The house switches
 // off the speakers that are in multiroom; one that was just pressed on is not yet, so that one is
@@ -181,15 +188,20 @@ export async function allOff() {
   drop(openWish(PLAY));
   const reported = new Set(houseSaid()?.speakers.filter((one) => one.state === "in_multiroom").map((one) => one.id));
   const wanted = [];
-  const alone = [];
   for (const speaker of shown) {
     const off = speakerWish(speaker, "off", "all");
     if (off && reported.has(speaker.id)) wanted.push(off);
-    else if (off) alone.push(ask({ request: () => api.speakerPower(speaker.id, false), wanted: [off] }));
+    else if (off) askedAlone(speaker.id, off);
   }
   // With nobody left to switch off the house changes nothing, but its pause is over all the same.
   const request = () => goingOn(api.allOff, (answer) => answer.changed || wanted.length === 0);
-  await ask({ request, wanted, done: "off.done", nothing: "off.nothing", beside: alone });
+  await ask({ request, wanted, done: "off.done", nothing: "off.nothing", beside: [...ownOffs] });
+}
+
+function askedAlone(id, off) {
+  const asked = ask({ request: () => api.speakerPower(id, false), wanted: [off] });
+  ownOffs.add(asked);
+  asked.then(() => ownOffs.delete(asked));
 }
 
 const allGoingOff = (speaker) => spins(speakerKey(speaker.id), "all");
@@ -202,11 +214,13 @@ export const housePowerSpins = (status) => Boolean(status?.speakers.some(allGoin
 // and no answer once a later press has made it old news (``stands``). Without words, ``wanted`` is one
 // speaker's and is settled as a press on that speaker is. ``beside`` are such askings of the same press:
 // what one of them changed counts, and one refused says so itself, before the house's answer or after
-// it. So the answer is said only once all of them are in, and not at all over a refusal: that speaker
-// may still come on. Gives what the house changed, null for a refusal.
+// it, but not over a later play still being asked. So the answer is said only once all of them are in,
+// and not at all over a refusal (that speaker may still come on) or a later press on a speaker.
+// Gives what the house changed, null for a refusal.
 async function ask({ request, wanted, done = null, nothing = null, stands = () => true, beside = [] }) {
   const mine = {};
   if (done) newest = mine;
+  const pressesSoFar = speakerPresses;
   let tell = () => {};
   let outcome = null;
   try {
@@ -218,7 +232,7 @@ async function ask({ request, wanted, done = null, nothing = null, stands = () =
     if (done && news) tell = () => say(t(changed ? done : nothing));
   } catch (error) {
     const stood = wanted.filter((one) => drop(one)).length > 0;
-    if (done || stood) tell = () => sayFailure(error);
+    if (done || (stood && !newest?.asking)) tell = () => sayFailure(error);
   }
   if (outcome !== null && beside.length > 0) {
     lookAgain(...FOLLOWED_BY_MS); // the speakers follow the house's answer, whatever is still out beside it
@@ -226,7 +240,9 @@ async function ask({ request, wanted, done = null, nothing = null, stands = () =
     if (others.includes(null)) tell = () => {};
     else if (others.includes(true)) tell = () => say(t(done));
   }
-  if (!done || newest === mine) tell();
+  // The house's own refusal is said over a press on a speaker: its speakers show as on again.
+  const oldNews = done && (newest !== mine || (outcome !== null && speakerPresses !== pressesSoFar));
+  if (!oldNews) tell();
   lookAgain(...FOLLOWED_BY_MS);
   return outcome;
 }

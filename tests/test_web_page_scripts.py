@@ -1295,6 +1295,37 @@ def test_a_house_off_is_not_said_over_a_later_play(tmp_path: Path, mode: str) ->
 
 
 @MODES
+def test_a_house_off_is_not_said_over_a_later_press_on_a_speaker(tmp_path: Path, mode: str) -> None:
+    """Room2's own "off" is still out: Room3 is tapped and refuses, or Room2 is tapped on again."""
+    assert _run(tmp_path / "other", f"offAnswered/otherTapped/{mode}")["notices"] == ["", "", BUSY, BUSY]
+
+
+def test_a_house_off_is_not_said_once_a_speaker_of_it_is_on_again(tmp_path: Path) -> None:
+    """With a spinner the tile still reads as on, so there a second tap asks for off once more."""
+    shown = _run(tmp_path, "offAnswered/onAgain/immediate")
+    assert shown["notices"] == ["", "", ""]
+    assert shown["tiles"][1] == ["in_multiroom", "true", False]
+
+
+@MODES
+def test_a_house_that_refuses_to_go_off_says_so_also_after_a_press_on_a_speaker(tmp_path: Path, mode: str) -> None:
+    assert _run(tmp_path, f"offAnswered/houseRefuses/{mode}")["notices"][-1] == BUSY
+
+
+@pytest.mark.parametrize("order", ["refusedFirst", "refusedLast"])
+def test_a_second_press_of_the_power_button_does_not_hide_a_speaker_that_refused(tmp_path: Path, order: str) -> None:
+    """Nobody is left in multiroom, but Room2, asked by the first press, can still come on."""
+    notices = _run(tmp_path, f"offAnswered/powerAgain/{order}/immediate")["notices"]
+    assert notices == ["", "", BUSY if order == "refusedFirst" else "", BUSY]
+
+
+@MODES
+def test_a_speaker_s_refusal_to_go_off_does_not_hide_that_a_later_play_is_asked(tmp_path: Path, mode: str) -> None:
+    asking = "Asking Twelve ..."
+    assert _run(tmp_path, f"offAnswered/refusedBehindPlay/{mode}")["notices"] == ["", asking, asking]
+
+
+@MODES
 def test_a_speaker_on_its_way_on_goes_off_with_the_house(tmp_path: Path, mode: str) -> None:
     """Also when the house is going off already, and beside a speaker that is in multiroom."""
     beside = _run(tmp_path / "beside", f"offBehindAnOn/withRoom1/{mode}")
