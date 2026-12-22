@@ -71,7 +71,8 @@ with exit 2, so a mistyped path cannot answer with a new, empty house.
 | `library shelves`                                   | the style and country shelves with their numbers and station counts; exit 1 before the first library is loaded |
 
 Every command also takes `--json` or `--json-bare` (before the command name) and then prints one
-JSON envelope on stdout; the exit codes are 0 done, 1 the answer is no, 2 it could not run.
+JSON envelope on stdout; the exit codes are 0 done, 1 the answer is no, 2 it could not run. They are
+the same when stdout or stderr is closed (`>&-`), so a caller that wants only the code can do that.
 
 With `-`, a channel list goes through a pipe instead of a file:
 

@@ -91,8 +91,12 @@ class ErrorEnvelope(BaseModel):
 
 
 def has_stdout() -> bool:
-    """Whether this process was started with a standard output; Python holds ``None`` for a closed one."""
-    return sys.stdout is not None
+    """Whether anything written to standard output reaches somebody.
+
+    Python holds ``None`` for one closed at the start (``>&-``), and while a command runs a
+    ``ClosedStream`` stands there instead, which is not writable.
+    """
+    return sys.stdout is not None and sys.stdout.writable()
 
 
 def report_failure(exc: Exception, *, command: str, mode: OutputMode) -> None:

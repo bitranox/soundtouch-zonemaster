@@ -76,13 +76,15 @@ def run_cli(command: ClickCommand, *, argv: Sequence[str] | None, prog_name: str
     machine = [flag for flag in MACHINE_FLAGS if flag in given]
 
     def handler(exc: BaseException) -> int:
-        if machine and isinstance(exc, click.UsageError):
+        # Without a standard output (``>&-``) there is nowhere for an envelope, so stderr says it in prose.
+        stdout = sys.stdout
+        if machine and stdout is not None and stdout.writable() and isinstance(exc, click.UsageError):
             envelope = {"ok": False, "command": prog_name, "error": type(exc).__name__, "message": exc.format_message()}
             bare = "--json-bare" in machine
             text = json.dumps(
                 envelope, ensure_ascii=False, indent=None if bare else 2, separators=(",", ":") if bare else None
             )
-            sys.stdout.write(text + "\n")
+            stdout.write(text + "\n")
             return exc.exit_code
         return lib_cli_exit_tools.handle_cli_exception(exc, signal_specs=lib_cli_exit_tools.default_signal_specs())
 

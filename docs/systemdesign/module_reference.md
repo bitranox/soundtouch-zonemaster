@@ -126,6 +126,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
 - `src/soundtouch_zonemaster/adapters/logging/narration.py`  -  LogRouting and log: the log callable every part is handed
 - `src/soundtouch_zonemaster/adapters/cli/`  -  The boundary both commands share, and each command's own module:
   - `typed_click.py`  -  The typed rich-click facade
+  - `closed_streams.py`  -  A stream that keeps nothing, put where the process was started without a stdout or stderr (`>&-`) for as long as a command runs, so the work and its exit code do not depend on it
   - `envelope.py`  -  The JSON envelope both commands print: {ok, command, data}, its refusal shape
   - `boundary.py`  -  parse_service_options: argv + config layers -> one validated ServiceOptions
   - `context.py`  -  The run context handed to, not built by, a command body
@@ -269,7 +270,8 @@ re-runs the three analysis instruments and requires their recorded output byte f
 
 Format-independent: `--json`/`--json-bare` change the bytes, not the code. A click USAGE error
 (a missing or bad option) exits 2 as well, and with either flag on argv it is the refusal envelope
-on stdout; without one it is click's prose on stderr.
+on stdout; without one it is click's prose on stderr. A closed stdout or stderr (`>&-`, `2>&-`) does
+not change the code either; a refusal that has no stdout for its envelope is said on stderr.
 
 ---
 

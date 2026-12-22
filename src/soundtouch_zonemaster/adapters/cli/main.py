@@ -18,6 +18,7 @@ runs at all.
 from typing import TYPE_CHECKING
 
 from ..logging.narration import LogRouting
+from .closed_streams import closed_streams_filled
 from .typed_click import run_cli
 
 if TYPE_CHECKING:
@@ -69,8 +70,12 @@ def run(command: click.Command, *, services: object, prog_name: str) -> int:
     The narration routing is reset afterwards because it is process-wide state a command sets from
     its flags: a test that runs one command in machine mode and the next in prose would otherwise
     find the second one still writing to stderr.
+
+    A stream the process was started without is filled here, for every command of both programs, so
+    the work and its exit code do not depend on whether anybody reads the output.
     """
     try:
-        return run_cli(_WithServices(command, services), argv=None, prog_name=prog_name)
+        with closed_streams_filled():
+            return run_cli(_WithServices(command, services), argv=None, prog_name=prog_name)
     finally:
         LogRouting.to_stderr = False

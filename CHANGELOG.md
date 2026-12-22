@@ -114,6 +114,10 @@ All notable changes to this project are documented here. The format follows
 - `channels import` reads its document before it takes the database's writer lock, also when it is
   given a path. A FIFO or a file on a slow share held the lock while it was read, and a service
   starting meanwhile was refused.
+- Both commands do their work when they are started without a standard output or a standard error
+  (`>&-`, `2>&-`) and exit with that work's code. `--json switch off` and `--json channels import` did
+  the work and then crashed with exit 1, which means "the answer is no", and `channels import` crashed
+  before it. A refusal in JSON mode goes to stderr when there is no stdout.
 - A library station passed over because its stored address cannot be played is named in the log like
   the ones that gave no audio.
 - A failure while the remembered library number is asked again, or while a library station is handed
