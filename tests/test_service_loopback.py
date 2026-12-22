@@ -84,6 +84,7 @@ from soundtouch_zonemaster.application.zone_service.constants import (
     PORTS_BUSY_RETRY_S,
 )
 from soundtouch_zonemaster.application.zone_service.page import MAX_PAGE_DIALS, PAGE_READ_BOUND_S
+from soundtouch_zonemaster.application.zone_service.pause import IDLE_LOOK_FLOOR_S
 from soundtouch_zonemaster.application.zone_service.service import ZoneService
 from soundtouch_zonemaster.application.zone_service.speakers import PAGE_ASK_BOUND_S
 from soundtouch_zonemaster.application.zone_service.zone import POWER_ON_CHECK_S, STAND_DOWN_SAVE_S
@@ -11381,6 +11382,100 @@ async def test_an_own_channel_that_ran_out_switches_every_box_in_multiroom_off(w
             fake.status_lines = RAN_OUT_WITH_5
 
             await eventually(lambda: _slaves(service) == (), "both were released", timeout=5.0)
+
+
+async def test_a_file_step_and_the_idle_look_never_talk_to_mpd_at_once(world: World, tmp_path: Path) -> None:
+    """Backlog rank 244: every exchange with MPD goes through the one MPD lock.
+
+    A step held the pass's lock only, and the idle watch the MPD lock only, so with MPD slow to
+    answer the step's ``status`` the watch's own ``status`` went out on the same connection: its
+    read raised 'readuntil() called while another coroutine is already waiting', and that ended
+    the watch and with it the whole service.
+    """
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = replace(_radio_and_mpd(world, tmp_path, fake), idle_off_min=1.0)
+        logs: list[str] = []
+        released = asyncio.Event()
+        async with _running(options, logs, idle_minute_s=_SHORT_MINUTE_S) as service:
+            await _on_the_mpd_channel(world, service)
+            fake.held["status"] = released
+            asked = fake.seen.count("status")
+            await _tap_key(STUDIO_IP, KeyName.NEXT_TRACK)
+            await eventually(lambda: fake.seen.count("status") > asked, "the step asked mpd where it is")
+            # Past one look of the idle watch (one a second at an idle time of one short minute).
+            await asyncio.sleep(2.5 * IDLE_LOOK_FLOOR_S)
+            released.set()
+            await eventually(lambda: "play 3" in fake.seen, "the step went on to the next file")
+            await asyncio.sleep(2.5 * IDLE_LOOK_FLOOR_S)
+            assert len(_slaves(service)) == 2, "the house plays on"
+        assert not any("readuntil" in line for line in logs), logs
+
+
+async def test_a_switch_off_while_mpd_loads_a_dialled_channel_plays_nothing_afterwards(
+    world: World, tmp_path: Path
+) -> None:
+    """Backlog rank 244: the stand-down waits for the start's MPD half, and the start gives up.
+
+    The stand-down talked to MPD without the MPD lock: it closed the connection under a dialled
+    start still loading, and that start then went on to play() on the master the stand-down had
+    just stopped - fetching a station for nobody until the service ended.
+    """
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _radio_and_mpd(world, tmp_path, fake)
+        logs: list[str] = []
+        released = asyncio.Event()
+        fake.held['load "hoerbuecher"'] = released
+        async with _running(options, logs) as service:
+            await _both_wake(world)
+            await _press_preset(world.studio, STUDIO_ID, 1)
+            await _press_preset(world.studio, STUDIO_ID, 2)
+            await eventually(lambda: 'load "hoerbuecher"' in fake.seen, "mpd was asked for the book")
+            _flip(options, on=False)
+            # Past the switch watch's poll, inside the stand-down's wait for MPD.
+            await asyncio.sleep(2.5)
+            released.set()
+            await eventually(lambda: _slaves(service) == (), "the house stood down")
+            await asyncio.sleep(1.0)
+            assert not [line for line in world.fetches if "c=12" in line], "a station was fetched for nobody"
+            assert service.master is None
+        assert fake.hung_up_by_client >= 1, "and the stand-down closed mpd's connection once it had it"
+
+
+async def test_a_start_overtaken_while_mpd_says_where_it_was_loads_nothing(world: World, tmp_path: Path) -> None:
+    """Backlog rank 244: a start asks its token again between remembering the place and loading.
+
+    Overtaken while MPD answered where the book had got to, a start used to load its own channel
+    anyway, only for the later start to load another over it - a wasted load, and the rewind it
+    costs the place.
+    """
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _with_mpd(_options(world, tmp_path, seed=True, dial_window_s=0.5), fake)
+        one_output = f"{world.station_url}?c=mpd"
+        _save_channels(
+            options,
+            ChannelList(
+                channels=(
+                    Channel(number="1", name="One", kind=ChannelKind.RADIO, url=f"{world.station_url}?c=1"),
+                    Channel(number="2", name="Hoerbuecher", kind=ChannelKind.MPD, url=one_output, mpd_entry="books"),
+                    Channel(number="3", name="Kindermusik", kind=ChannelKind.MPD, url=one_output, mpd_entry="kids"),
+                )
+            ),
+        )
+        logs: list[str] = []
+        async with _running(options, logs) as service:
+            await _both_wake(world)
+            await _press_preset(world.studio, STUDIO_ID, 2)
+            await eventually(lambda: _station_name(service) == "Hoerbuecher", "the house is on the first book")
+            released = asyncio.Event()
+            fake.held["status"] = released
+            asked = fake.seen.count("status")
+            await _press_preset(world.studio, STUDIO_ID, 3)
+            await eventually(lambda: fake.seen.count("status") > asked, "the start asked where the book had got to")
+            await _press_preset(world.studio, STUDIO_ID, 1)
+            await eventually(lambda: _said(logs, "dialled 1: One"), "the later number was booked")
+            released.set()
+            await eventually(lambda: _station_name(service) == "One", "the house is on the later number")
+            assert 'load "kids"' not in fake.seen, fake.seen
 
 
 async def test_an_idle_time_of_zero_never_switches_anybody_off(world: World, tmp_path: Path) -> None:

@@ -669,17 +669,21 @@ class ZoneReconcile(VolumeGuard):
         its own), and this one awaits MPD before ``play`` takes its generation, so without an order
         a second number dialled while MPD answered the first could reach ``play`` first and the
         EARLIER press would win the zone while ``_channel`` named the later one. So each start takes
-        a token before its first suspension, holds ``_mpd_starts`` across the MPD half, and gives up
+        a token before its first suspension, holds ``_mpd_lock`` across the MPD half, and gives up
         on finding a later token - on entering the lock (it never touches MPD) or after MPD has
         answered (the later start loads MPD after it). A radio channel goes through the same token,
         because it overtakes an MPD channel and is overtaken by one alike.
         """
         self._starts_asked += 1
         mine = self._starts_asked
-        async with self._mpd_starts:
+        async with self._mpd_lock:
             if mine != self._starts_asked:
                 return
             await self._remember_where_mpd_is()
+            # Asked again before the load: a start overtaken while MPD said where it was must not
+            # load a channel the later start replaces, costing the book's place a rewind.
+            if mine != self._starts_asked:
+                return
             if channel.kind is ChannelKind.MPD:
                 await self._put_mpd_on(channel)
             if mine != self._starts_asked:
@@ -790,9 +794,9 @@ class ZoneReconcile(VolumeGuard):
     ) -> PlayOutcome:
         """Move by whole files INSIDE an MPD channel, which is what next and previous mean there; say how it went.
 
-        Called with the pass's lock held, exactly like :meth:`_put_mpd_on`, because both speak on
-        the one connection this service keeps and two coroutines writing to it would interleave
-        their commands into something MPD reads as neither.
+        Called with the pass's lock held, and talks to MPD under ``_mpd_lock`` like every other
+        exchange: the one connection this service keeps cannot carry two coroutines' commands at
+        once, and a channel start or the idle watch does not hold the pass's lock (rank 244).
 
         The entry is worked out here and NAMED (``play N``), never left to MPD's ``next`` and
         ``previous``: those stop at the end of the queue when ``repeat`` is off, and a press past
@@ -811,6 +815,13 @@ class ZoneReconcile(VolumeGuard):
         ``only_to_another`` is the web page: a channel with one entry wraps onto the entry playing,
         and the page says there is nothing to step to where a key starts that entry over.
         """
+        async with self._mpd_lock:
+            return await self._step_in_mpd(channel, steps, by_directory=by_directory, only_to_another=only_to_another)
+
+    async def _step_in_mpd(
+        self, channel: Channel, steps: int, *, by_directory: bool, only_to_another: bool
+    ) -> PlayOutcome:
+        """The exchange of :meth:`_step_inside_the_channel`, with ``_mpd_lock`` held."""
         if self._mpd_channel is None:
             self.log("mpd", f"channel {channel.number}: nothing has reached mpd yet, so there is no file to step")
             return PlayOutcome.NOT_READY
@@ -956,20 +967,11 @@ class ZoneReconcile(VolumeGuard):
         self._paused_at = None
         self._quiet_since = None
         self._mpd_paused = None
-        try:
-            await self._remember_where_mpd_is(save_within_s=STAND_DOWN_SAVE_S)
-        except StoreError as exc:
-            self.log(ERROR_KIND, f"could not remember where mpd was, so the house dissolves without it: {exc}")
-        except TimeoutError:
-            self.log(
-                ERROR_KIND,
-                f"could not remember where mpd was within {STAND_DOWN_SAVE_S:g} s, so the house dissolves "
-                "without waiting for it; the write stays queued",
-            )
-        # Right after the last thing that asks MPD anything. Left open, the connection outlives
-        # the service holding it until a garbage collection reaches it, and through an evening
-        # with the switch off it is a socket MPD drops after its own idle timeout anyway.
-        await self._forget_the_mpd_connection()
+        if self.master is not None or self._standing_down is not None:
+            # A start still in its MPD half was handed the master this stand-down stops: it gives
+            # up at its next token check rather than play() on it and fetch for nobody (rank 244).
+            self._starts_asked += 1
+        await self._let_mpd_go()
         await self._stop_fading()
         await self._stop_house_writes()
         master, self.master = self.master, None
@@ -986,6 +988,43 @@ class ZoneReconcile(VolumeGuard):
         await going.dissolve()
         await going.stop()
         self._standing_down = None
+
+    async def _let_mpd_go(self) -> None:
+        """Write down where MPD had got to and close its connection, under ``_mpd_lock``.
+
+        The lock is waited for at most ``MPD_TIMEOUT_S``: a start in its MPD half gives up at its
+        next token check, and one exchange of it is bounded by that much. Not got within it, MPD
+        is left as it is - asking it, or closing the connection, under a start still reading it
+        would break that start - and the next stand-down (every pass with the switch off) tries
+        again. On the way out the starts are cancelled first, so the lock is free there.
+        """
+        try:
+            async with asyncio.timeout(MPD_TIMEOUT_S):
+                await self._mpd_lock.acquire()
+        except TimeoutError:
+            self.log("mpd", f"a channel start held mpd for {MPD_TIMEOUT_S:g} s; standing down without asking it")
+            return
+        try:
+            await self._remember_where_mpd_is_for_the_stand_down()
+            # Right after the last thing that asks MPD anything. Left open, the connection outlives
+            # the service holding it until a garbage collection reaches it, and through an evening
+            # with the switch off it is a socket MPD drops after its own idle timeout anyway.
+            await self._forget_the_mpd_connection()
+        finally:
+            self._mpd_lock.release()
+
+    async def _remember_where_mpd_is_for_the_stand_down(self) -> None:
+        """Best-effort: a store that cannot be written must not keep the zone from being let go."""
+        try:
+            await self._remember_where_mpd_is(save_within_s=STAND_DOWN_SAVE_S)
+        except StoreError as exc:
+            self.log(ERROR_KIND, f"could not remember where mpd was, so the house dissolves without it: {exc}")
+        except TimeoutError:
+            self.log(
+                ERROR_KIND,
+                f"could not remember where mpd was within {STAND_DOWN_SAVE_S:g} s, so the house dissolves "
+                "without waiting for it; the write stays queued",
+            )
 
     def _power_for_the_page(self, device_id: str) -> SpeakerPower:
         """What the page shows and decides on: the box's last word, or the house's press it has not answered yet.

@@ -321,12 +321,14 @@ class ServiceState:
 
         A start that finds the count moved on has been overtaken by a later one, and gives up
         rather than load MPD or take the zone after it (``ZoneReconcile._start_the_channel``)."""
-        self._mpd_starts = asyncio.Lock()
-        """Held across the MPD half of a channel start, so two starts never talk to MPD at once.
+        self._mpd_lock = asyncio.Lock()
+        """Held across EVERY exchange with MPD: a channel start's MPD half, a file step, the pause,
+        the idle watch and the stand-down. Taken inside the pass's lock where both are held.
 
-        There is one control connection, and every MPD channel names the one ``httpd`` url: two
-        loads interleaved on it, or landing in the wrong order, leave the zone carrying one
-        channel's playlist under another's name."""
+        There is one control connection: two coroutines reading it at once fail with 'readuntil()
+        called while another coroutine is already waiting' (rank 244), and two loads interleaved
+        on it, or landing in the wrong order, leave the zone carrying one channel's playlist under
+        another's name, since every MPD channel names the one ``httpd`` url."""
         self._starting: set[asyncio.Task[object]] = set()
         """Channel starts and library dials running on their own, so a gesture never waits behind one.
 

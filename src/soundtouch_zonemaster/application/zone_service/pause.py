@@ -142,7 +142,7 @@ class HousePause(PreferenceBook):
         it counts as not ended: switching the speakers off is the one outcome a wrong guess makes
         somebody notice.
         """
-        async with self._mpd_starts:
+        async with self._mpd_lock:
             if self._mpd_channel is None or self._mpd_paused is not None:
                 return False
             try:
@@ -187,10 +187,10 @@ class HousePause(PreferenceBook):
         """Write down where the MPD channel has got to, then pause MPD there.
 
         The channel MPD holds, not the one recorded as on air: a start still in flight holds
-        ``_mpd_starts`` until MPD has taken its channel, and only then is that the one to pause. A
+        ``_mpd_lock`` until MPD has taken its channel, and only then is that the one to pause. A
         place that cannot be saved is still kept in memory, which is what the end of the pause reads.
         """
-        async with self._mpd_starts:
+        async with self._mpd_lock:
             number = self._mpd_channel
             if number is None:
                 return
@@ -226,7 +226,7 @@ class HousePause(PreferenceBook):
 
     async def _resume_mpd(self, number: str) -> None:
         """MPD back at its place in that channel, less the rewind, and playing."""
-        async with self._mpd_starts:
+        async with self._mpd_lock:
             if self._mpd_channel != number:
                 return
             try:
