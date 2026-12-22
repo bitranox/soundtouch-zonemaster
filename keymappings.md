@@ -275,9 +275,10 @@ keys are that room's own again.
   steps than the boxes that heard them have kept: turn the house up by 20 and then the one box playing
   down by 14 on its own, and a box that was off comes on 6 louder. When several boxes heard the steps,
   the one that kept the most decides, and a box that joined in between counts from its join. A step cut
-  off at 0 or 100 counts whole, because nobody took it back. After a restart of the service the steps
-  missed before it count in full, because nobody knows any more what became of them; the steps after
-  it are compared as always.
+  off at 0 or 100 counts whole, because nobody took it back. A box the service cannot hear any more
+  counts with the last level known of it. Where nothing is known to compare with, the steps count in
+  full, and the log line of the join says so: those missed before a restart of the service, and those
+  made while the level of every box that heard them was unknown. Later steps are compared as always.
 - **A box out of multiroom takes nothing.** It left the house on purpose.
 - **A box still fading in when you turn the house** ends its fade at the moved level.
 

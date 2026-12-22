@@ -3765,6 +3765,86 @@ async def test_the_steps_are_taken_back_only_when_every_box_that_heard_them_was_
         assert await _comes_in(options, world.hallway, HALLWAY_ID) == joins_at
 
 
+async def _up_with_the_house_and_down_alone(service: ZoneService, box: FakeSpeaker, device_id: str) -> None:
+    """The house up by ten four times from the page, and this box alone down again as often."""
+    stood = box.volume
+    for level in range(stood + 10, stood + 41, 10):
+        assert service.turn(10, asked_by=PEER)
+        await eventually(lambda level=level: box.volume == level, f"the house at {level}")
+    for level in range(stood + 30, stood - 1, -10):
+        service.speaker_turn(device_id, -10, asked_by=PEER)
+        await eventually(lambda level=level: box.volume == level, f"{device_id} alone at {level}")
+
+
+@pytest.mark.parametrize("comes_back", [False, True], ids=["gone", "back"])
+async def test_a_box_that_heard_the_steps_counts_though_its_channel_was_lost(
+    world: World, tmp_path: Path, comes_back: bool
+) -> None:
+    """The studio took back all forty but the six its own knob gave it, and went off; then nobody could hear it."""
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    world.hallway.volume = 14
+    async with _running_counted(options, logs) as service:
+        assert await _comes_in(options, world.studio, STUDIO_ID) == 30
+        await _up_with_the_house_and_down_alone(service, world.studio, STUDIO_ID)
+        await eventually(lambda: _box_is_quiet(options, world.studio), "every write to the studio is done")
+        await world.studio.turn_the_knob(36)
+        await eventually(lambda: service.level_known(STUDIO_ID) == 36, "and somebody turned it up by six")
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=SourceName.STANDBY))
+        await eventually(lambda: _slaves(service) == (), "the studio is off")
+        await world.studio.cut_the_channel()
+        await eventually(lambda: not service.can_hear(STUDIO_ID), "nobody hears the studio")
+        if comes_back:
+            await world.studio.mend_the_channel()
+            await eventually(lambda: service.can_hear(STUDIO_ID), "the studio is heard again")
+        assert service.level_known(STUDIO_ID) is None, "and nobody knows its level now"
+
+        assert await _comes_in(options, world.hallway, HALLWAY_ID) == 20
+    assert _said(logs, "missed +40 of house volume while it was off, of which the others kept +6: 14 to 20"), logs
+
+
+async def test_steps_made_while_a_playing_box_is_not_heard_are_compared_too(world: World, tmp_path: Path) -> None:
+    """The page moves a box whose channel is down like any other: up by forty, and thirty of them back alone."""
+    options = _options(world, tmp_path)
+    world.hallway.volume = 14
+    async with _running_counted(options, []) as service:
+        assert await _comes_in(options, world.studio, STUDIO_ID) == 30
+        await world.studio.cut_the_channel()
+        await eventually(lambda: not service.can_hear(STUDIO_ID), "nobody hears the studio")
+        await _up_with_the_house_and_down_alone(service, world.studio, STUDIO_ID)
+        service.speaker_turn(STUDIO_ID, 10, asked_by=PEER)
+        await eventually(lambda: world.studio.volume == 40, "ten of the forty are left")
+
+        assert await _comes_in(options, world.hallway, HALLWAY_ID) == 24
+
+
+async def test_a_step_never_starts_from_a_level_from_before_the_channel_was_lost(world: World, tmp_path: Path) -> None:
+    """Turned by hand to 50 while nobody heard it: the house step asks the box, and goes on from there."""
+    options = _options(world, tmp_path)
+    async with _running_counted(options, []) as service:
+        assert await _comes_in(options, world.studio, STUDIO_ID) == 30
+        await world.studio.cut_the_channel()
+        await eventually(lambda: not service.can_hear(STUDIO_ID), "nobody hears the studio")
+        world.studio.volume = 50
+        assert service.turn(10, asked_by=PEER)
+        await eventually(lambda: world.studio.volume != 50, "the house stepped")
+        assert world.studio.volume == 60
+
+
+async def test_steps_nobody_can_compare_count_in_full_and_the_log_says_so(world: World, tmp_path: Path) -> None:
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    world.hallway.volume = 14
+    _save_state(options, ZoneState(owed_volume={HALLWAY_ID: 10}))
+    async with _running(options, logs):
+        assert await _comes_in(options, world.hallway, HALLWAY_ID) == 24
+    assert _said(
+        logs,
+        "missed +10 of house volume while it was off, counted in full because it is not known "
+        "what the others kept of it: 14 to 24",
+    ), logs
+
+
 async def test_a_box_owed_below_zero_joins_silent_and_is_not_faded(world: World, tmp_path: Path) -> None:
     """The house was turned right down while this box was off. It joins at zero, where the house is,
     rather than at a level it could not have been stepped to."""

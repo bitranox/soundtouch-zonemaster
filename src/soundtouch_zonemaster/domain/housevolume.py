@@ -162,6 +162,10 @@ class MissedSteps:
         }
         return kept_of(owed.get(device_id, 0), then=without, now=now)
 
+    def can_compare(self, device_id: str, *, levels: Mapping[str, int]) -> bool:
+        """Whether any box that heard this one's missed steps says what became of them. If not, they count in full."""
+        return any(box in levels for box in self._without.get(device_id, {}))
+
     def stepped(
         self,
         step: int,
@@ -222,6 +226,8 @@ class HouseVolume:
         """Boxes whose notification channel is down: what becomes of their level, nobody tells us."""
         self._unheard_since_write: set[str] = set()
         """Boxes that could not be heard at some moment since our last write to them was sent."""
+        self._last_known: dict[str, int] = {}
+        """The newest level known of a box whose level is not known now (:meth:`last_known`)."""
 
     def channel_lost(self, device_id: str) -> None:
         """Nobody hears this box now, and a hand may turn it: its level is not known any more.
@@ -247,7 +253,8 @@ class HouseVolume:
 
     def _forget_the_level(self, device_id: str) -> None:
         self._unheard_since_write.add(device_id)
-        self._levels.pop(device_id, None)
+        if device_id in self._levels:
+            self._last_known[device_id] = self._levels.pop(device_id)
         self._heard.pop(device_id, None)
 
     def open(self, device_id: str, *, at: float) -> None:
@@ -266,6 +273,14 @@ class HouseVolume:
     def level_of(self, device_id: str) -> int | None:
         """The level a box last reported or was set to, or nothing while neither was heard."""
         return self._levels.get(device_id)
+
+    def last_known(self, device_id: str) -> int | None:
+        """The level of a box, or the newest one there was while it is not known: heard, or taken from us.
+
+        Only for judging what a box kept of the house's steps. A hand may have turned it since, so no
+        step starts from this and nothing shows it.
+        """
+        return self._levels.get(device_id, self._last_known.get(device_id))
 
     def writing(self, device_id: str, level: int, *, at: float) -> None:
         """We are about to set this box. Said BEFORE the write, whose report can overtake its answer.
@@ -302,6 +317,7 @@ class HouseVolume:
         Known only when the box could be heard all the while: else a hand may have turned it since.
         Nor when its report came before its answer, for a hand reported after that is newer.
         """
+        self._last_known[device_id] = level
         if self.heard_since_our_write(device_id) and device_id not in self._reported_before_the_answer:
             self._levels[device_id] = level
 
