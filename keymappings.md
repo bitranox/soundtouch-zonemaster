@@ -99,8 +99,8 @@ channel.
 
 The station is listened to BEFORE the zone switches to it: the house reads at most 64 KiB of it and
 needs a real MP3 or AAC frame within `library.no_audio_s` (5 s). A station that gives none is passed
-over for the next stations of the same shelf, at most `library.fallback_tries` (3) of them; when none
-answers, the zone stays on what it was playing and the log says so. The house remembers the number
+over for further stations of the same shelf, at most `library.fallback_tries` (3) of them: backwards
+when a previous led to it, forwards for a next and for a dialled number. When none answers, the zone stays on what it was playing and the log says so. The house remembers the number
 that was DIALLED and plays the station under its permanent number, so a short rank and that
 station's own number count as the same channel.
 
@@ -110,9 +110,10 @@ Two outcomes are deliberately nothing at all, so that a mistyped number is harml
 - Dialling the channel that is already playing does nothing. It is compared by channel NUMBER, so
   moving between two MPD channels (which share one stream address) is a real change.
 
-A box that is out of multiroom still reaches every channel in the list, including the ones past the
-six its own keys can hold. One limit: MPD has a single output, so an MPD channel dialled at a box
-that is out plays whatever MPD is playing for the house, not that channel's playlist.
+A box that is out of multiroom still reaches every radio channel in the list, including the ones past
+the six its own keys can hold, and the station library. An MPD channel dialled there is refused: MPD
+has a single output, which plays for the whole house. The log says so in one line, the box plays on
+what it was playing, and a library station it is still asking for is not given up.
 
 ### Holding a preset key: the speaker's own meaning
 
@@ -120,7 +121,9 @@ Holding a preset key for about two seconds makes the speaker's firmware STORE wh
 into that preset. The master cannot see the hold and reads it as an ordinary tap of that digit.
 Measured on real boxes, a store has also emptied or rewritten a different preset slot on the same
 box, with no rule that fits every case. The house's channel list is seeded from a box's presets on
-first start, so avoid holding preset keys on a box whose presets you care about.
+first start, so avoid holding preset keys on a box whose presets you care about. After a store the
+box sends its whole preset list; that is no press and dials nothing, and the log says that the list
+changed.
 
 ## Next and previous
 
@@ -145,6 +148,8 @@ Consequences worth knowing:
   channel. That holds for a channel whose `end` is `stop` too: `stop` is only for the end the
   playlist reaches by itself (see [The end of an MPD channel](#the-end-of-an-mpd-channel)).
 - Stepping through radio channels can land on an MPD channel, and from there the keys page files.
+- A step on an MPD channel waits at most about 2 seconds for an MPD that is busy, for example with a
+  channel start it does not answer. It is then not carried out, and the log says so.
 - Stepping needs at least two channels in the rotation; with fewer the log says there is nowhere to
   step to.
 - Stepping from a channel that was taken out of the rotation goes to its neighbours in the rotation,
@@ -184,7 +189,8 @@ restarted in between still has the old place.
 An MPD channel names either a stored playlist (`mpd_entry`) or a directory (`mpd_directory`), never
 both. A directory is a path under MPD's music directory, for example
 `"mpd_directory": "audiobooks/Author Two/Book Two"`, and the channel plays every file under it,
-subdirectories included, in this order:
+subdirectories included, except video files (`.mp4`, `.m4v`, `.mkv`, `.avi`, `.mov`, `.webm`), in this
+order:
 
 - On every level, the files of that level first, then its subdirectories, each played to its end
   before the next one starts. So `Buch/01.mp3`, `Buch/02.mp3`, then `Buch/Bonus/01.mp3`.
@@ -193,10 +199,12 @@ subdirectories included, in this order:
 
 The place a directory channel was left is remembered by the FILE'S NAME, so adding a file to the
 directory does not move the house into another chapter. If the file itself is gone, the channel
-starts at the same position in the list, from the beginning of the file now there.
+starts at the same position in the list, from the beginning of the file now there. A place inside a
+video file, which the channel leaves out, goes on with the first file that plays after that video,
+or from the top when there is none.
 
-A directory MPD does not have, or one with nothing MPD can play in it, is said by name in the log,
-and the channel is silent.
+A directory MPD does not have, one with nothing MPD can play in it, or one that holds only video
+files is said by name in the log, and the channel is silent.
 
 ## Thumbs up and thumbs down
 

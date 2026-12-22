@@ -29,7 +29,8 @@ a number plays now. Which music style sits on which style shelf is set by `style
 [data repo](https://github.com/bitranox/soundtouch-zonemaster-stations); the country numbers are
 given at the house's first library update. `library shelves` lists both kinds of shelf with their
 numbers. A library station is listened to before the house switches to it; one that gives no sound
-within 5 s is passed over for the next station of its shelf.
+within 5 s is passed over for another station of its shelf: the one before it when Previous led
+there, the one after it for Next and for a dialled number.
 
 A dialled number switches the WHOLE house. A number no channel has, or the channel already
 playing, does nothing. At a speaker in standby, a preset key wakes it: it joins what the house is
@@ -37,7 +38,8 @@ playing, or chooses the channel when nothing plays yet.
 
 **Do not hold a preset key.** About 2 s down makes the speaker's own firmware store what is playing
 into that preset, and on real speakers this has also emptied or rewritten another preset slot. The
-house reads the hold as an ordinary tap of that digit.
+house reads the hold as an ordinary tap of that digit. The changed preset list the speaker sends
+afterwards dials nothing; the log names it.
 
 ## Next and previous
 
@@ -49,7 +51,8 @@ house reads the hold as an ordinary tap of that digit.
 
 Taps inside one pause add up: three taps of next jump three ahead, next then previous does nothing.
 Every list wraps at both ends. On an MPD channel, next and previous never leave the channel: dial a
-number to leave it.
+number to leave it. While MPD does not answer, for example in the middle of a channel start, a step
+pressed is given up after about 2 seconds, and the log says so.
 
 ## Thumbs up and thumbs down
 
@@ -64,7 +67,9 @@ its number and can still be dialled. A library station has no rotation, so a hel
 changes nothing.
 
 A speaker taken **out of multiroom** leaves the group and plays the same channel on its own; its
-preset keys then dial for that room alone. Its thumbs no longer reach the house, so the way back is
+preset keys then dial for that room alone. An MPD channel cannot be dialled there: MPD plays one
+thing for the whole house, so the number is refused, the log says why, and the room plays on what it
+was playing. Its thumbs no longer reach the house, so the way back is
 to **switch it off and on again**: a speaker switched on is in multiroom again.
 
 ## Volume, mute, power and source

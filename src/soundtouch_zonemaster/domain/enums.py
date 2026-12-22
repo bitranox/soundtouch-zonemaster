@@ -181,7 +181,7 @@ class FrameKind(StrEnum):
     ``nowSelectionUpdated`` is the only frame whose ``<preset id>`` names a SELECTION. A
     ``presetsUpdated`` frame carries ``<preset id>`` elements too - the box's whole list, beginning
     at 1, sent when a held preset stores the playing station - so a preset id read off any frame
-    turned a held preset into a digit 1 nobody pressed (backlog rank 174).
+    turned a held preset into a digit 1 nobody pressed.
     """
 
     USER_ACTIVITY_UPDATE = "userActivityUpdate"

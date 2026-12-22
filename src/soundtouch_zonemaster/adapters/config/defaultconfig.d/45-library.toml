@@ -116,7 +116,7 @@ settle_s = 60.0
 #
 # Default: 5.0. The house asks a library station BEFORE it switches the zone to it, and only a
 # confirmed MP3 or AAC frame counts; a station that answers a web page, stalls, or is gone is given
-# up on, and the house tries the next station of the same shelf (fallback_tries below).
+# up on, and the house tries another station of the same shelf (fallback_tries below).
 # When to change it: a slow uplink on which working stations take longer than that to start.
 # Consequence of getting it wrong: too short and working stations are skipped; too long and a dead
 # station keeps a person at the box waiting, once per station tried.
@@ -125,6 +125,9 @@ no_audio_s = 5.0
 
 # How many further stations of the same shelf the house tries when the dialled one gives no audio
 # (0 to 10).
+#
+# They are tried backwards along the shelf when a previous led to the silent station, and forwards
+# for a next and for a dialled number.
 #
 # Default: 3. Each try costs up to no_audio_s, so at the defaults a shelf of dead stations is given
 # up on after twenty seconds and the zone stays on what it was playing.

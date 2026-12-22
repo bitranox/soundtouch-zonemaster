@@ -90,6 +90,16 @@ All notable changes to this project are documented here. The format follows
   browser: buttons only (the default), buttons and a slider you drag (its handle moves as far as the
   finger does; a tap or a scroll that starts on it changes nothing), and buttons and a slider you
   tap (the earlier behaviour).
+- A directory channel leaves video files (`.mp4`, `.m4v`, `.mkv`, `.avi`, `.mov`, `.webm`) out. MPD
+  plays a video's sound track, so a music video beside an album was played too, often as a second
+  copy of a song. A place remembered inside a video goes on with the file after it, and a directory
+  that holds only videos is named in the log. A stored playlist plays what it names.
+- An MPD channel dialled at a speaker that is out of multiroom is refused, with one line in the log.
+  The speaker used to get whatever MPD was playing for the house, under the dialled channel's name. A
+  library station the speaker is still asking for is not given up by it.
+- When Previous leads to a library station that gives no sound, the stations before it on the shelf are
+  tried, not the ones after it, so a silent station can be stepped back past. Next and a dialled
+  number go forwards as before.
 
 ### Fixed
 
@@ -146,6 +156,17 @@ All notable changes to this project are documented here. The format follows
   long as the connection stands.
 - Two quick taps on the web page's power button or pause whose answers came back out of order no
   longer leave the older tap's sentence on screen; only the newest tap's answer is said.
+- The service no longer ends when two parts of it ask MPD something at the same moment, and a house
+  switched off while a music channel was starting no longer fetches that channel for nobody.
+- An MPD that does not answer no longer holds up the house. A step pressed while MPD is busy is given
+  up after about 2 seconds, with one line in the log and "not ready" on the web page; a pause, the end
+  of a pause and a speaker joining go on, and MPD is asked again once it is free. Switching the house
+  off no longer waits behind them.
+- Holding a preset key no longer dials a number of its own when the speaker sends its changed preset
+  list. The log says that the list changed.
+- A speaker switched on from the web page is no longer logged as "did not come on" when it came on and
+  was switched off again within the 8 seconds, from the page, at its own key or with the house.
+- A speaker that connects to the house while the zone is being ended is not joined to it any more.
 
 ### Security
 

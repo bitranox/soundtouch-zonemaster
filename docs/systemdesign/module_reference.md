@@ -49,9 +49,10 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
 - `src/soundtouch_zonemaster/application/prototype.py`  -  The prototype's run: options in, the run loop it drives
 - `src/soundtouch_zonemaster/application/zone_service/`  -  The service loop as a chain of eleven classes, one file each, listed in chain order (each class extends the one above it):
   - `constants.py`  -  The constants more than one class in the chain reads
+  - `mpdlock.py`  -  MpdLock (not in the chain: the one lock every MPD exchange is made under, and the short wait for it of whoever holds the pass's lock)
   - `state.py`  -  ServiceState (the pass state)
   - `channels.py`  -  ChannelBook (sources, the ring, the fetch loops)
-  - `library.py`  -  LibraryBook (the daily update of the station library from its data repo, and the dial: a library number resolved, asked for audio, and the shelf's next stations when it gives none)
+  - `library.py`  -  LibraryBook (the daily update of the station library from its data repo, and the dial: a library number resolved, asked for audio, and the shelf's further stations, in the direction of the step, when it gives none)
   - `speakers.py`  -  SpeakerBook (records, observers, the speaker transport book)
   - `volume.py`  -  VolumeGuard (the fade-in guard around a join)
   - `zone.py`  -  ZoneReconcile (take in, let go, put back what the zone left behind)

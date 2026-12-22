@@ -125,7 +125,7 @@ The file is one JSON object holding a `channels` array, one object per channel:
 | `kind`          | `radio` (an internet stream) or `mpd` (a playlist or directory MPD plays)                       |
 | `url`           | where its sound comes from: the station's address, or MPD's `httpd` output for an `mpd` channel |
 | `mpd_entry`     | `mpd` only: a stored MPD playlist. An `mpd` channel names this or `mpd_directory`, exactly one  |
-| `mpd_directory` | `mpd` only: a directory under MPD's music directory, played in its own order                    |
+| `mpd_directory` | `mpd` only: a directory under MPD's music directory, played in its own order, video files left out |
 | `in_rotation`   | whether next and previous step onto it (default `true`); a held thumb changes it                |
 | `end`           | `mpd` only: `wrap` (default) starts again at the end, `stop` falls silent and forgets the place |
 
@@ -160,7 +160,10 @@ MPD what to play; the speakers fetch the sound from MPD's `httpd` output, an HTT
 MPD needs one, and every `mpd` channel's `url` is that output's address (for example
 `http://192.0.2.10:8000`, the machine's LAN address, not `127.0.0.1`). The service reaches MPD's
 control port through `[mpd] host` and `[mpd] port` (`127.0.0.1:6600` by default). A channel names
-either a stored playlist (`mpd_entry`) or a directory (`mpd_directory`); the house remembers the
+either a stored playlist (`mpd_entry`) or a directory (`mpd_directory`). A directory's video files
+(`.mp4`, `.m4v`, `.mkv`, `.avi`, `.mov`, `.webm`) are left out; a playlist plays what it names. A
+room that is out of multiroom cannot dial an `mpd` channel, because MPD has one output for the whole
+house. The house remembers the
 place in each channel, and `[mpd] rewind_s` is how far back it starts when the house returns to it.
 
 ## The station library
@@ -180,8 +183,9 @@ once given is never changed, so a list set or changed later moves no number alre
 
 `soundtouch-zonemaster-service library status` says which library the house holds, and
 `library show NUMBER` what a library number plays now. Before a library station plays, the house
-listens to it: one that gives no sound within `[library] no_audio_s` (5 s) is passed over for the
-next station of its shelf, at most `[library] fallback_tries` (3) times. The house fetches a
+listens to it: one that gives no sound within `[library] no_audio_s` (5 s) is passed over for
+another station of its shelf, at most `[library] fallback_tries` (3) times: backwards along the
+shelf when Previous led to it, forwards for Next and for a dialled number. The house fetches a
 library station only from public addresses; one that points into a private network is refused.
 
 ## Preferences

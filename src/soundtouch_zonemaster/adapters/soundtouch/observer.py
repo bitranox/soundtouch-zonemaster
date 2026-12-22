@@ -81,7 +81,7 @@ def parse_frame(speaker: str, frame: str, received_at: float) -> SpeakerEvent:
     playing = element_anywhere(root, "nowPlaying")
     kind = _kind_of(root)
     # Only a selection frame's preset is one a box CHOSE. A stored list (presetsUpdated) carries
-    # every preset from 1 up, and reading its first one made a held preset dial 1 (rank 174).
+    # every preset from 1 up, and reading its first one made a held preset dial 1.
     selected = element_anywhere(root, "preset") if kind == FrameKind.NOW_SELECTION_UPDATED else None
     return SpeakerEvent(
         received_at=received_at,

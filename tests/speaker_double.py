@@ -51,15 +51,15 @@ __all__ = [
 ]
 
 SPEAKER_PORT = 8090
+"""Where a speaker answers. It is hardcoded in the code under test because a real box has no other
+one, which is also why a master and a double on the same host need two addresses between them."""
 
 WATCHER_WAIT_S = 30.0
 """How long a frame waits for the service to open a box's notification channel, by default.
 
 A bound so that a service that never opens it fails with this double's message instead of hanging
 the run; far past what a loaded machine takes (5.8 s measured in a gate at load 35 to 45 on 16
-cpus, which failed the 5 s this once was, backlog rank 261)."""
-"""Where a speaker answers. It is hardcoded in the code under test because a real box has no other
-one, which is also why a master and a double on the same host need two addresses between them."""
+cpus)."""
 
 FIXTURES = Path(__file__).parent / "fixtures"
 NOW_PLAYING_FIXTURE = FIXTURES / "notification-nowplaying.txt"

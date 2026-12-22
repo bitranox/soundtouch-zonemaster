@@ -176,7 +176,7 @@ page; the page cannot tell them apart.
 - **Play**, on any station or channel, puts the whole house on its number, the way dialling it on a
   remote does. A library station is asked for audio first, which can take some seconds; the page says
   "Asking ..." and then what came of it. A station that gives no sound is replaced by the next of its
-  shelf, and the page names the one that plays instead. When none answers nothing is changed. Of two
+  shelf (after Previous, by the one before it), and the page names the one that plays instead. When none answers nothing is changed. Of two
   stations tapped one after the other the later one counts. Only a library station is asked for
   sound first: "Playing" for one of the house's own channels means that the house is on it.
 - **A house that is switched off is switched on by Play**, once the station has answered. No speaker
@@ -208,7 +208,8 @@ page; the page cannot tell them apart.
   house that is off. Each tap counts from where the one before it leads, and a Play, a step or a
   number dialled at a speaker that comes later wins over it. A music channel steps only while a
   speaker is in multiroom and its music is loaded; otherwise the page says which of the two is
-  missing.
+  missing. While the music player is busy or does not answer, a step is given up after about 2
+  seconds and the page says that the player is not ready.
 - **Volume** moves every speaker in multiroom by `web.volume_step` from its own level, so a quiet
   room stays the quiet one. The number shown is the mean of those speakers, "-" while none is in
   multiroom, and then the buttons say that nobody would hear it. A speaker whose connection to the
@@ -225,7 +226,8 @@ page; the page cannot tell them apart.
   | On its own   | plays the house's channel on it alone, switching it on            | it leaves the zone and plays that channel alone | nothing: it is already                  |
   | - and +      | hidden while it is off                                            | that speaker only, by `web.volume_step`         | that speaker only, by `web.volume_step` |
 
-  A speaker switched on from the page that has not come on 8 seconds later is named in the log. A
+  A speaker switched on from the page that has not come on 8 seconds later is named in the log,
+  unless it came on and was switched off again, or the house switched it off, in that time. A
   speaker the service has not heard from yet is refused until it says whether it is on.
 
 A phone that closes the page, or loses its network, while a station is being asked does not cancel
@@ -327,14 +329,14 @@ until that program lets go of it; the speakers may be off as well). The outcomes
 | `playing`      | the house is on the number and a speaker is on to play it                            |
 | `waiting`      | the house is on the number, and nobody hears it yet; `waiting_for` says why          |
 | `stepped`      | a step moved to another track of the same music channel                              |
-| `no_audio`     | neither the station nor its shelf's next ones gave any sound; nothing was changed    |
+| `no_audio`     | neither the station nor the others asked on its shelf gave sound; nothing changed    |
 | `overtaken`    | another station was chosen before the house had moved to this one                    |
 | `switched_off` | the house was switched off meanwhile, or a step was asked of a house that is off     |
 | `stopped`      | the page paused the house, or switched its speakers off, before this was played      |
 | `still_asking` | the station has not answered within the request's bound; it still plays when it does |
 | `nowhere`      | a step found nothing to go to                                                        |
 | `nobody`       | a step inside a music channel while no speaker is in multiroom; nothing was changed  |
-| `not_ready`    | a step inside a music channel that is not loaded, or whose player does not answer    |
+| `not_ready`    | a step inside a music channel not loaded, or whose player is busy or does not answer |
 
 A refusal is `{"ok": false, "error": "<code>"}`: `refused` (400, a value the page never sends),
 `forbidden` (403, a computer outside the subnets, or a change sent from another web site's page or

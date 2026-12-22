@@ -203,7 +203,7 @@ class LibraryBook(ChannelBook):
         night's curation would otherwise switch every room to silence, and the master's own fetch
         plays whatever arrives after ten seconds. When it gives no audio, the next stations of the
         same shelf are asked in turn - backwards when ``direction`` is -1, a previous having led here
-        (rank 267) - at most ``library.fallback_tries`` of them, so the wait is at
+        - at most ``library.fallback_tries`` of them, so the wait is at
         most ``library.no_audio_s`` times one more than that. One line says what was found, which
         way it went, prefixed by ``said``; ``otherwise`` is what the house does when nothing answers.
         """
