@@ -16,12 +16,14 @@ that must run where the package is not installed, so they cannot import it - the
 ``capture_model.py`` duplicates a few members of ``src/soundtouch_zonemaster/domain/enums.py``.
 
 Beside the casts, one function: ``run_cli``, the library's runner with a handler that answers a
-click USAGE error as the refusal envelope when ``--json`` or ``--json-bare`` is on argv. It is the
-only logic here, it is identical in the three copies, and ``tests/test_click_facades.py`` holds
-them to that.
+click USAGE error as the refusal envelope when ``--json`` or ``--json-bare`` is on argv, and that
+answers output nobody could write with 2. It is the only logic here, it is identical in the three
+copies, and ``tests/test_click_facades.py`` holds them to that.
 """
 
+import errno
 import json
+import os
 import sys
 from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Any, Protocol, cast
@@ -67,6 +69,36 @@ current_context = cast("_ContextGetter", _rich_click.get_current_context)
 MACHINE_FLAGS = ("--json", "--json-bare")
 """The two output flags every command here takes, in whatever position argv carries them."""
 
+COULD_NOT_RUN = 2
+"""The code every command here answers with when it could not do what was asked."""
+
+
+class _Flushed:
+    """A command whose output has left the process by the time it answers.
+
+    Output smaller than the stream's buffer is written only at the exit, where the library lets a
+    failure pass, so an envelope a full disk did not take used to end in exit 0.
+    """
+
+    def __init__(self, command: ClickCommand) -> None:
+        self._command = command
+
+    def main(self, *args: Any, **kwargs: Any) -> object:
+        """Click's own ``main``, then a flush of standard output that may fail."""
+        answered = self._command.main(*args, **kwargs)
+        if sys.stdout is not None:
+            sys.stdout.flush()
+        return answered
+
+
+def _reader_left(exc: OSError) -> bool:
+    """Whether a write failed because whoever read the pipe is gone, which the library has a code for.
+
+    The Windows C runtime reports that as an ``EINVAL`` naming no file.
+    """
+    bare = exc.filename is None and getattr(exc, "winerror", None) is None
+    return exc.errno == errno.EPIPE or (os.name == "nt" and exc.errno == errno.EINVAL and bare)
+
 
 def run_cli(command: ClickCommand, *, argv: Sequence[str] | None, prog_name: str) -> int:
     """``lib_cli_exit_tools.run_cli``, with a click USAGE error answered in the shape the caller asked for.
@@ -74,8 +106,12 @@ def run_cli(command: ClickCommand, *, argv: Sequence[str] | None, prog_name: str
     A usage error - a missing option, an unknown one, a bad value - is raised while click parses,
     before any command body has read ``--json``, so every command here used to answer it with prose
     on stderr and an empty stdout. This reads the flags off argv itself and, when one is there,
-    prints the same refusal envelope as every other failure; the exit code stays click's 2. Anything
-    else goes to the library's own handler unchanged, which keeps the signal exit codes.
+    prints the same refusal envelope as every other failure; the exit code stays click's 2.
+
+    An ``OSError`` no command answered, output on a full disk above all, ends in 2 as well: the
+    library would answer with its number, 28 here and 1 for another, and 1 means "the answer is no".
+    Anything else goes to the library's own handler unchanged, which keeps the signal exit codes and
+    the one for a reader that closed the pipe.
     """
     given = list(sys.argv[1:] if argv is None else argv)
     machine = [flag for flag in MACHINE_FLAGS if flag in given]
@@ -91,6 +127,7 @@ def run_cli(command: ClickCommand, *, argv: Sequence[str] | None, prog_name: str
             )
             stdout.write(text + "\n")
             return exc.exit_code
-        return lib_cli_exit_tools.handle_cli_exception(exc, signal_specs=lib_cli_exit_tools.default_signal_specs())
+        code = lib_cli_exit_tools.handle_cli_exception(exc, signal_specs=lib_cli_exit_tools.default_signal_specs())
+        return COULD_NOT_RUN if isinstance(exc, OSError) and not _reader_left(exc) else code
 
-    return lib_cli_exit_tools.run_cli(command, argv=argv, prog_name=prog_name, exception_handler=handler)
+    return lib_cli_exit_tools.run_cli(_Flushed(command), argv=argv, prog_name=prog_name, exception_handler=handler)

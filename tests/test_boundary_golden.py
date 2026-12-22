@@ -1048,6 +1048,9 @@ class FakeStore:
     def library_shelves(self, *, order: ShelfOrder) -> tuple[ShelfSummary, ...]:
         return ()
 
+    def countries_without_a_shelf(self, *, order: ShelfOrder) -> int:
+        return 0
+
     def shelf_page(
         self, shelf: Shelf, *, only: ShelfFilter, after: int, limit: int, order: ShelfOrder
     ) -> ShelfPage | None:

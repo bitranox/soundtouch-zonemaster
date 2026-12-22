@@ -110,6 +110,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A command whose answer could not be written, on a full disk for example, exits 2. With `--json` it
+  exited 0 and the envelope was gone; in text it exited 28, which is no exit code of these programs.
+- `library shelves` says how many countries have a number and no station of `library.country_floor`
+  votes or more (`countries_left_out` in the envelope). They were left out without a word.
+- A JSON envelope no longer holds raw control characters from 0x7f to 0x9f, which a terminal can act on;
+  they are written as JSON escapes, so a program reads the same text.
+- A library number that fails while it is looked up and asked for audio is logged as that number, not as
+  "starting a channel".
 - A speaker that was off while the house was turned up no longer comes on far too loud. It takes the
   volume steps it missed only as far as the speakers that heard them have kept them: the house turned up
   by 73 and the one speaker playing then turned down again on its own used to bring another speaker on

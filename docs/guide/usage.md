@@ -73,7 +73,8 @@ with exit 2, so a mistyped path cannot answer with a new, empty house.
 Every command also takes `--json` or `--json-bare` (before the command name) and then prints one
 JSON envelope on stdout; the exit codes are 0 done, 1 the answer is no, 2 it could not run. They are
 the same when stdout or stderr is closed (`>&-`), so a caller that wants only the code can do that.
-`channels export --output -` is the exception: it has nowhere to write the list then, and exits 2.
+`channels export --output -` is the exception: it has nowhere to write the list then, and exits 2. An answer that could not be
+written, because the disk is full for example, is exit 2 for every command.
 
 With `-`, a channel list goes through a pipe instead of a file:
 
@@ -89,7 +90,8 @@ is refused with exit 2 and changes nothing. So is a file that is not there, and 
 `channels` list; to empty the list on purpose, import `{"channels": []}`.
 
 `library shelves` lists every style, also one with no station, and every country with at least one
-station of `library.country_floor` votes or more. It names shelves, not numbers to dial: a rank
+station of `library.country_floor` votes or more, and says how many countries have a number and no
+such station. It names shelves, not numbers to dial: a rank
 follows the shelf's number, so `2111` is the first station of shelf `211`, and `211` alone is the
 house's own channel 211.
 

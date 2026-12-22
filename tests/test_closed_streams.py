@@ -1,4 +1,5 @@
-"""Both programs started without a standard output or a standard error, as ``>&-`` and ``2>&-`` start them.
+"""Both programs started without a standard output or a standard error, as ``>&-`` and ``2>&-`` start them,
+and with one that takes nothing, as ``> /dev/full`` does.
 
 Real processes, because the state under test is made by the interpreter at its start: a descriptor
 that is not open leaves ``None`` where the stream would be. The exit code must be that of the work,
@@ -9,7 +10,8 @@ import json
 import os
 import sys
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from pathlib import Path
+from typing import Literal
 
 import pytest
 from service_database import created_by_the_service
@@ -19,11 +21,9 @@ from soundtouch_zonemaster.adapters.files.channel_file import channels_json
 from soundtouch_zonemaster.adapters.files.house_store import SqlHouseStore
 from soundtouch_zonemaster.domain.channellist import Channel, ChannelKind, ChannelList
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
 LIST = ChannelList(channels=(Channel(number="1", name="One", kind=ChannelKind.RADIO, url="http://radio.example/1"),))
 OUT, ERR = 1, 2
+FULL = Path("/dev/full")
 Program = Literal["service_main", "prototype_main"]
 
 
@@ -36,16 +36,20 @@ class _Done:
     err: str
 
 
-def _start(program: Program, argv: list[str], *, home: Path, closed: tuple[int, ...] = ()) -> _Done:
-    """Run ``program`` as its console script does, with the descriptors in ``closed`` not open at all."""
+def _start(program: Program, argv: list[str], *, home: Path, closed: tuple[int, ...] = (), full: bool = False) -> _Done:
+    """Run ``program`` as its console script does, with the descriptors in ``closed`` not open at all.
+
+    ``full`` makes standard output the device every write to fails with ``ENOSPC``.
+    """
     said = {OUT: home / "out.txt", ERR: home / "err.txt"}
     for path in said.values():
         path.write_text("", encoding="utf-8")
+    opened = {**said, OUT: FULL} if full else said
     actions = [
         (os.POSIX_SPAWN_CLOSE, fd)
         if fd in closed
         else (os.POSIX_SPAWN_OPEN, fd, str(path), os.O_WRONLY | os.O_TRUNC, 0o600)
-        for fd, path in said.items()
+        for fd, path in opened.items()
     ]
     script = f"import sys; from soundtouch_zonemaster.entry import {program}; sys.exit({program}())"
     env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home), "COLUMNS": "200"}
@@ -158,6 +162,48 @@ def test_with_stderr_closed_stdout_holds_the_envelope_and_nothing_else(house: Pa
     asked = ["--json", "--database", str(house / "db.sqlite"), "channels", "import", str(house / "list.json")]
     done = _start("service_main", asked, home=house, closed=(ERR,))
     assert (done.rc, json.loads(done.out)["ok"]) == (0, True)
+
+
+@pytest.mark.skipif(not FULL.exists(), reason="the device every write to fails is Linux's /dev/full")
+@pytest.mark.parametrize(
+    ("program", "argv"),
+    [
+        ("service_main", ["--json", "--database", "DB", "switch"]),
+        ("service_main", ["--json-bare", "--database", "DB", "library", "status"]),
+        ("service_main", ["--json", "config"]),
+        ("service_main", ["config"]),
+        ("service_main", ["--help"]),
+        ("service_main", ["--database", "DB", "switch"]),
+        ("service_main", ["--database", "DB", "library", "shelves"]),
+        ("service_main", ["--database", "DB", "channels", "export", "--output", "-"]),
+        ("service_main", ["--json", "--no-such-option"]),
+        ("prototype_main", ["--version"]),
+        ("prototype_main", ["--json", "--version"]),
+    ],
+)
+def test_an_answer_nobody_could_write_is_no_success(house: Path, program: Program, argv: list[str]) -> None:
+    """An envelope was lost with exit 0, and prose ended in 28, which is no code these programs have."""
+    asked = [str(house / "db.sqlite") if word == "DB" else word for word in argv]
+    done = _start(program, asked, home=house, full=True)
+    assert done.rc == 2, done.err
+    assert ("No space left on device" in done.err) == ("--no-such-option" not in argv), done.err
+
+
+@pytest.mark.os_posix
+@pytest.mark.parametrize("argv", [["--json", "config"], ["--version"], ["--help"]], ids=" ".join)
+def test_a_reader_that_left_has_a_code_of_its_own(house: Path, argv: list[str]) -> None:
+    """``... | head -1`` is no failure of the command, and 2 would say it could not run."""
+    gone, stdout = os.pipe()
+    os.close(gone)
+    script = "import sys; from soundtouch_zonemaster.entry import service_main; sys.exit(service_main())"
+    env = {**os.environ, "HOME": str(house), "XDG_CONFIG_HOME": str(house)}
+    try:
+        onto_the_pipe = [(os.POSIX_SPAWN_DUP2, stdout, OUT)]
+        pid = os.posix_spawn(sys.executable, [sys.executable, "-c", script, *argv], env, file_actions=onto_the_pipe)
+        _, status = os.waitpid(pid, 0)
+    finally:
+        os.close(stdout)
+    assert os.waitstatus_to_exitcode(status) == 141
 
 
 def test_a_filled_stream_is_taken_away_again(monkeypatch: pytest.MonkeyPatch) -> None:

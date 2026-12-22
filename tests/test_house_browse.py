@@ -4,6 +4,7 @@ import asyncio
 import subprocess
 import sys
 import textwrap
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -67,6 +68,20 @@ def test_every_named_style_and_every_numbered_country_is_a_tile_with_its_count(
     assert tiles[(ShelfKind.STYLE, "11")] == ("211", "Rock", 9)
     assert tiles[(ShelfKind.STYLE, "12")] == ("212", "Jazz", 1)
     assert tiles[(ShelfKind.COUNTRY, "11")] == ("311", "AT", 4)
+
+
+def test_a_numbered_country_is_a_tile_or_is_counted_as_left_out(store: SqlHouseStore, tmp_path: Path) -> None:
+    _update(store, tmp_path, [*ROCK, JAZZ_AT])
+
+    def shown(order: ShelfOrder) -> int:
+        return sum(tile.shelf.kind is ShelfKind.COUNTRY for tile in store.library_shelves(order=order))
+
+    numbered = shown(ORDER)
+    assert (numbered > 1, store.countries_without_a_shelf(order=ORDER)) == (True, 0)
+    for floor in (100, 1_000_000):
+        higher = replace(ORDER, country_floor=floor)
+        assert shown(higher) + store.countries_without_a_shelf(order=higher) == numbered
+    assert store.countries_without_a_shelf(order=higher) == numbered, "no station has a million votes"
 
 
 def test_an_unfiltered_shelf_shows_short_ranks_on_its_top_six_only(store: SqlHouseStore, tmp_path: Path) -> None:

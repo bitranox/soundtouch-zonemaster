@@ -7,7 +7,7 @@ folded name holds the query, and stops at the limit, so it holds one batch and t
 """
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import and_, func, select
 
@@ -18,13 +18,13 @@ from .house_library import active_station, library_station, on_a_style_shelf, re
 from .house_schema import COUNTRY_NUMBER, LIBRARY_NUMBER, STATION, STATION_STYLE, STYLE
 
 if TYPE_CHECKING:
-    from sqlalchemy import ColumnElement
+    from sqlalchemy import ColumnElement, Select
     from sqlalchemy.engine import Connection, RowMapping
 
     from ...domain.library import LibraryStation, ShelfOrder
     from .house_library import Standing
 
-__all__ = ["ShelfWindow", "library_shelves", "search_library", "shelf_page"]
+__all__ = ["ShelfWindow", "countries_without_a_shelf", "library_shelves", "search_library", "shelf_page"]
 
 _SCAN_BATCH: Final = 500
 """Rows fetched per round trip of the search scan; the scan holds one batch at most."""
@@ -67,22 +67,7 @@ def library_shelves(connection: Connection, *, order: ShelfOrder) -> tuple[Shelf
             .group_by(STATION_STYLE.c.slot)
         )
     }
-    country_numbered = and_(
-        LIBRARY_NUMBER.c.shelf_kind == ShelfKind.COUNTRY.value,
-        LIBRARY_NUMBER.c.shelf_key == COUNTRY_NUMBER.c.number,
-        LIBRARY_NUMBER.c.station == STATION.c.id,
-    )
-    countries = connection.execute(
-        select(COUNTRY_NUMBER.c.number, COUNTRY_NUMBER.c.country, func.count(STATION.c.id))
-        .select_from(
-            COUNTRY_NUMBER.join(STATION, STATION.c.country == COUNTRY_NUMBER.c.country).join(
-                LIBRARY_NUMBER, country_numbered
-            )
-        )
-        .where(active_station(), STATION.c.votes >= order.country_floor)
-        .group_by(COUNTRY_NUMBER.c.number, COUNTRY_NUMBER.c.country)
-        .order_by(COUNTRY_NUMBER.c.number)
-    )
+    countries = connection.execute(_country_tiles(order).order_by(COUNTRY_NUMBER.c.number))
     styles = connection.execute(select(STYLE.c.slot, STYLE.c.name).order_by(STYLE.c.slot))
     tiles = [
         _summary(Shelf(kind=ShelfKind.STYLE, key=str(slot)), name=str(name), stations=style_counts.get(str(slot), 0))
@@ -93,6 +78,32 @@ def library_shelves(connection: Connection, *, order: ShelfOrder) -> tuple[Shelf
         for key, code, count in countries
     ]
     return tuple(tiles)
+
+
+def countries_without_a_shelf(connection: Connection, *, order: ShelfOrder) -> int:
+    """How many countries have a number and are no tile of :func:`library_shelves`."""
+    shown = select(_country_tiles(order).subquery().c.number)
+    query = select(func.count()).select_from(COUNTRY_NUMBER).where(COUNTRY_NUMBER.c.number.not_in(shown))
+    return int(connection.execute(query).scalar_one())
+
+
+def _country_tiles(order: ShelfOrder) -> Select[Any, Any, int]:
+    """Every country shelf a station stands on: its number, its code and how many stand there."""
+    country_numbered = and_(
+        LIBRARY_NUMBER.c.shelf_kind == ShelfKind.COUNTRY.value,
+        LIBRARY_NUMBER.c.shelf_key == COUNTRY_NUMBER.c.number,
+        LIBRARY_NUMBER.c.station == STATION.c.id,
+    )
+    return (
+        select(COUNTRY_NUMBER.c.number, COUNTRY_NUMBER.c.country, func.count(STATION.c.id))
+        .select_from(
+            COUNTRY_NUMBER.join(STATION, STATION.c.country == COUNTRY_NUMBER.c.country).join(
+                LIBRARY_NUMBER, country_numbered
+            )
+        )
+        .where(active_station(), STATION.c.votes >= order.country_floor)
+        .group_by(COUNTRY_NUMBER.c.number, COUNTRY_NUMBER.c.country)
+    )
 
 
 def shelf_page(connection: Connection, shelf: Shelf, *, window: ShelfWindow, order: ShelfOrder) -> ShelfPage | None:

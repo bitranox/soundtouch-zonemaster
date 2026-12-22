@@ -4,6 +4,7 @@ import contextlib
 import json
 import re
 import sqlite3
+import unicodedata
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -379,7 +380,7 @@ def test_shelves_lists_every_style_and_country_shelf_with_its_number(
     assert _run(monkeypatch, "--json", "--database", database, "library", "shelves") == 0
     envelope = _envelope(capsys)
     assert (envelope["ok"], envelope["command"]) == (True, "soundtouch-zonemaster-service library shelves")
-    assert envelope["data"] == {"database": database, "shelves": SHELVES}
+    assert envelope["data"] == {"database": database, "shelves": SHELVES, "countries_left_out": 0}
 
 
 def test_shelves_counts_by_the_configured_country_floor(
@@ -390,8 +391,20 @@ def test_shelves_counts_by_the_configured_country_floor(
     database = _with_a_library(tmp_path)
     argv = ("--json", "--database", database, "--set", "library.country_floor=100", "library", "shelves")
     assert _run(monkeypatch, *argv) == 0
-    countries = [shelf for shelf in _envelope(capsys)["data"]["shelves"] if shelf["kind"] == "country"]
+    said = _envelope(capsys)["data"]
+    countries = [shelf for shelf in said["shelves"] if shelf["kind"] == "country"]
     assert countries == [{"number": "312", "kind": "country", "name": "DE", "stations": 1}]
+    assert said["countries_left_out"] == 1
+
+
+def test_shelves_human_output_says_how_many_countries_it_leaves_out(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    argv = ("--database", _with_a_library(tmp_path), "--set", "library.country_floor=100", "library", "shelves")
+    assert _run(monkeypatch, *argv) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "1 more countries have a number and no station of 100 votes or more (library.country_floor)"
+    )
 
 
 def test_shelves_without_a_library_answers_no(
@@ -400,7 +413,10 @@ def test_shelves_without_a_library_answers_no(
     database = str(created_by_the_service(tmp_path / "db.sqlite"))
     assert _run(monkeypatch, "--json", "--database", database, "library", "shelves") == 1
     envelope = _envelope(capsys)
-    assert (envelope["ok"], envelope["data"]) == (False, {"database": database, "shelves": []})
+    assert (envelope["ok"], envelope["data"]) == (
+        False,
+        {"database": database, "shelves": [], "countries_left_out": 0},
+    )
 
 
 def test_shelves_on_a_missing_database_creates_nothing(
@@ -477,3 +493,23 @@ def test_shelves_human_output_escapes_control_characters_in_a_style_name(
     assert "211     style           2  Rock \\x1b]0;x\\x07\\x1b[2J FM" in out
     assert _run(monkeypatch, "--json", "--database", database, "library", "shelves") == 0
     assert _envelope(capsys)["data"]["shelves"][0]["name"] == _HOSTILE_NAME
+
+
+@pytest.mark.parametrize("flag", ["--json", "--json-bare"])
+def test_an_envelope_holds_no_character_a_terminal_acts_on(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolated_config_layers: Path,
+    tmp_path: Path,
+    flag: str,
+) -> None:
+    """JSON escapes the C0 controls itself and leaves DEL, the C1 ones and two line ends as they are."""
+    named = "Rock " + "".join(map(chr, (0x1B, 0x7F, 0x85, 0x9B, 0x9F, 0x2028, 0x2029, 0xA1, 0xFC)))
+    database = _with_a_library(tmp_path)
+    with contextlib.closing(sqlite3.connect(database)) as raw, raw:
+        raw.execute("UPDATE style SET name = ? WHERE slot = 11", (named,))
+    assert _run(monkeypatch, flag, "--database", database, "library", "shelves") == 0
+    out = capsys.readouterr().out
+    assert not [hex(ord(c)) for c in out.replace("\n", "") if unicodedata.category(c) in {"Cc", "Zl", "Zp"}]
+    assert json.loads(out)["data"]["shelves"][0]["name"] == named
+    assert chr(0xFC) in out, "what a terminal only shows stays as it is"

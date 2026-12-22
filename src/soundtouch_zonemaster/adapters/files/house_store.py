@@ -27,7 +27,7 @@ from ...domain.state import ZoneState
 from .atomicfile import write_atomic
 from .channel_file import ChannelFileError, channels_json, parse_channels
 from .house_alarms import delete_alarm, read_alarm_book, write_alarm, write_alarm_day, write_alarm_pause
-from .house_browse import ShelfWindow, library_shelves, search_library
+from .house_browse import ShelfWindow, countries_without_a_shelf, library_shelves, search_library
 from .house_browse import shelf_page as browse_shelf_page
 from .house_channels import read_channels, write_channels
 from .house_db import HouseDatabase, reason_for
@@ -258,6 +258,10 @@ class SqlHouseStore:
     def library_shelves(self, *, order: ShelfOrder) -> tuple[ShelfSummary, ...]:
         with self._guarded(), self._db.reading() as connection:
             return library_shelves(connection, order=order)
+
+    def countries_without_a_shelf(self, *, order: ShelfOrder) -> int:
+        with self._guarded(), self._db.reading() as connection:
+            return countries_without_a_shelf(connection, order=order)
 
     def shelf_page(
         self, shelf: Shelf, *, only: ShelfFilter, after: int, limit: int, order: ShelfOrder

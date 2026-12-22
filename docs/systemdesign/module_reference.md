@@ -273,7 +273,8 @@ Format-independent: `--json`/`--json-bare` change the bytes, not the code. A cli
 (a missing or bad option) exits 2 as well, and with either flag on argv it is the refusal envelope
 on stdout; without one it is click's prose on stderr. A closed stdout or stderr (`>&-`, `2>&-`) does
 not change the code either, except for `channels export --output -`, which is refused without a stdout
-to write to; a refusal that has no stdout for its envelope is said on stderr.
+to write to; a refusal that has no stdout for its envelope is said on stderr. Output that could not be
+written (a full disk) is exit 2, whatever the command had to say; a reader that closed the pipe is 141.
 
 ---
 
@@ -425,7 +426,7 @@ reads. Exit 1 when the number plays none.
 its name (a style's name, a country's code) and how many stations stand on it, counted in the shelf
 order the configuration gives. Listed are every named style, also with 0 stations, and every country
 with at least one station of `library.country_floor` votes or more; a country that has a number and
-no such station is left out. The number is a shelf's, not one to dial: a rank follows it, so `2111`
+no such station is left out, and how many those are is said (`countries_left_out`). The number is a shelf's, not one to dial: a rank follows it, so `2111`
 is the first station of shelf `211`, while `211` alone is the house's own channel. Exit 1 before the
 service has loaded a library.
 

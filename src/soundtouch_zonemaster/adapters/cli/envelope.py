@@ -12,8 +12,10 @@ serialises the payload, while the bare ``Envelope(...)`` is a field typed as the
 what any caller means.
 """
 
+import re
 import sys
 import traceback
+from typing import Final
 
 from pydantic import BaseModel, ConfigDict
 
@@ -28,6 +30,11 @@ __all__ = [
     "report_failure",
     "write_envelope",
 ]
+
+
+_NOT_FOR_A_TERMINAL: Final = re.compile(r"[\x7f-\x9f\u2028\u2029]")
+"""What JSON leaves as it is and a terminal or a line reader does not: DEL, the C1 controls (0x9b
+starts an escape sequence, 0x85 ends a line) and the two Unicode line ends."""
 
 
 class OutputMode(BaseModel):
@@ -72,8 +79,14 @@ def write_envelope(document: BaseModel, *, mode: OutputMode) -> None:
     carrying a station's name, reaches a cp1252 Windows console as a UnicodeEncodeError - AFTER
     the work succeeded, which is the part that misleads. A stream that can take the text gets
     it verbatim, so the bytes here are the archive's wherever this actually runs.
+
+    The characters in ``_NOT_FOR_A_TERMINAL`` are written as JSON escapes, the way JSON itself writes
+    the other control characters: a style named by the data repo can hold one, and an envelope is
+    read on a terminal too. They stand only inside strings, so a parser reads the same text back.
     """
-    text = document.model_dump_json(indent=mode.indent)
+    text = _NOT_FOR_A_TERMINAL.sub(
+        lambda found: f"\\u{ord(found.group()):04x}", document.model_dump_json(indent=mode.indent)
+    )
     sys.stdout.write(safe_console.encode_safe(text, sys.stdout.encoding) + "\n")
 
 

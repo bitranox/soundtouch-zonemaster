@@ -216,6 +216,10 @@ class SlowStore:
         self._called("library_shelves")
         return self._real.library_shelves(order=order)
 
+    def countries_without_a_shelf(self, *, order: ShelfOrder) -> int:
+        self._called("countries_without_a_shelf")
+        return self._real.countries_without_a_shelf(order=order)
+
     def shelf_page(
         self, shelf: Shelf, *, only: ShelfFilter, after: int, limit: int, order: ShelfOrder
     ) -> ShelfPage | None:

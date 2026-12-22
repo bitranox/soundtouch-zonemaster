@@ -125,11 +125,12 @@ class ShelfView(BaseModel):
 class LibraryShelvesReport(BaseModel):
     """What ``library shelves`` reports: every named style shelf in slot order, one with no station
     included, then in number order every country shelf at least one station stands on. A country that
-    has a number and no station at or over ``library.country_floor`` is left out. Empty before the
-    first update."""
+    has a number and no station at or over ``library.country_floor`` is left out and counted in
+    ``countries_left_out``. Empty before the first update."""
 
     database: str
     shelves: list[ShelfView]
+    countries_left_out: int
 
 
 def _shelf_view(tile: ShelfSummary) -> ShelfView:
@@ -225,7 +226,8 @@ def cli_library_shelves(ctx: click.Context) -> None:
     """The library's shelves, each with its station count; exit 1 before a library is loaded.
 
     Listed are every named style, also with no station on it, and every country with at least one
-    station of library.country_floor votes or more.
+    station of library.country_floor votes or more. How many countries have a number and no such
+    station is said, not which.
 
     Dial a shelf's number followed by a rank: 2111 is the first station of shelf 211.
     """
@@ -235,6 +237,7 @@ def cli_library_shelves(ctx: click.Context) -> None:
     store = open_store_or_exit(ctx, shared, exclusive=False, command=command)
     try:
         tiles = store.library_shelves(order=order)
+        left_out = store.countries_without_a_shelf(order=order)
         where = store.where
     except StoreError as exc:
         report_failure(exc, command=command, mode=shared.mode)
@@ -242,8 +245,11 @@ def cli_library_shelves(ctx: click.Context) -> None:
         return
     finally:
         store.close()
-    report = LibraryShelvesReport(database=where, shelves=[_shelf_view(tile) for tile in tiles])
-    _write(shared, command=command, report=report, ok=bool(report.shelves), human=_shelves_table(report))
+    report = LibraryShelvesReport(
+        database=where, shelves=[_shelf_view(tile) for tile in tiles], countries_left_out=left_out
+    )
+    human = _shelves_table(report, country_floor=order.country_floor)
+    _write(shared, command=command, report=report, ok=bool(report.shelves), human=human)
     if not report.shelves:
         ctx.exit(ExitCode.REFUSED)
 
@@ -282,7 +288,8 @@ def _shown(text: str) -> str:
     A style's name comes from the data repo, an outside boundary, as it was written there, and so does
     a station's address; written raw, an escape sequence in one would retitle or clear the terminal
     reading this line. A station's name arrives printable (``domain/library.stored_station_name``) and
-    passes through unchanged. The JSON envelope keeps a style's name as the library holds it.
+    passes through unchanged. The JSON envelope keeps a style's name as the library holds it, the
+    control characters as JSON escapes (``envelope.write_envelope``).
     """
     return "".join(
         f"\\x{ord(character):02x}" if unicodedata.category(character) == "Cc" else character for character in text
@@ -300,9 +307,9 @@ def _show_line(report: LibraryShowReport) -> str:
     )
 
 
-def _shelves_table(report: LibraryShelvesReport) -> str:
+def _shelves_table(report: LibraryShelvesReport, *, country_floor: int) -> str:
     """One line naming the database and how a shelf is dialled, then a table: shelf number, kind,
-    station count, name (escaped)."""
+    station count, name (escaped); then how many numbered countries the table leaves out, if any."""
     if not report.shelves:
         return f"{report.database}: no library yet, so no shelves"
     rows = [
@@ -311,6 +318,11 @@ def _shelves_table(report: LibraryShelvesReport) -> str:
     first = report.shelves[0].number
     dialled = f"dial a shelf's number and a rank, {first}1 for the first station of shelf {first}"
     heading = "shelf   kind     stations  name"
+    if report.countries_left_out:
+        rows.append(
+            f"{report.countries_left_out} more countries have a number and no station of {country_floor} votes "
+            "or more (library.country_floor)"
+        )
     return "\n".join([f"{report.database}: {len(report.shelves)} shelves; {dialled}", heading, *rows])
 
 

@@ -226,6 +226,10 @@ class HouseStore(Protocol):
         """Every named style shelf, then every country shelf a station stands on, each with its active station count."""
         ...
 
+    def countries_without_a_shelf(self, *, order: ShelfOrder) -> int:
+        """How many countries have a number and no station standing on their shelf, so no shelf above."""
+        ...
+
     def shelf_page(
         self, shelf: Shelf, *, only: ShelfFilter, after: int, limit: int, order: ShelfOrder
     ) -> ShelfPage | None:

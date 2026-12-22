@@ -507,7 +507,7 @@ class Dialling(HousePause):
         task = asyncio.create_task(self._dialled_library_number(dial))
         self._starting.add(task)
         task.add_done_callback(self._starting.discard)
-        task.add_done_callback(self._say_if_starting_a_channel_failed)
+        task.add_done_callback(self._say_if_it_failed(f"the dialled library number {dial.number}"))
 
     async def _dialled_library_number(self, dial: Dial) -> PlayAnswer | None:
         """A library number: the station it names, heard and booked; None when it names none."""

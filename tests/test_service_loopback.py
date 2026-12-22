@@ -5094,6 +5094,9 @@ class _StoreThatCanFail:
     def library_shelves(self, *, order: ShelfOrder) -> tuple[ShelfSummary, ...]:
         return self._real.library_shelves(order=order)
 
+    def countries_without_a_shelf(self, *, order: ShelfOrder) -> int:
+        return self._real.countries_without_a_shelf(order=order)
+
     def shelf_page(
         self, shelf: Shelf, *, only: ShelfFilter, after: int, limit: int, order: ShelfOrder
     ) -> ShelfPage | None:
@@ -7111,6 +7114,20 @@ async def test_an_asking_again_that_breaks_is_logged_as_what_it_was(world: World
             await _both_wake(world)
             await eventually(lambda: _failures(logs, "RuntimeError: broke on") != set(), "the failure was logged")
     assert _failures(logs, "RuntimeError: broke on") == {"asking the remembered library number again"}
+
+
+async def test_a_dialled_library_number_that_breaks_is_logged_as_what_it_was(world: World, tmp_path: Path) -> None:
+    """The dial's asking breaks before anything is booked, so no channel start failed."""
+    options = _options(world, tmp_path, dial_window_s=0.5)
+    logs: list[str] = []
+    with serve_stations() as stations:
+        _with_library(options, tmp_path, _rock(stations, "/mp3"))
+        ports = replace(_library_ports(), open_probe=_BreakingProbe())
+        async with _running(options, logs, ports=ports):
+            await _both_wake(world)
+            await _dial(world, "2111")
+            await eventually(lambda: _failures(logs, "RuntimeError: broke on") != set(), "the failure was logged")
+    assert _failures(logs, "RuntimeError: broke on") == {"the dialled library number 2111"}
 
 
 async def test_a_hand_over_that_breaks_is_logged_as_what_it_was(world: World, tmp_path: Path) -> None:
