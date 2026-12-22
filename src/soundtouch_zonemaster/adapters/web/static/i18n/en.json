@@ -195,7 +195,7 @@
   "settings.room.combine": "Combine with others",
   "settings.seconds": "{value} s",
   "settings.separate": "Separate again",
-  "settings.slider": "Volume on this page",
+  "settings.slider": "Volume control on this page",
   "settings.slider.buttons": "Buttons only",
   "settings.slider.drag": "Buttons and a slider you drag",
   "settings.slider.hint": "A tap on the slider sets the volume to where you tapped, which easily happens by accident. A dragged slider moves only when you pull its handle.",
