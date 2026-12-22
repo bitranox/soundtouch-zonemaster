@@ -38,8 +38,8 @@ playing, or chooses the channel when nothing plays yet.
 
 **Do not hold a preset key.** About 2 s down makes the speaker's own firmware store what is playing
 into that preset, and on real speakers this has also emptied or rewritten another preset slot. The
-house reads the hold as an ordinary tap of that digit. The changed preset list the speaker sends
-afterwards dials nothing; the log names it.
+changed preset list the speaker sends afterwards dials nothing; the log names it. Whether the hold
+also counts as a tap of that digit has not been confirmed on a real speaker.
 
 ## Next and previous
 

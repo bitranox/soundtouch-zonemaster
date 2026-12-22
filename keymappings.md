@@ -119,12 +119,12 @@ starts its own preset for each preset key pressed, so it may be playing that aft
 ### Holding a preset key: the speaker's own meaning
 
 Holding a preset key for about two seconds makes the speaker's firmware STORE whatever is playing
-into that preset. The master cannot see the hold and reads it as an ordinary tap of that digit.
-Measured on real boxes, a store has also emptied or rewritten a different preset slot on the same
-box, with no rule that fits every case. The house's channel list is seeded from a box's presets on
-first start, so avoid holding preset keys on a box whose presets you care about. After a store the
-box sends its whole preset list; that is no press and dials nothing, and the log says that the list
-changed.
+into that preset. The master cannot see how long the key was down. Whether the hold also reaches it
+as a tap of that digit has not been confirmed on a real speaker. Measured on real boxes, a store has
+also emptied or rewritten a different preset slot on the same box, with no rule that fits every
+case. The house's channel list is seeded from a box's presets on first start, so avoid holding
+preset keys on a box whose presets you care about. After a store the box sends its whole preset
+list; that is no press and dials nothing, and the log says that the list changed.
 
 ## Next and previous
 
