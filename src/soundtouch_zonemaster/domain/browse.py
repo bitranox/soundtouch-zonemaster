@@ -312,7 +312,7 @@ class PlayAnswer:
     number, the fallback's included), and the one asked for when nothing was; empty when the house
     is on nothing. ``instead`` says that another station than the one asked for was booked, and
     ``switched_on`` that the house was off and this turned it on. ``waiting_for`` says why nobody
-    hears it yet, for a ``WAITING`` answer and no other.
+    hears it yet: always for a ``WAITING`` answer, and for no other.
     """
 
     outcome: PlayOutcome
@@ -321,6 +321,14 @@ class PlayAnswer:
     instead: bool = False
     switched_on: bool = False
     waiting_for: WaitReason | None = None
+
+    def __post_init__(self) -> None:
+        if self.outcome is PlayOutcome.WAITING and self.waiting_for is None:
+            message = "a waiting answer says why it waits"
+            raise ValueError(message)
+        if self.outcome is not PlayOutcome.WAITING and self.waiting_for is not None:
+            message = f"only a waiting answer says why it waits, not a {self.outcome.value!r} one"
+            raise ValueError(message)
 
 
 def speaker_lines(

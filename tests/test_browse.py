@@ -5,10 +5,13 @@ import pytest
 from soundtouch_zonemaster.domain.browse import (
     MAX_QUERY_CHARS,
     BoxReading,
+    PlayAnswer,
+    PlayOutcome,
     ShelfFilter,
     SpeakerLine,
     SpeakerPower,
     SpeakerState,
+    WaitReason,
     fold,
     power_of,
     query_or_refuse,
@@ -131,3 +134,17 @@ def test_a_box_is_on_by_any_source_but_standby_and_unknown_until_it_names_one(
     source: str | None, power: SpeakerPower
 ) -> None:
     assert power_of(source) is power
+
+
+@pytest.mark.parametrize("outcome", [outcome for outcome in PlayOutcome if outcome is not PlayOutcome.WAITING])
+def test_a_play_answer_that_is_not_waiting_carries_no_reason_to_wait(outcome: PlayOutcome) -> None:
+    with pytest.raises(ValueError, match="only a waiting answer says why"):
+        PlayAnswer(outcome=outcome, number="12", name="Twelve", waiting_for=WaitReason.NO_SPEAKER)
+    assert PlayAnswer(outcome=outcome, number="12", name="Twelve").waiting_for is None
+
+
+def test_a_waiting_play_answer_says_why() -> None:
+    with pytest.raises(ValueError, match="a waiting answer says why"):
+        PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve")
+    answer = PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve", waiting_for=WaitReason.ZONE_PORT_HELD)
+    assert answer.waiting_for is WaitReason.ZONE_PORT_HELD
