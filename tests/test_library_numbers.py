@@ -20,6 +20,7 @@ from soundtouch_zonemaster.domain.library import (
     ShelfKind,
     ShelfOrder,
     country_numbering,
+    fallback_direction,
     house_countries_without_number,
     is_library_number,
     is_short_rank,
@@ -227,3 +228,9 @@ class TestHouseCountriesWithoutNumber:
         missing = house_countries_without_number(numbering, house_countries=("AT", "DE", "XX"))
         assert missing == tuple(code for code in ("AT", "DE", "XX") if code not in numbering)
         assert "XX" in missing
+
+
+@pytest.mark.parametrize(("steps", "direction"), [(-1, -1), (-3, -1), (1, 1), (4, 1), (0, 1)])
+def test_a_fallback_goes_the_way_the_step_went_and_forwards_otherwise(steps: int, direction: int) -> None:
+    """Backlog rank 267: a previous passes a silent station backwards; a next and a dial go on."""
+    assert fallback_direction(steps) == direction

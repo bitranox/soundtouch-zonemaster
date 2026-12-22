@@ -53,6 +53,7 @@ __all__ = [
     "ShelfOrder",
     "StationStatus",
     "country_numbering",
+    "fallback_direction",
     "house_countries_without_number",
     "is_country_code",
     "is_library_number",
@@ -184,6 +185,16 @@ class LibraryNumber:
 def library_number_text(shelf: Shelf, rank_index: int) -> str:
     """The number a person dials for ``rank_index`` on ``shelf``. The inverse of :func:`parse_library_number`."""
     return f"{shelf.kind.value}{shelf.key}{nth_number(rank_index)}"
+
+
+def fallback_direction(steps: int) -> int:
+    """Which way along its shelf a station that gives no audio is passed over: -1 back, +1 on.
+
+    The way the step went that led to it (user decision, backlog rank 267): a previous goes on
+    backwards, so a silent station can be stepped back past; a next, and a dialled number, which
+    has no direction of its own, go forwards.
+    """
+    return -1 if steps < 0 else 1
 
 
 def is_library_number(number: str) -> bool:

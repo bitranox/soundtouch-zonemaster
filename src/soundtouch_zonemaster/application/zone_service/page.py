@@ -34,6 +34,7 @@ from ...domain.browse import (
 from ...domain.channellist import reserved_for_the_library
 from ...domain.housesettings import house_settings
 from ...domain.housevolume import mean_level
+from ...domain.library import fallback_direction
 from ...domain.preferences import PreferenceSource, checked
 from ..errors import DialsBusyError, DialsStoppedError, PageServerError
 from ..ports import PAGE_STOP_BOUND_S
@@ -362,7 +363,7 @@ class PageAnswers(KeyReading):
             led_to = await self._where_a_step_leads(None, steps, dial=dial)
             if isinstance(led_to, PlayAnswer):
                 return led_to
-            dial = replace(dial, number=led_to)
+            dial = replace(dial, number=led_to, direction=fallback_direction(steps))
             channel = self._channels.by_number(led_to)
             pick = None if channel is not None else await self._picked_for_the_page(dial)
         if channel is not None:

@@ -194,13 +194,16 @@ class LibraryBook(ChannelBook):
             wait.ended = True
             wait.task.cancel()
 
-    async def _a_station_that_gives_audio(self, pick: LibraryPick, *, said: str, otherwise: str) -> Channel | None:
+    async def _a_station_that_gives_audio(
+        self, pick: LibraryPick, *, said: str, otherwise: str, direction: int = 1
+    ) -> Channel | None:
         """``pick``'s station when it gives audio, else the next of its shelf that does; None when none does.
 
         Every library station is asked BEFORE anything plays it: a station gone quiet since the
         night's curation would otherwise switch every room to silence, and the master's own fetch
         plays whatever arrives after ten seconds. When it gives no audio, the next stations of the
-        same shelf are asked in turn, at most ``library.fallback_tries`` of them, so the wait is at
+        same shelf are asked in turn - backwards when ``direction`` is -1, a previous having led here
+        (rank 267) - at most ``library.fallback_tries`` of them, so the wait is at
         most ``library.no_audio_s`` times one more than that. One line says what was found, which
         way it went, prefixed by ``said``; ``otherwise`` is what the house does when nothing answers.
         """
@@ -213,7 +216,7 @@ class LibraryBook(ChannelBook):
             self.log("dial", f"{said}: library {pick.permanent} {pick.station.name}")
             return channel
         gave_none = f"{said}: library {pick.permanent} {pick.station.name} gives no audio ({verdict})"
-        instead, tried = await self._a_station_that_plays_instead(pick)
+        instead, tried = await self._a_station_that_plays_instead(pick, direction=direction)
         if instead is None:
             more = f", nor did {tried} more on its shelf" if tried else ""
             self.log("dial", f"{gave_none}{more}; {otherwise}")
@@ -234,10 +237,10 @@ class LibraryBook(ChannelBook):
         self.log("zone", f"{said}: {station} gives no audio now ({verdict}); handing it nothing")
         return False
 
-    async def _a_station_that_plays_instead(self, failed: LibraryPick) -> tuple[Channel | None, int]:
+    async def _a_station_that_plays_instead(self, failed: LibraryPick, *, direction: int) -> tuple[Channel | None, int]:
         """The next station of ``failed``'s shelf that gives audio, and how many were asked on the way.
 
-        In shelf order from the station that failed, wrapping, and at most
+        In shelf order from the station that failed (``direction`` -1 against it), wrapping, and at most
         ``library.fallback_tries`` of them: an unbounded walk down a shelf of thousands, at
         ``library.no_audio_s`` each, would be a silent minute or more. A station met a second time
         ends the walk, which is how a shelf shorter than the tries is done with.
@@ -245,7 +248,7 @@ class LibraryBook(ChannelBook):
         tried = {failed.station.id}
         after = failed.station.id
         for asked in range(self.options.library_fallback_tries):
-            step = await self._shelf_step(failed, after=after, steps=1)
+            step = await self._shelf_step(failed, after=after, steps=direction)
             if step is None or step.station.id in tried:
                 return None, asked
             tried.add(step.station.id)

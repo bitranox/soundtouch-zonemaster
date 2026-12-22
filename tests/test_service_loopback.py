@@ -7138,6 +7138,43 @@ async def test_previous_on_a_shelf_s_first_station_wraps_to_its_last(world: Worl
             await eventually(lambda: _station_url(service) == stations.url("/moved"), "previous wrapped to #3")
 
 
+async def test_previous_onto_a_silent_station_falls_back_backwards_along_the_shelf(
+    world: World, tmp_path: Path
+) -> None:
+    """Backlog rank 267: a fallback searches in the direction of the step that led to it.
+
+    Forwards, Previous onto a silent #2 landed on #3, the station already playing, so nobody could
+    step back past a silent station. Previous now goes on to #1; Next and a dialled number still
+    go forwards.
+    """
+    options = _options(world, tmp_path, dial_window_s=0.5)
+    logs: list[str] = []
+    with serve_stations() as stations:
+        _with_library(options, tmp_path, _rock(stations, "/mp3", "/html", "/aac"))
+        async with _running(options, logs, ports=_library_ports()) as service:
+            await _both_wake(world)
+            await _dial(world, "2113")
+            await eventually(lambda: _station_url(service) == stations.url("/aac"), "the shelf's #3 plays")
+            await _forward_key(STUDIO_IP, KeyName.PREV_TRACK, KeyState.PRESS)
+            await _forward_key(STUDIO_IP, KeyName.PREV_TRACK, KeyState.RELEASE)
+            await eventually(lambda: _station_url(service) == stations.url("/mp3"), "previous passed #2 to #1")
+            assert any("playing library 21111 Station 1 instead" in line for line in logs), logs
+
+
+async def test_the_page_s_previous_onto_a_silent_station_falls_back_backwards_too(world: World, tmp_path: Path) -> None:
+    """The page's step takes its own way to the shelf walk, so it is held to rank 267 on its own."""
+    options = _options(world, tmp_path, dial_window_s=0.5)
+    with serve_stations() as stations:
+        _with_library(options, tmp_path, _rock(stations, "/mp3", "/html", "/aac"))
+        async with _running(options, [], ports=_library_ports()) as service:
+            await _both_wake(world)
+            await _dial(world, "2113")
+            await eventually(lambda: _station_url(service) == stations.url("/aac"), "the shelf's #3 plays")
+            answer = await service.step(-1)
+            assert answer.instead, answer
+            await eventually(lambda: _station_url(service) == stations.url("/mp3"), "previous passed #2 to #1")
+
+
 async def test_a_held_thumb_on_a_library_station_changes_no_rotation(world: World, tmp_path: Path) -> None:
     options = _options(world, tmp_path, dial_window_s=0.5)
     logs: list[str] = []

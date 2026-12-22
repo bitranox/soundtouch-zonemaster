@@ -19,7 +19,7 @@ from typing import TYPE_CHECKING
 from ...domain.browse import PlayAnswer, PlayOutcome
 from ...domain.channellist import reserved_for_the_library
 from ...domain.enums import ChannelKind, KeyName
-from ...domain.library import PickReason
+from ...domain.library import PickReason, fallback_direction
 from ...domain.logfn import ERROR_KIND
 from ...domain.preferences import PreferenceName, PreferenceSource
 from ..errors import StoreError
@@ -61,7 +61,9 @@ class Dial:
     completed at and ``audience`` who it plays for (``ServiceState._audience_of``); the two decide
     which of two numbers still being asked is the later wish. ``switch_on`` says that the house was
     off when the page asked, so booking the number turns it on; a key never does. ``asked_by`` is the
-    browser's address for the page's number, which the log names; None for a key.
+    browser's address for the page's number, which the log names; None for a key. ``direction`` is
+    the way a library station that gives no audio is passed over along its shelf
+    (``fallback_direction``): -1 when a previous led to it, +1 otherwise.
     """
 
     device_id: str | None
@@ -70,6 +72,7 @@ class Dial:
     audience: str | None
     switch_on: bool = False
     asked_by: str | None = None
+    direction: int = 1
 
 
 class Dialling(HousePause):
@@ -392,7 +395,7 @@ class Dialling(HousePause):
             return
         self._take_the_preferences(rows)
 
-    async def _dialled_number(self, device_id: str, number: str) -> None:
+    async def _dialled_number(self, device_id: str, number: str, *, direction: int = 1) -> None:
         """One completed number: the channel for the WHOLE zone, or nothing at all.
 
         A number that is not in the list does nothing and says so, which is the design's rule and
@@ -405,7 +408,7 @@ class Dialling(HousePause):
         """
         if self._ignored_while_off(device_id, f"the number {number}"):
             return
-        dial = self._a_dial(device_id, number)
+        dial = replace(self._a_dial(device_id, number), direction=direction)
         if reserved_for_the_library(number):
             self._dial_the_library_soon(dial)
             return
@@ -534,7 +537,10 @@ class Dialling(HousePause):
         client can lose a cancel that lands while it connects.
         """
         heard = await self._a_station_that_gives_audio(
-            pick, said=f"{self._who_dialled(dial)} dialled {dial.number}", otherwise="leaving the zone as it was"
+            pick,
+            said=f"{self._who_dialled(dial)} dialled {dial.number}",
+            otherwise="leaving the zone as it was",
+            direction=dial.direction,
         )
         return self._ended_for_the_page(dial) or heard or PlayOutcome.NO_AUDIO
 
@@ -794,7 +800,7 @@ class Dialling(HousePause):
             return
         led_to = await self._where_a_step_leads(device_id, steps, held=held)
         if isinstance(led_to, str):
-            await self._dialled_number(device_id, led_to)
+            await self._dialled_number(device_id, led_to, direction=fallback_direction(steps))
 
     async def _where_a_step_leads(
         self, device_id: str | None, steps: int, *, held: bool = False, dial: Dial | None = None
