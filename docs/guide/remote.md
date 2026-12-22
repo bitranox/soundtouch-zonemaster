@@ -68,9 +68,10 @@ changes nothing.
 
 A speaker taken **out of multiroom** leaves the group and plays the same channel on its own; its
 preset keys then dial for that room alone. An MPD channel cannot be dialled there: MPD plays one
-thing for the whole house, so the number is refused, the log says why, and the room plays on what it
-was playing. Its thumbs no longer reach the house, so the way back is
-to **switch it off and on again**: a speaker switched on is in multiroom again.
+thing for the whole house, so the number is refused, the log says why, and the service changes
+nothing in that room. The speaker itself still reacts to its preset keys: it starts its own preset
+for a key pressed, so the room may be playing that afterwards. Its thumbs no longer reach the house,
+so the way back is to **switch it off and on again**: a speaker switched on is in multiroom again.
 
 ## Volume, mute, power and source
 

@@ -112,8 +112,9 @@ Two outcomes are deliberately nothing at all, so that a mistyped number is harml
 
 A box that is out of multiroom still reaches every radio channel in the list, including the ones past
 the six its own keys can hold, and the station library. An MPD channel dialled there is refused: MPD
-has a single output, which plays for the whole house. The log says so in one line, the box plays on
-what it was playing, and a library station it is still asking for is not given up.
+has a single output, which plays for the whole house. The log says so in one line, the service sends
+the box nothing, and a library station it is still asking for is not given up. The box itself still
+starts its own preset for each preset key pressed, so it may be playing that afterwards.
 
 ### Holding a preset key: the speaker's own meaning
 
