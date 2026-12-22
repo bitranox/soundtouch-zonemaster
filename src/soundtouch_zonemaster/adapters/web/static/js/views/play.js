@@ -190,8 +190,9 @@ export const housePowerSpins = (status) => Boolean(status?.speakers.some(allGoin
 // it back. Of two taps only the newest one's answer is said; without words of its own, only a refusal,
 // and no answer once a later press has made it old news (``stands``). Without words, ``wanted`` is one
 // speaker's and is settled as a press on that speaker is. ``beside`` are such askings of the same press:
-// what one of them changed counts, and one refused has said so itself. Gives what the house changed,
-// null for a refusal.
+// what one of them changed counts, and one refused says so itself, before the house's answer or after
+// it. So the answer is said only once all of them are in, and not at all over a refusal: that speaker
+// may still come on. Gives what the house changed, null for a refusal.
 async function ask({ request, wanted, done = null, nothing = null, stands = () => true, beside = [] }) {
   const mine = {};
   if (done) newest = mine;
@@ -208,10 +209,11 @@ async function ask({ request, wanted, done = null, nothing = null, stands = () =
     const stood = wanted.filter((one) => drop(one)).length > 0;
     if (done || stood) tell = () => sayFailure(error);
   }
-  if (outcome === false && beside.length > 0) {
+  if (outcome !== null && beside.length > 0) {
+    lookAgain(...FOLLOWED_BY_MS); // the speakers follow the house's answer, whatever is still out beside it
     const others = await Promise.all(beside);
-    if (others.includes(true)) tell = () => say(t(done));
-    else if (others.includes(null)) tell = () => {};
+    if (others.includes(null)) tell = () => {};
+    else if (others.includes(true)) tell = () => say(t(done));
   }
   if (!done || newest === mine) tell();
   lookAgain(...FOLLOWED_BY_MS);

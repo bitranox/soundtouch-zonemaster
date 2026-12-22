@@ -2530,6 +2530,43 @@ for (const mode of ["immediate", "spinner"]) {
     }
   }
   scenarios[`offBehindAnOn/withRoom1/${mode}`] = offBehindAnOn(roomsZone(), { changed: true }, true);
+  // Room1 is in multiroom, ``comingOn`` (tile numbers) are on their way in, and the house's power button is
+  // pressed. ``answers`` are given in turn: a tile's own "off" by its number, the house's as "house", and
+  // "play" is a later press. Gives the notice standing after each and
+  // the waits then running, and the tiles at the end.
+  const OWN_OFF = { taken: { changed: true }, nothing: { changed: false }, refused: new Refusal(503, "busy") };
+  const offAnswered = (comingOn, given) => async () => {
+    const arriving = (index) => (comingOn.includes(index) ? AT_AUX : {});
+    const later = await begin(roomsZone());
+    house = () => ({ changed: true });
+    for (const index of comingOn) await tapTile(index);
+    await read(roomsZone({}, arriving(1), arriving(2)), RADIO);
+    const open = new Map();
+    house = (path) => new Promise((resolve) => open.set(path, resolve));
+    passTime(1000);
+    regions.app.byClass("power")[0].click();
+    await settled();
+    const notices = [];
+    const looks = [];
+    for (const [who, answer] of given) {
+      if (who === "play") play("12", "Twelve");
+      else open.get(who === "house" ? "/api/v1/off" : `/api/v1/speakers/AABBCC0000A${who + 1}/power`)(answer);
+      await settled();
+      notices.push(toast());
+      looks.push(later.delays());
+    }
+    return { notices, looks, tiles: [0, ...comingOn].map((index) => roomLook(index).tile) };
+  };
+  const HOUSE_OFF = ["house", { changed: true }];
+  for (const [name, own] of Object.entries(OWN_OFF)) {
+    scenarios[`offAnswered/${name}/ownFirst/${mode}`] = offAnswered([1], [[1, own], HOUSE_OFF]);
+    scenarios[`offAnswered/${name}/houseFirst/${mode}`] = offAnswered([1], [HOUSE_OFF, [1, own]]);
+  }
+  for (const changed of [true, false]) {
+    const two = [[1, OWN_OFF.refused], ["house", { changed }], [2, OWN_OFF.taken]];
+    scenarios[`offAnswered/oneOfTwo/${changed}/${mode}`] = offAnswered([1, 2], two);
+  }
+  scenarios[`offAnswered/laterPlay/${mode}`] = offAnswered([1], [HOUSE_OFF, ["play"], [1, OWN_OFF.taken]]);
   // The house is going off already when Room2 is tapped on, and the power button is pressed again.
   scenarios[`offTwice/${mode}`] = async () => {
     await begin(roomsZone());

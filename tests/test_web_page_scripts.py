@@ -1261,6 +1261,40 @@ def test_the_house_s_off_counts_a_speaker_that_was_just_switched_on(
 
 
 @MODES
+@pytest.mark.parametrize("order", ["ownFirst", "houseFirst"])
+@pytest.mark.parametrize(("own", "said"), [("taken", ALL_OFF), ("nothing", ALL_OFF), ("refused", BUSY)])
+def test_a_speaker_that_refused_to_go_off_is_not_said_to_be_off(
+    tmp_path: Path, own: str, said: str, order: str, mode: str
+) -> None:
+    """Room1 went off with the house, but Room2, just switched on, can still come on: its refusal is what stands."""
+    shown = _run(tmp_path, f"offAnswered/{own}/{order}/{mode}")
+    first = BUSY if (own, order) == ("refused", "ownFirst") else ""
+    assert shown["notices"] == [first, said]
+    room1, room2 = shown["tiles"]
+    spinner = mode == "spinner"
+    assert room1 == (["in_multiroom", "true", True] if spinner else ["off", "false", False]), "as the house answered"
+    back = ["not_in_multiroom", "true", False]
+    going_off = ["not_in_multiroom", "true", True] if spinner else ["off", "false", False]
+    assert room2 == (back if own == "refused" else going_off)
+
+
+@MODES
+@pytest.mark.parametrize("changed", ["true", "false"])
+def test_one_speaker_going_off_does_not_hide_that_another_refused(tmp_path: Path, changed: str, mode: str) -> None:
+    """Two speakers are on their way on: Room2 refuses, then the house answers, then Room3 goes off."""
+    assert _run(tmp_path, f"offAnswered/oneOfTwo/{changed}/{mode}")["notices"] == [BUSY, BUSY, BUSY]
+
+
+@MODES
+def test_a_house_off_is_not_said_over_a_later_play(tmp_path: Path, mode: str) -> None:
+    """The house has switched off, a speaker's own answer is still out, and a station is tapped meanwhile."""
+    asking = "Asking Twelve ..."
+    shown = _run(tmp_path, f"offAnswered/laterPlay/{mode}")
+    assert shown["notices"] == ["", asking, asking]
+    assert {1500, 4000} <= set(shown["looks"][0]), "the speakers are looked at while that answer is still out"
+
+
+@MODES
 def test_a_speaker_on_its_way_on_goes_off_with_the_house(tmp_path: Path, mode: str) -> None:
     """Also when the house is going off already, and beside a speaker that is in multiroom."""
     beside = _run(tmp_path / "beside", f"offBehindAnOn/withRoom1/{mode}")
