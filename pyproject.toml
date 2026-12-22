@@ -27,6 +27,8 @@ dependencies = [
     "alembic>=1.20.1",
     # 4.16.0 carries the fix for anyio#1214: a native Task.cancel() landing in the loop turn
     # after anyio's own scope cancel was swallowed, so one stop could leave the service running.
+    # It also carries agronholm/anyio PR 1367: connect_tcp closes the stream it connected when its
+    # caller is cancelled; 4.15.1 left about 5 percent of such sockets open.
     "anyio>=4.16.0",
     # Imported by name (adapters/http_client.py, adapters/netguard.py), not only through httpx:
     # a module the code imports is declared, so httpx dropping or replacing it fails at install.
