@@ -44,12 +44,18 @@ from .zone import MPD_TIMEOUT_S
 if TYPE_CHECKING:
     from ...domain.speakers import Speaker
 
-__all__ = ["IDLE_LOOK_S", "HousePause"]
+__all__ = ["IDLE_LOOK_FLOOR_S", "IDLE_LOOK_S", "HousePause"]
 
 IDLE_LOOK_S = 30.0
 """How often the idle watch looks, at most; a quarter of the idle time when that is shorter.
 
 A minute or so late on half an hour costs nothing, and MPD is asked its state only this often."""
+
+IDLE_LOOK_FLOOR_S = 1.0
+"""How often the idle watch looks, at least: never more than once a second, whatever the idle time.
+
+The preference already refuses anything between 0 and a minute; this holds the watch to that even
+for an idle time that reached it some other way, since it shares its loop with the zone's clock."""
 
 
 class HousePause(PreferenceBook):
@@ -115,9 +121,9 @@ class HousePause(PreferenceBook):
         """
         ran_out_since: float | None = None
         while True:
-            idle_s = self._preferences.idle_off_min * 60
-            await asyncio.sleep(min(IDLE_LOOK_S, idle_s / 4) if idle_s > 0 else IDLE_LOOK_S)
-            idle_s = self._preferences.idle_off_min * 60
+            idle_s = self._preferences.idle_off_min * self.idle_minute_s
+            await asyncio.sleep(max(IDLE_LOOK_FLOOR_S, min(IDLE_LOOK_S, idle_s / 4)) if idle_s > 0 else IDLE_LOOK_S)
+            idle_s = self._preferences.idle_off_min * self.idle_minute_s
             if idle_s <= 0:
                 ran_out_since = None
                 continue

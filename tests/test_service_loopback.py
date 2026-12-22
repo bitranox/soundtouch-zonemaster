@@ -470,17 +470,23 @@ def _unset_preference(options: ServiceOptions, name: PreferenceName) -> None:
 
 @asynccontextmanager
 async def _running(
-    options: ServiceOptions, logs: list[str], *, ports: ZoneServicePorts | None = None
+    options: ServiceOptions,
+    logs: list[str],
+    *,
+    ports: ZoneServicePorts | None = None,
+    idle_minute_s: float = 60.0,
 ) -> AsyncGenerator[ZoneService]:
     """The service as the unit runs it, ended the way SIGINT ends it: cancelled, then cleaned up.
 
     ``ports`` is the production wiring unless a test hands in its own, built from that wiring with
-    one port replaced at the seam (:func:`_relaying`, for instance).
+    one port replaced at the seam (:func:`_relaying`, for instance). ``idle_minute_s`` shortens a
+    minute of the idle time, which is never less than one, for the tests of the idle switch-off.
     """
     service = ZoneService(
         options,
         log=recording_into(logs),
         ports=ports if ports is not None else build_production().zone_ports,
+        idle_minute_s=idle_minute_s,
     )
     task = asyncio.create_task(service.run())
     try:
@@ -6716,23 +6722,28 @@ async def test_a_box_out_of_multiroom_dials_a_library_station_for_itself(world: 
     assert _state_of(options).channel is None
 
 
-async def test_no_box_is_ever_handed_a_stream_where_it_expects_a_station_document(world: World, tmp_path: Path) -> None:
+@pytest.mark.parametrize("path", ["/mp3", "/custom/v1/playback/live"])
+async def test_no_box_is_ever_handed_a_stream_where_it_expects_a_station_document(
+    world: World, tmp_path: Path, path: str
+) -> None:
     """Slaves shown the zone's library station, and a box dialling one alone, get ``/station?data=``.
 
     A box FETCHES the location of a station it is shown and reads it as a station document.
     Handed the stream itself it never reaches the end: measured 2026-12-21, a slave held one
-    connection to the station per join, ran out of memory and rebooted.
+    connection to the station per join, ran out of memory and rebooted. The second path is a
+    stream shaped like the legacy station document: a library station is a stream by where it
+    came from, so its shape must not let it through.
     """
     options = _options(world, tmp_path, dial_window_s=0.5)
     logs: list[str] = []
     with serve_stations() as stations:
-        _with_library(options, tmp_path, _rock(stations, "/mp3"))
+        _with_library(options, tmp_path, _rock(stations, path))
         async with _running(options, logs, ports=_library_ports()) as service:
             await _both_wake(world)
             await _dial(world, "2111")
-            await eventually(lambda: _station_url(service) == stations.url("/mp3"), "the zone plays 2111")
+            await eventually(lambda: _station_url(service) == stations.url(path), "the zone plays 2111")
             await eventually(
-                lambda: any(stations.url("/mp3") in _streams_shown(box) for box in (world.studio, world.hallway)),
+                lambda: any(stations.url(path) in _streams_shown(box) for box in (world.studio, world.hallway)),
                 "the slaves were shown 2111",
             )
             await _double_tap_key(STUDIO_IP, KeyName.THUMBS_DOWN)
@@ -6742,8 +6753,8 @@ async def test_no_box_is_ever_handed_a_stream_where_it_expects_a_station_documen
     handed = [
         body
         for box in (world.studio, world.hallway)
-        for path in ("/masterMsg", "/select")
-        for body in box.bodies_for(path)
+        for endpoint in ("/masterMsg", "/select")
+        for body in box.bodies_for(endpoint)
         if "location=" in body
     ]
     assert handed, "the test saw what the boxes were handed"
@@ -10900,14 +10911,17 @@ async def test_all_off_while_paused_ends_the_pause_and_leaves_each_box_at_its_le
 
 # Idle: paused, or an own channel at its end, for the configured time switches every box in multiroom off.
 
+_SHORT_MINUTE_S = 0.6
+"""One minute of the idle time in these tests: an idle time of 1 then lasts 0.6 s, not a minute."""
+
 
 async def test_a_house_paused_for_the_idle_time_switches_every_box_in_multiroom_off(
     world: World, tmp_path: Path
 ) -> None:
-    options = replace(_options(world, tmp_path), idle_off_min=0.01)
+    options = replace(_options(world, tmp_path), idle_off_min=1.0)
     _one_and_twelve(world, options)
     logs: list[str] = []
-    async with _running(options, logs) as service:
+    async with _running(options, logs, idle_minute_s=_SHORT_MINUTE_S) as service:
         await _playing_twelve(world, service)
         await asyncio.sleep(1.0)
         assert len(_slaves(service)) == 2, "the control: a house that plays is not idle"
@@ -10923,8 +10937,8 @@ async def test_a_house_paused_for_the_idle_time_switches_every_box_in_multiroom_
 
 async def test_an_own_channel_that_ran_out_switches_every_box_in_multiroom_off(world: World, tmp_path: Path) -> None:
     async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
-        options = replace(_radio_and_mpd(world, tmp_path, fake, end=ChannelEnd.STOP), idle_off_min=0.01)
-        async with _running(options, []) as service:
+        options = replace(_radio_and_mpd(world, tmp_path, fake, end=ChannelEnd.STOP), idle_off_min=1.0)
+        async with _running(options, [], idle_minute_s=_SHORT_MINUTE_S) as service:
             await _on_the_mpd_channel(world, service)
             await asyncio.sleep(1.0)
             assert len(_slaves(service)) == 2, "the control: a book that plays is not idle"
@@ -10946,19 +10960,19 @@ async def test_an_idle_time_of_zero_never_switches_anybody_off(world: World, tmp
 
 async def test_an_idle_time_set_during_a_pause_holds_for_that_pause(world: World, tmp_path: Path) -> None:
     """Changed on the page or with ``prefs set`` while the house stands paused, and taken in without a restart."""
-    options = replace(_options(world, tmp_path), idle_off_min=0.2)
+    options = replace(_options(world, tmp_path), idle_off_min=20.0)
     _one_and_twelve(world, options)
-    async with _running(options, []) as service:
+    async with _running(options, [], idle_minute_s=_SHORT_MINUTE_S) as service:
         await _playing_twelve(world, service)
         assert await service.pause()
-        await service.store.set_preferences({PreferenceName.IDLE: 0.01}, source=PreferenceSource.APP)
+        await service.store.set_preferences({PreferenceName.IDLE: 1.0}, source=PreferenceSource.APP)
         await eventually(lambda: _slaves(service) == (), "both were released", timeout=8.0)
 
 
 async def test_an_idle_time_set_to_never_during_a_pause_keeps_the_speakers_on(world: World, tmp_path: Path) -> None:
-    options = replace(_options(world, tmp_path), idle_off_min=0.05)
+    options = replace(_options(world, tmp_path), idle_off_min=5.0)
     _one_and_twelve(world, options)
-    async with _running(options, []) as service:
+    async with _running(options, [], idle_minute_s=_SHORT_MINUTE_S) as service:
         await _playing_twelve(world, service)
         assert await service.pause()
         await service.store.set_preferences({PreferenceName.IDLE: 0.0}, source=PreferenceSource.APP)
@@ -11057,9 +11071,9 @@ async def test_an_idle_time_set_to_never_just_before_it_runs_out_keeps_the_speak
     The look is a quarter of the idle time, so the change at 2.9 of 3 seconds lands inside the sleep
     that ends at the switch-off in most runs, and never makes a correct watch switch anybody off.
     """
-    options = replace(_options(world, tmp_path), idle_off_min=0.05)
+    options = replace(_options(world, tmp_path), idle_off_min=5.0)
     _one_and_twelve(world, options)
-    async with _running(options, []) as service:
+    async with _running(options, [], idle_minute_s=_SHORT_MINUTE_S) as service:
         await _playing_twelve(world, service)
         assert await service.pause()
         await asyncio.sleep(2.9)

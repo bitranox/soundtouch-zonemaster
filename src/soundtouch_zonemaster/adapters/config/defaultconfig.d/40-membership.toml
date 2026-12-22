@@ -51,7 +51,7 @@ unreachable_timeout_s = 900.0
 # and stopped. Effect: when the house has stood idle that long, every speaker in multiroom is sent
 # to standby the way the page's power button sends them, each keeping the level it had. A speaker
 # playing on its own is left alone, and the house's switch is not touched, so the next speaker
-# switched on plays the house's channel again. 0 means never.
+# switched on plays the house's channel again. 0 means never; otherwise 1 to 1440 (a day).
 # When to change it: lower it where a paused house is usually forgotten, raise it where a pause
 # often lasts longer than half an hour.
 # Consequence of lowering it too far: a pause somebody meant to come back to switches the speakers

@@ -448,7 +448,7 @@ class ZoneReconcile(VolumeGuard):
         pass lock some callers are under, nor eat the echo's window; the only thing awaited here
         is the box's own answer to the ``/select``.
         """
-        location = self.locations.for_a_speaker(speaker_location(channel.url, name=channel.name))
+        location = self.locations.for_a_speaker(_speaker_location_of(channel))
         touch, selection = self._owed.owe_touch(device_id), self._owed.owe_selection(device_id)
         try:
             await self.ports.select_station(address, url=location, name=channel.name)
@@ -653,7 +653,7 @@ class ZoneReconcile(VolumeGuard):
         # waits (the fetch completes the channel's own url itself, waiting for the registry). A
         # start let into the lock by this release therefore reaches play() after this one does,
         # and its later generation wins there as its later token won here.
-        location = self.locations.for_a_speaker(speaker_location(channel.url, name=channel.name))
+        location = self.locations.for_a_speaker(_speaker_location_of(channel))
         station = await master.play(
             StationRequest(
                 playback_url=channel.url,
@@ -1158,3 +1158,14 @@ def _what_it_plays(channel: Channel) -> str:
     if channel.mpd_directory:
         return f"directory {channel.mpd_directory!r}"
     return f"playlist {channel.mpd_entry!r}"
+
+
+def _speaker_location_of(channel: Channel) -> str:
+    """The location a speaker is handed for ``channel``: a station document, never its stream.
+
+    Where the url came from decides whether it may already be a document: a library station and the
+    house's MPD stream are streams whatever their shape, and only a house radio channel (one seeded
+    from a box's preset, say) may carry a station document of its own.
+    """
+    stream_only = channel.kind is not ChannelKind.RADIO or reserved_for_the_library(channel.number)
+    return speaker_location(channel.url, name=channel.name, stream_only=stream_only)

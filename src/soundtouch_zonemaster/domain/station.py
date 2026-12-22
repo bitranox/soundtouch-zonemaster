@@ -19,9 +19,11 @@ because the document is XML and arrives from the LAN; what it MEANS is decided h
 import base64
 import json
 from dataclasses import dataclass
-from urllib.parse import quote_plus, urlsplit
+from urllib.parse import parse_qs, quote_plus, urlsplit
 
 __all__ = [
+    "ORION_ADAPTER_PATH",
+    "ORION_ADAPTER_STATION_PATH",
     "ORION_STATION_PATH",
     "Station",
     "StationRequest",
@@ -121,11 +123,27 @@ def is_relative_orion_location(location: str) -> bool:
 _LEGACY_PLAYBACK_PATH = "/custom/v1/playback/"
 """The older absolute station-document form, still stored on some speakers' presets."""
 
+ORION_ADAPTER_PATH = "/core02/svc-bmx-adapter-orion/prod/orion"
+"""Where AfterTouch serves its Orion adapter under the service base, as its own registry names it."""
+
+ORION_ADAPTER_STATION_PATH = ORION_ADAPTER_PATH + ORION_STATION_PATH
+"""The path of the absolute Orion form: the adapter's base plus :data:`ORION_STATION_PATH`."""
+
+
+def _is_a_station_document(url: str) -> bool:
+    """Whether a house channel's ``url`` is one of the exact station-document forms a box fetches."""
+    if is_relative_orion_location(url):
+        return True
+    parts = urlsplit(url)
+    if parts.path == ORION_ADAPTER_STATION_PATH:
+        return "data" in parse_qs(parts.query)
+    return parts.path.startswith(_LEGACY_PLAYBACK_PATH)
+
 _GO_JSON_ESCAPES = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026", chr(0x2028): "\\u2028", chr(0x2029): "\\u2029"}
 """What Go's ``json.Marshal`` escapes beyond JSON itself, so the document matches AfterTouch's bytes."""
 
 
-def speaker_location(url: str, *, name: str) -> str:
+def speaker_location(url: str, *, name: str, stream_only: bool) -> str:
     """``url`` as a speaker may be handed it in a ``LOCAL_INTERNET_RADIO`` ContentItem.
 
     A speaker FETCHES that location and expects a small station document naming the stream, the
@@ -135,13 +153,18 @@ def speaker_location(url: str, *, name: str) -> str:
     memory and rebooted. So a stream URL - a library station's, or the house's own MPD stream - is
     wrapped as the relative ``/station?data=...`` AfterTouch writes (``BuildOrionLocation``: Go's
     JSON escaping and field order, standard base64 with padding, query-escaped), which the speaker
-    completes against its own registry. A location that already IS a station document, relative
-    or absolute, goes out unchanged.
+    completes against its own registry.
+
+    ``stream_only`` is what the caller KNOWS about where the url came from: a library station and
+    the house's own MPD stream are streams, so they are wrapped whatever their shape - a stream
+    whose path happens to look like a document would otherwise reach a box raw. Only a house radio
+    channel may already be a station document (one seeded from a box's preset), and it goes out
+    unchanged only in one of the exact forms: the relative ``/station`` form, an absolute url whose
+    path is exactly :data:`ORION_ADAPTER_STATION_PATH` and which carries a ``data=`` query, or the
+    legacy ``/custom/v1/playback/`` path at the root. A path that merely ends in ``/station`` or
+    holds the playback path further down is wrapped.
     """
-    if is_relative_orion_location(url):
-        return url
-    path = urlsplit(url).path
-    if path.endswith(ORION_STATION_PATH) or _LEGACY_PLAYBACK_PATH in path:
+    if not stream_only and _is_a_station_document(url):
         return url
     payload = json.dumps({"name": name, "imageUrl": "", "streamUrl": url}, separators=(",", ":"), ensure_ascii=False)
     for char, escaped in _GO_JSON_ESCAPES.items():

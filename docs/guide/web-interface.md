@@ -196,7 +196,7 @@ page; the page cannot tell them apart.
   switches the house itself off (that is `soundtouch-zonemaster-service switch off`, for the
   operator), so a speaker switched on afterwards plays the house's number again.
 - **An idle house lets its speakers go.** Paused, or on a music channel that played to its end, for
-  `membership.idle_off_min` minutes (30 unless configured; 0 never), every speaker in multiroom is
+  `membership.idle_off_min` minutes (30 unless configured; 1 to 1440, or 0 for never), every speaker in multiroom is
   switched off the way the power button does it.
 - **A double tap is one tap** on Play, Pause, the power buttons, the multiroom button of a speaker's
   row and the heart: the second press of the same button within half a second of the first does

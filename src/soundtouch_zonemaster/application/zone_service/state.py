@@ -149,8 +149,15 @@ class LastReported:
 class ServiceState:
     """One service's whole state, and the one writer of the record a restart starts from."""
 
-    def __init__(self, options: ServiceOptions, *, log: LogFn, ports: ZoneServicePorts) -> None:
+    def __init__(
+        self, options: ServiceOptions, *, log: LogFn, ports: ZoneServicePorts, idle_minute_s: float = 60.0
+    ) -> None:
         self.options = options
+        self.idle_minute_s = idle_minute_s
+        """How long one minute of ``membership.idle_off_min`` lasts: 60 seconds, outside a test.
+
+        The idle time is a whole number of minutes of at least one, so a test that must see the
+        house switch its speakers off in seconds shortens the minute here instead."""
         self.log = log
         self.ports = ports
         """Everything outside this program: the house database, the speakers, the service next door.

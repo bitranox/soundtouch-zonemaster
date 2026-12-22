@@ -353,6 +353,8 @@ def _missing(h: Any, _s: Stations) -> None:
 
 _ROUTES: dict[str, Callable[[Any, Stations], None]] = {
     "/mp3": _mp3,
+    # A stream at a path shaped like the legacy station document: only provenance tells it apart.
+    "/custom/v1/playback/live": _mp3,
     "/aac": _aac,
     "/slow-mp3": _slow_mp3,
     "/moved": _moved,

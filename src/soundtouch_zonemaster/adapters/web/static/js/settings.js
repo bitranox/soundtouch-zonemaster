@@ -7,7 +7,7 @@ import { sayFailure } from "./toast.js";
 export const CONSOLES = "membership.consoles_allowed";
 
 // How far the page's buttons take each number. The house accepts more than some of these ends (an
-// idle time has no most), so a value set elsewhere can lie past them and is stepped from where it is.
+// idle time up to a day), so a value set elsewhere can lie past them and is stepped from where it is.
 export const STEPPERS = {
   "membership.idle_off_min": { least: 0, most: 240, step: 5 },
   "mpd.rewind_s": { least: 0, most: 60, step: 5 },

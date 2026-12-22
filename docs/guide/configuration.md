@@ -189,14 +189,14 @@ library station only from public addresses; one that points into a private netwo
 Six settings are PREFERENCES: a value may be set in the house database, where it overrides every
 config layer and the command line for as long as it stays set.
 
-| Name                          | What it decides                                                 |
-|-------------------------------|-----------------------------------------------------------------|
-| `dialling.window_s`           | the pause that ends a dialled number                            |
-| `dialling.hold_threshold_s`   | how long a key must be down to count as held                    |
-| `mpd.rewind_s`                | how far back an MPD channel starts when the house returns to it |
-| `volume.fade_s`               | how long a joining speaker's volume takes to climb back up      |
-| `membership.consoles_allowed` | the Lifestyle consoles allowed into the zone (a JSON list)      |
-| `membership.idle_off_min`     | the minutes a paused house keeps its speakers on (0: always)    |
+| Name                          | What it decides                                                         |
+|-------------------------------|-------------------------------------------------------------------------|
+| `dialling.window_s`           | the pause that ends a dialled number                                    |
+| `dialling.hold_threshold_s`   | how long a key must be down to count as held                            |
+| `mpd.rewind_s`                | how far back an MPD channel starts when the house returns to it         |
+| `volume.fade_s`               | how long a joining speaker's volume takes to climb back up              |
+| `membership.consoles_allowed` | the Lifestyle consoles allowed into the zone (a JSON list)              |
+| `membership.idle_off_min`     | the minutes a paused house keeps its speakers on (1 to 1440; 0: always) |
 
 ```bash
 soundtouch-zonemaster-service prefs                                # all six, and who decides each

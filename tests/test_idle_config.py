@@ -40,6 +40,8 @@ def test_the_idle_time_is_thirty_minutes_until_it_is_configured(isolated_config_
     assert _record(tmp_path).idle_off_min == 30.0
     assert _record(tmp_path, idle_off_min=5).idle_off_min == 5.0
     assert _record(tmp_path, idle_off_min=0).idle_off_min == 0.0, "zero is never"
+    assert _record(tmp_path, idle_off_min=1).idle_off_min == 1.0, "the shortest idle time"
+    assert _record(tmp_path, idle_off_min=1440).idle_off_min == 1440.0, "the longest: a day"
 
 
 def test_the_idle_time_is_read_from_the_environment(
@@ -54,6 +56,9 @@ def test_the_idle_time_is_read_from_the_environment(
     [
         (-1.0, r"must be 0 \(never\) or more minutes, not -1\.0"),
         (-0.001, r"must be 0 \(never\) or more minutes, not -0\.001"),
+        (0.01, r"must be 0 \(never\) or at least 1 minute, not 0\.01"),
+        (0.999, r"must be 0 \(never\) or at least 1 minute, not 0\.999"),
+        (1440.5, r"must be at most 1440 minutes \(a day\), not 1440\.5"),
         (math.inf, "must be finite, not inf"),
         (math.nan, "must be finite, not nan"),
     ],

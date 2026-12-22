@@ -35,7 +35,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ...application.options import DEFAULT_BASE_URL
 from ...domain.enums import SourceName
-from ...domain.station import is_relative_orion_location
+from ...domain.station import ORION_ADAPTER_PATH, is_relative_orion_location
 from ..http_client import client_without_deadline
 
 if TYPE_CHECKING:
@@ -54,7 +54,7 @@ __all__ = [
 BMX_REGISTRY_PATH = "/bmx/registry/v1/services"
 """The service registry a speaker reads its source adapters from, under the service's base URL."""
 
-ORION_FALLBACK_PATH = "/core02/svc-bmx-adapter-orion/prod/orion"
+ORION_FALLBACK_PATH = ORION_ADAPTER_PATH
 """Where AfterTouch serves its Orion adapter under the service base, used when the registry cannot say.
 
 It is the path AfterTouch's registry names for ``LOCAL_INTERNET_RADIO`` itself, so the fallback

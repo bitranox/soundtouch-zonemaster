@@ -30,6 +30,8 @@ __all__ = [
     "FADE_CEILING_S",
     "FADE_DEFAULT_S",
     "FADE_FLOOR_S",
+    "IDLE_CEILING_MIN",
+    "IDLE_FLOOR_MIN",
     "SHOWN_LIMIT",
     "HousePreferences",
     "PreferenceName",
@@ -61,6 +63,16 @@ FADE_FLOOR_S = 0.0
 
 FADE_CEILING_S = 5.0
 """Past this a joining room is audibly quiet for long enough to read as a fault."""
+
+IDLE_FLOOR_MIN = 1.0
+"""The shortest idle time other than 0 (never).
+
+Below it the idle watch, which looks every quarter of the idle time, would wake every few
+milliseconds on the loop that also times the zone, and a house would switch its speakers off
+before anybody could reach a button."""
+
+IDLE_CEILING_MIN = 1440.0
+"""The longest idle time: a day. Longer is no different from never, which 0 already says."""
 
 PreferenceValue = float | tuple[str, ...]
 
@@ -176,6 +188,12 @@ def checked(name: PreferenceName, value: object) -> PreferenceValue:
         raise PreferenceRefusedError(message)
     if name is PreferenceName.IDLE and number < 0:
         message = f"refused: {name} must be 0 (never) or more minutes, not {number}"
+        raise PreferenceRefusedError(message)
+    if name is PreferenceName.IDLE and 0 < number < IDLE_FLOOR_MIN:
+        message = f"refused: {name} must be 0 (never) or at least {IDLE_FLOOR_MIN:g} minute, not {number}"
+        raise PreferenceRefusedError(message)
+    if name is PreferenceName.IDLE and number > IDLE_CEILING_MIN:
+        message = f"refused: {name} must be at most {IDLE_CEILING_MIN:g} minutes (a day), not {number}"
         raise PreferenceRefusedError(message)
     return number
 
