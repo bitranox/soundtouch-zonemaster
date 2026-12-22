@@ -163,6 +163,10 @@ All notable changes to this project are documented here. The format follows
   up after about 2 seconds, with one line in the log and "not ready" on the web page; a pause, the end
   of a pause and a speaker joining go on, and MPD is asked again once it is free. Switching the house
   off no longer waits behind them.
+- Next or previous pressed right after Play of a music channel, on the web page or a remote, moves a
+  file inside the channel just played. While a speaker was joining it moved one in the channel being
+  left, whose remembered place was then one file off. A step whose channel MPD does not hold is not
+  carried out: the log says so, and the web page says "not ready".
 - Holding a preset key no longer dials a number of its own when the speaker sends its changed preset
   list. The log says that the list changed.
 - A speaker switched on from the web page is no longer logged as "did not come on" when it came on and

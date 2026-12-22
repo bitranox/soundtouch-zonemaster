@@ -83,6 +83,7 @@ from soundtouch_zonemaster.application.zone_service.constants import (
     MUTE_HOLD_S,
     PORTS_BUSY_RETRY_S,
 )
+from soundtouch_zonemaster.application.zone_service.mpdlock import MPD_LOCK_WAIT_S
 from soundtouch_zonemaster.application.zone_service.page import MAX_PAGE_DIALS, PAGE_READ_BOUND_S
 from soundtouch_zonemaster.application.zone_service.pause import IDLE_LOOK_FLOOR_S
 from soundtouch_zonemaster.application.zone_service.service import ZoneService
@@ -11793,6 +11794,184 @@ async def _hang_mpd_in_a_channel_start(world: World, service: ZoneService, fake:
     await _press_preset(world.studio, STUDIO_ID, 3)
     await eventually(lambda: fake.seen.count("status") > asked, "the start asked where the book had got to")
     return released
+
+
+_STEPPED_IN_THE_NEW_BOOK = ["status", "clear", "repeat 1", 'load "kids"', "play 0", "status", "play 3"]
+"""One place asked for the book being left, the new one loaded, and only then the step, on from song 2."""
+
+
+@asynccontextmanager
+async def _a_play_waits(
+    world: World, options: ServiceOptions, logs: list[str], *, number: str = "3"
+) -> AsyncGenerator[tuple[ZoneService, SlowStore, asyncio.Task[PlayAnswer | None]]]:
+    """The house on channel 2, and the page's Play of ``number`` waiting behind a box being taken in."""
+    async with _running_on_a_slow_store(options, logs, stall_s=0.0) as (service, store):
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: len(_slaves(service)) == 1, "the studio is in the zone")
+        await _press_preset(world.studio, STUDIO_ID, 2)
+        await eventually(lambda: _station_name(service) == "Hoerbuecher", "the house is on the first book")
+        async with _while_a_box_is_taken_in(world, service):
+            play = asyncio.create_task(service.play(number))
+            await eventually(lambda: _said(logs, f"the page dialled {number}"), "the play is on its way to the booking")
+            assert not play.done(), "the control: the zone is still busy"
+            yield service, store, play
+
+
+async def _a_page_step_waits(service: ZoneService, store: SlowStore) -> asyncio.Task[PlayAnswer]:
+    """The page's Next, past its read of the switch row and so waiting for the busy zone."""
+    reads = len(store.named("is_on"))
+    step = asyncio.create_task(service.step(1))
+    await eventually(lambda: len(store.named("is_on")) > reads, "the step is on its way")
+    await asyncio.sleep(0.1)
+    assert not step.done(), "the control: the zone is still busy"
+    return step
+
+
+async def test_the_page_s_next_right_after_play_steps_in_the_new_book_while_the_zone_is_busy(
+    world: World, tmp_path: Path
+) -> None:
+    """The step waits for the zone behind the play, so it had the lock before the play's start had run.
+
+    It then moved one file on in the book being left, answered that it had stepped in the new one, and
+    the place in the old book was written down one file too far.
+    """
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _one_and_two_books(world, tmp_path, fake)
+        async with _a_play_waits(world, options, []) as (service, store, play):
+            mark = len(fake.seen)
+            step = await _a_page_step_waits(service, store)
+            assert await play == PlayAnswer(outcome=PlayOutcome.PLAYING, number="3", name="Kindermusik")
+            assert await step == PlayAnswer(outcome=PlayOutcome.STEPPED, number="3", name="Kindermusik")
+            assert fake.seen[mark:] == _STEPPED_IN_THE_NEW_BOOK
+        assert positions_of(options)["2"] == AT_61_5
+
+
+@pytest.mark.parametrize(("key", "lands_on"), [(KeyName.NEXT_TRACK, "play 3"), (KeyName.PREV_TRACK, "play 1")])
+async def test_a_key_right_after_the_page_s_play_steps_in_the_new_book_while_the_zone_is_busy(
+    world: World, tmp_path: Path, key: str, lands_on: str
+) -> None:
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _one_and_two_books(world, tmp_path, fake)
+        logs: list[str] = []
+        async with _a_play_waits(world, options, logs) as (_, _, play):
+            mark = len(fake.seen)
+            await _tap_key(STUDIO_IP, key)
+            await eventually(lambda: _said(logs, "file inside 3: Kindermusik"), "the key was read")
+            assert not play.done(), "the control: the zone is still busy"
+            await play
+            await eventually(lambda: lands_on in fake.seen[mark:], "the key moved one file")
+            assert fake.seen[mark:] == [*_STEPPED_IN_THE_NEW_BOOK[:-1], lands_on]
+
+
+async def test_a_held_key_right_after_the_page_s_play_goes_on_in_the_new_book_while_the_zone_is_busy(
+    world: World, tmp_path: Path
+) -> None:
+    """From the first file of A a hold goes to B, the fourth file; a tap would go to the second."""
+    kids = ["A/1.mp3", "A/2.mp3", "A/3.mp3", "B/1.mp3"]
+    async with _mpd(status_lines=PLAYING_THE_FIRST, playlists={"kids": kids}) as fake:
+        options = _one_and_two_books(world, tmp_path, fake)
+        logs: list[str] = []
+        async with _a_play_waits(world, options, logs) as (_, _, play):
+            mark = len(fake.seen)
+            await _hold_key(STUDIO_IP, KeyName.NEXT_TRACK, threshold_s=options.hold_threshold_s)
+            await eventually(lambda: _said(logs, "directory inside 3: Kindermusik"), "the hold was read")
+            assert not play.done(), "the control: the zone is still busy"
+            await play
+            await eventually(lambda: "play 3" in fake.seen[mark:], "the hold went on to the next directory")
+            assert fake.seen[mark:] == [*_STEPPED_IN_THE_NEW_BOOK[:-1], "playlistinfo", "play 3"]
+
+
+async def test_a_step_that_finds_its_start_loading_waits_for_it_and_steps_in_the_new_book(
+    world: World, tmp_path: Path
+) -> None:
+    """The other order at the lock: the start has MPD before the step asks for it."""
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _one_and_two_books(world, tmp_path, fake)
+        logs: list[str] = []
+        async with _running(options, logs) as service:
+            await _both_wake(world)
+            await _press_preset(world.studio, STUDIO_ID, 2)
+            await eventually(lambda: _station_name(service) == "Hoerbuecher", "the house is on the first book")
+            loading = fake.held['load "kids"'] = asyncio.Event()
+            mark = len(fake.seen)
+            await service.play("3")
+            await eventually(lambda: 'load "kids"' in fake.seen[mark:], "mpd is loading the second book")
+            step = asyncio.create_task(service.step(1))
+            await eventually(lambda: _said(logs, "stepped +1 file inside 3"), "the step waits for mpd")
+            loading.set()
+            assert (await step).outcome is PlayOutcome.STEPPED
+            assert fake.seen[mark:] == _STEPPED_IN_THE_NEW_BOOK
+
+
+async def test_a_key_whose_play_is_overtaken_moves_nothing_in_the_book_being_left(world: World, tmp_path: Path) -> None:
+    """The key was meant for channel 3, which a later play keeps from ever being loaded."""
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _one_and_two_books(world, tmp_path, fake)
+        logs: list[str] = []
+        async with _a_play_waits(world, options, logs) as (service, _, play):
+            mark = len(fake.seen)
+            await _next()
+            await eventually(lambda: _said(logs, "file inside 3: Kindermusik"), "the key was read")
+            later = asyncio.create_task(service.play("1"))
+            answer = await play
+            assert answer is not None and answer.outcome is PlayOutcome.OVERTAKEN
+            assert not later.done(), "the control: the zone is still busy"
+            await later
+            await eventually(lambda: _station_name(service) == "One", "the house is on the later number")
+            assert fake.seen[mark:] == ["status"], "mpd was asked for the place in the book left, and nothing else"
+        assert len([line for line in logs if "mpd holds channel 2, so the step is not carried out" in line]) == 1, logs
+        assert positions_of(options)["2"] == AT_61_5
+
+
+async def test_a_key_right_after_the_page_s_play_of_a_station_leaves_both_alone(world: World, tmp_path: Path) -> None:
+    """The key was pressed in the book: it neither steps the rotation from the station nor the book left."""
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _one_and_two_books(world, tmp_path, fake)
+        logs: list[str] = []
+        async with _a_play_waits(world, options, logs, number="1") as (_, _, play):
+            mark = len(fake.seen)
+            await _next()
+            await eventually(lambda: _said(logs, "file inside 2: Hoerbuecher"), "the key was read")
+            await play
+            await eventually(lambda: _said(logs, "channel 2: nothing has reached mpd yet"), "the step was refused")
+            assert fake.seen[mark:] == ["status"], "mpd was asked for the place in the book left, and nothing else"
+        assert _state_of(options).channel == "1"
+        assert positions_of(options)["2"] == AT_61_5
+
+
+async def test_a_step_in_a_book_mpd_does_not_have_is_answered_not_ready(world: World, tmp_path: Path) -> None:
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _one_and_two_books(world, tmp_path, fake)
+        logs: list[str] = []
+        async with _a_play_waits(world, options, logs) as (service, store, _):
+            fake.refuse["load"] = "No such playlist"
+            mark = len(fake.seen)
+            step = await _a_page_step_waits(service, store)
+            assert await step == PlayAnswer(outcome=PlayOutcome.NOT_READY, number="3", name="Kindermusik")
+            assert not [line for line in fake.seen[mark:] if line.startswith("play ")], "the first book was stepped"
+        assert _said(logs, "channel 3: nothing has reached mpd yet"), logs
+
+
+async def test_a_step_in_a_book_that_hangs_while_loading_is_answered_not_ready_soon(
+    world: World, tmp_path: Path
+) -> None:
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _one_and_two_books(world, tmp_path, fake)
+        logs: list[str] = []
+        async with _a_play_waits(world, options, logs) as (service, store, play):
+            loading = fake.held['load "kids"'] = asyncio.Event()
+            mark = len(fake.seen)
+            step = await _a_page_step_waits(service, store)
+            try:
+                await play
+                began = time.monotonic()
+                assert (await step).outcome is PlayOutcome.NOT_READY
+                took = time.monotonic() - began
+                assert not [line for line in fake.seen[mark:] if line.startswith("play ")], "a book was stepped"
+            finally:
+                loading.set()
+        assert took < MPD_LOCK_WAIT_S + 0.5, f"the step held the pass's lock for {took:.1f} s"
+        assert _said(logs, "channel 3: mpd is busy, so the step is not carried out"), logs
 
 
 async def test_a_step_behind_a_hung_mpd_does_not_hold_up_the_switch_off(world: World, tmp_path: Path) -> None:

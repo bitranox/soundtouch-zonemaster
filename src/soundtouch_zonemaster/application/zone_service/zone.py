@@ -644,8 +644,13 @@ class ZoneReconcile(VolumeGuard):
         task and one nobody else holds can be collected mid-flight. Anything it raises is said in
         one line here rather than left to the loop's default handler, which reports it at whatever
         unrelated moment it happens to notice.
+
+        It begins at once rather than at the loop's next turn, so its token is taken and its place
+        in line for MPD is ahead of whoever asks after the booking. A step already waiting for the
+        pass's lock is woken before a task created now would run, and would find MPD free and still
+        holding the channel being left.
         """
-        task = asyncio.create_task(self._start_the_channel(master, channel))
+        task = asyncio.create_task(self._start_the_channel(master, channel), eager_start=True)
         self._starting.add(task)
         task.add_done_callback(self._starting.discard)
         task.add_done_callback(self._say_if_starting_a_channel_failed)
@@ -871,6 +876,12 @@ class ZoneReconcile(VolumeGuard):
         """The exchange of :meth:`_step_inside_the_channel`, with ``_mpd_lock`` held."""
         if self._mpd_channel is None:
             self.log("mpd", f"channel {channel.number}: nothing has reached mpd yet, so there is no file to step")
+            return PlayOutcome.NOT_READY
+        if self._mpd_channel != channel.number:
+            # The channel stepped was booked and never loaded, or another was booked since the key:
+            # a file stepped now would be one in a book nobody named, and lose its place.
+            held = f"mpd holds channel {self._mpd_channel}"
+            self.log("mpd", f"channel {channel.number}: {held}, so the step is not carried out")
             return PlayOutcome.NOT_READY
         try:
             async with asyncio.timeout(MPD_TIMEOUT_S):

@@ -828,13 +828,11 @@ class Dialling(HousePause):
         Nothing is booked here, so a caller may mark the number before anything else reads where
         the house is going. Two steps ask for no number: the one that moved inside an MPD channel,
         which has happened when this returns, and the one with nowhere to go. ``dial`` is the page's
-        step, whose place among the wishes was taken at the tap; it moves on from the channel the
-        page's wish before it still waits to book, which it is about to overtake.
+        step, whose place among the wishes was taken at the tap.
         """
         # From what is PLAYING rather than from what was dialled: nothing has been dialled on a
         # fresh start, and the zone is on the lowest channel there is rather than on nothing.
-        waits = None if dial is None else self._channel_the_page_waits_for()
-        playing = waits or self._the_channel_to_play()
+        playing = self._channel_about_to_play(dial) or self._the_channel_to_play()
         who = self._who(device_id) if dial is None else self._who_dialled(dial)
         shelf_from = self._library_number_to_step_from(playing, audience=self._audience_of(device_id))
         if shelf_from is not None:
@@ -849,6 +847,17 @@ class Dialling(HousePause):
         was = playing.number if playing is not None else "nothing"
         self.log("dial", f"{who} stepped {steps:+d}: {was} to {moved}")
         return moved
+
+    def _channel_about_to_play(self, dial: Dial | None) -> Channel | None:
+        """The channel a page's play still waits to book, when a step moves on from there; else None.
+
+        The page's step always does: it is about to overtake that play. A key does only for an MPD
+        channel, where it moves a file inside the channel and overtakes nothing.
+        """
+        waits = self._channel_the_page_waits_for()
+        if dial is not None or waits is None:
+            return waits
+        return waits if waits.kind is ChannelKind.MPD else None
 
     def _nowhere_to_step(self, who: str, steps: int, *, number: str, name: str | None) -> PlayAnswer:
         """A step with nothing to step to, said once: the house stays on ``number``."""
