@@ -110,6 +110,12 @@ class KeyReading(Dialling):
         heard the box leave standby - so the answer is carried with the selection rather than asked
         again, which is what :class:`AskedAtTheFrame` is for.
         """
+        if event.kind == FrameKind.PRESETS_UPDATED:
+            # A held preset stored the playing station and the box sent its whole list. Said,
+            # because the house's channel list is seeded from presets and the hold may also have
+            # emptied another slot (rank 174); never a press.
+            self.log("dial", f"{self._name(event.device_id)} stored a preset: its preset list changed, not a press")
+            return
         if event.preset_id is None and event.kind != FrameKind.USER_ACTIVITY_UPDATE:
             return
         if event.preset_id is not None and self._claimed_as_our_selection(event.device_id, at=event.received_at):

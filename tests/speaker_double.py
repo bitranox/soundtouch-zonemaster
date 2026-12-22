@@ -144,6 +144,21 @@ def selection_frame(*, device_id: str, preset_id: int) -> str:
     )
 
 
+def presets_frame(*, device_id: str, preset_ids: tuple[int, ...] = (1, 2, 3)) -> str:
+    """One box's ``presetsUpdated`` frame: its whole preset list, sent when a held preset stores.
+
+    Read off a speaker on 2026-09-21 (backlog rank 174). The list always begins at preset 1,
+    whichever preset was held, so this frame names preset numbers without naming a SELECTION.
+    """
+    entries = "".join(
+        f'<preset id="{number}"><ContentItem source="{SourceName.LOCAL_INTERNET_RADIO}" type="stationurl" '
+        f'location="http://192.0.2.1/preset{number}" sourceAccount="" isPresetable="true">'
+        f"<itemName>Preset {number}</itemName></ContentItem></preset>"
+        for number in preset_ids
+    )
+    return f'<updates deviceID="{device_id}"><presetsUpdated><presets>{entries}</presets></presetsUpdated></updates>'
+
+
 def user_activity_frame(*, device_id: str) -> str:
     """What a box sends when a HUMAN touched it, and the whole of it - it carries nothing else.
 

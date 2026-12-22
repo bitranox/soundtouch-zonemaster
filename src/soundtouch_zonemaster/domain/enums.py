@@ -171,15 +171,22 @@ class FrameKind(StrEnum):
     """The notification frames the service matches by NAME rather than by what they carry.
 
     A box sends far more kinds than this, and every other one the service reads is recognised by
-    its content instead - a preset id makes a frame a selection, a ``<nowPlaying>`` element makes
-    it a report. Only this one carries nothing at all, so its name is the whole message.
+    its content instead - a ``<nowPlaying>`` element makes a frame a report.
 
     ``userActivityUpdate`` is what a box sends when a HUMAN touched it, and it is the only thing
     that separates a preset somebody pressed from the master's own station change coming back
-    (:mod:`soundtouch_zonemaster.presses`).
+    (:mod:`soundtouch_zonemaster.presses`). It carries nothing at all, so its name is the whole
+    message.
+
+    ``nowSelectionUpdated`` is the only frame whose ``<preset id>`` names a SELECTION. A
+    ``presetsUpdated`` frame carries ``<preset id>`` elements too - the box's whole list, beginning
+    at 1, sent when a held preset stores the playing station - so a preset id read off any frame
+    turned a held preset into a digit 1 nobody pressed (backlog rank 174).
     """
 
     USER_ACTIVITY_UPDATE = "userActivityUpdate"
+    NOW_SELECTION_UPDATED = "nowSelectionUpdated"
+    PRESETS_UPDATED = "presetsUpdated"
 
 
 class ChannelNotice(StrEnum):

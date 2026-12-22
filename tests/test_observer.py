@@ -139,6 +139,38 @@ def test_a_frame_that_is_not_a_selection_is_carried_rather_than_dropped() -> Non
     assert event.preset_id is None
 
 
+PRESETS_UPDATED = (
+    '<updates deviceID="AABBCC000010"><presetsUpdated><presets>'
+    '<preset id="1"><ContentItem source="LOCAL_INTERNET_RADIO" type="stationurl" '
+    'location="http://example.invalid/a"><itemName>A</itemName></ContentItem></preset>'
+    '<preset id="2"><ContentItem source="LOCAL_INTERNET_RADIO" type="stationurl" '
+    'location="http://example.invalid/b"><itemName>B</itemName></ContentItem></preset>'
+    "</presets></presetsUpdated></updates>"
+)
+"""What a box sends when a held preset stores the playing station: its WHOLE list, from preset 1.
+
+Shape as read off a speaker on 2026-09-21 (backlog rank 174): the list begins at ``<preset
+id="1">`` whichever preset was held, so a reader taking the first preset of any frame reads it as
+a selection of preset 1.
+"""
+
+
+def test_a_presets_list_frame_names_no_preset_selection() -> None:
+    """Only a ``nowSelectionUpdated`` frame names the preset a box SELECTED; a stored list does not."""
+    event = parse_frame(HOST, PRESETS_UPDATED, 1.0)
+
+    assert event.kind == "presetsUpdated"
+    assert event.preset_id is None
+
+
+@pytest.mark.parametrize("number", ["\u00b2", "\u0663", "", "1a"])
+def test_a_selection_whose_preset_id_is_not_a_decimal_number_names_none(number: str) -> None:
+    """``str.isdigit`` admits a superscript two and Arabic-Indic digits; ``int`` refuses the first."""
+    frame = SELECTION.replace('<preset id="3">', f'<preset id="{number}">')
+
+    assert parse_frame(HOST, frame, 1.0).preset_id is None
+
+
 RECORDED_VOLUME = (
     '<updates deviceID="AABBCC0000A1"><volumeUpdated><volume><targetvolume>12</targetvolume>'
     "<actualvolume>12</actualvolume><muteenabled>false</muteenabled></volume></volumeUpdated></updates>"

@@ -56,6 +56,7 @@ from speaker_double import (
     now_playing_document,
     now_playing_frame,
     open_transport,
+    presets_frame,
     read_frames_but_not_pings,
     selection_frame,
     user_activity_frame,
@@ -2396,6 +2397,31 @@ async def test_a_selection_no_box_confirmed_is_our_own_voice_and_never_becomes_a
 
         await eventually(lambda: any("dialled 2: no such channel" in line for line in logs), "the press was read as 2")
         assert _playing(service).endswith("?c=1"), "and the zone never moved to the 12 the echo would have made"
+
+
+async def test_a_stored_preset_list_is_no_selection_and_never_becomes_a_digit(world: World, tmp_path: Path) -> None:
+    """A held preset makes the box send its WHOLE preset list, and that list begins at preset 1.
+
+    Backlog rank 174: read as a selection, the list's first entry plus the touches of the hold make
+    a digit 1 nobody pressed. Followed by a real press of 2 it makes 12, which is a channel this
+    house HAS - so the defect moves the whole zone. Read correctly the list names no selection,
+    the number is 2, which is no channel, and the service says so and touches nothing.
+    """
+    options = _dialable_world(world, tmp_path, dial_window_s=0.5)
+    logs: list[str] = []
+
+    async with _running(options, logs) as service:
+        await _both_wake(world)
+        assert _playing(service).endswith("?c=1"), "it starts on the lowest channel"
+
+        await world.studio.notify(user_activity_frame(device_id=STUDIO_ID))
+        await world.studio.notify(presets_frame(device_id=STUDIO_ID))
+        await world.studio.notify(user_activity_frame(device_id=STUDIO_ID))
+        await _press_preset(world.studio, STUDIO_ID, 2)
+
+        await eventually(lambda: any("dialled 2: no such channel" in line for line in logs), "the press was read as 2")
+        assert any("stored a preset" in line for line in logs), "the stored list is said once"
+        assert _playing(service).endswith("?c=1"), "and the zone never moved to the 12 the list would have made"
 
 
 async def test_a_touch_stops_being_available_once_the_back_window_has_passed(world: World, tmp_path: Path) -> None:

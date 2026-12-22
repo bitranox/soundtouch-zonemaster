@@ -19,13 +19,14 @@ whose recorded output is a contract.
 
 import asyncio
 import contextlib
+import re
 import time
 from typing import TYPE_CHECKING
 
 import websockets
 
 from ...application.options import ChannelPolicy
-from ...domain.enums import ChannelNotice
+from ...domain.enums import ChannelNotice, FrameKind
 from ...domain.events import SpeakerEvent
 from . import xmlmodels
 from .xmlread import attribute_anywhere, child_tag, element_anywhere, parse
@@ -54,6 +55,10 @@ declares it takes, so the constant carries the right type from its one definitio
 """
 
 
+_DECIMAL = re.compile(r"[0-9]{1,9}")
+"""A preset id as a box writes it. Bounded, because the frame comes from the unauthenticated LAN."""
+
+
 UNREADABLE = "unknown"
 """The kind a frame gets when nothing could be read out of it - including an unparseable one."""
 
@@ -74,13 +79,16 @@ def parse_frame(speaker: str, frame: str, received_at: float) -> SpeakerEvent:
     if root is None:
         return SpeakerEvent(received_at=received_at, speaker=speaker, device_id="", kind=UNREADABLE, frame=frame)
     playing = element_anywhere(root, "nowPlaying")
-    preset = element_anywhere(root, "preset")
+    kind = _kind_of(root)
+    # Only a selection frame's preset is one a box CHOSE. A stored list (presetsUpdated) carries
+    # every preset from 1 up, and reading its first one made a held preset dial 1 (rank 174).
+    selected = element_anywhere(root, "preset") if kind == FrameKind.NOW_SELECTION_UPDATED else None
     return SpeakerEvent(
         received_at=received_at,
         speaker=speaker,
         device_id=attribute_anywhere(root, "deviceID") or "",
-        kind=_kind_of(root),
-        preset_id=_preset_number(preset),
+        kind=kind,
+        preset_id=_preset_number(selected),
         source=playing.get("source") if playing is not None else None,
         stream_owner=playing.get("deviceID") if playing is not None else None,
         volume=_level(element_anywhere(root, "volume")),
@@ -107,11 +115,14 @@ def _kind_of(root: Element) -> str:
 
 
 def _preset_number(preset: Element | None) -> int | None:
-    """The number of the first ``<preset>``, or None when there is none or it is not a number."""
+    """The number of a selection's ``<preset>``, or None when there is none or it is not a number.
+
+    ASCII digits only: ``str.isdigit`` also admits a superscript two, which ``int`` then refuses.
+    """
     if preset is None:
         return None
     number = preset.get("id", "")
-    return int(number) if number.isdigit() else None
+    return int(number) if _DECIMAL.fullmatch(number) else None
 
 
 def parse_now_playing(speaker: str, device_id: str, document: str, received_at: float) -> SpeakerEvent:
