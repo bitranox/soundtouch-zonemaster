@@ -1285,11 +1285,14 @@ button.speaker-tile:hover {
   color: var(--amber-ink);
 }
 
-/* The house is asking the station: the button is busy until the page has the answer. */
-.heart[aria-busy="true"],
-.play[aria-busy="true"],
-.play-stop[aria-busy="true"] {
+/* A press the page can show no result of yet (a station being asked, a step): the button breathes
+   until the house has answered. With the spinner chosen on the settings page it turns one instead,
+   further down. */
+button[aria-busy="true"] {
   cursor: progress;
+}
+
+body:not(.press-spinner) button[aria-busy="true"] {
   animation: asking 900ms ease-in-out infinite alternate;
 }
 
@@ -1300,9 +1303,7 @@ button.speaker-tile:hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .heart[aria-busy="true"],
-  .play[aria-busy="true"],
-  .play-stop[aria-busy="true"] {
+  body:not(.press-spinner) button[aria-busy="true"] {
     opacity: 0.6;
     animation: none;
   }
@@ -2117,4 +2118,71 @@ button.speaker-tile:hover {
   margin-top: 8px;
   font-size: 13px;
   text-align: center;
+}
+
+/* ---- the spinner in a pressed button (settings: "when you press a button") ---- */
+
+/* Laid over the button, whose own text and icon stay behind it, faint: nothing changes its size. The
+   ring takes the colour the button's text has in its present look, so it is seen on and off alike. */
+.press-spinner button {
+  --ring: var(--text);
+  --ring-size: 28px;
+}
+
+.press-spinner .mini {
+  --ring-size: 26px;
+}
+
+.press-spinner .play-stop {
+  --ring-size: 52px;
+}
+
+.press-spinner .play-stop,
+.press-spinner .is-playing .play {
+  --ring: var(--amber-ink);
+}
+
+.press-spinner button[aria-busy="true"]:not(.speaker-tile) {
+  position: relative;
+  color: color-mix(in srgb, var(--ring) 30%, transparent);
+}
+
+.press-spinner button[aria-busy="true"]:not(.speaker-tile)::after,
+.press-spinner .speaker-tile[aria-busy="true"] .state-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: var(--ring-size);
+  height: var(--ring-size);
+  margin: auto;
+  border-radius: 50%;
+  border: 3px solid color-mix(in srgb, var(--ring) 25%, transparent);
+  border-top-color: var(--ring);
+  border-right-color: var(--ring);
+  animation: turning 800ms linear infinite;
+}
+
+/* a tile's turns around its dot, which goes on saying what the speaker is */
+.press-spinner .speaker-tile[aria-busy="true"] .state-dot {
+  position: relative;
+}
+
+.press-spinner .speaker-tile[aria-busy="true"] .state-dot::after {
+  inset: -8px;
+  width: auto;
+  height: auto;
+  margin: 0;
+}
+
+@keyframes turning {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .press-spinner button[aria-busy="true"]:not(.speaker-tile)::after,
+  .press-spinner .speaker-tile[aria-busy="true"] .state-dot::after {
+    animation: none;
+  }
 }

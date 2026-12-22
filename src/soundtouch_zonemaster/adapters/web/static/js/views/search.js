@@ -56,5 +56,5 @@ async function showHits(q, { view, hits, line }) {
   replace(hits, body.hits.map((hit) => stationRow({
     station: hit.station, name: hit.name, shelf: hit.shelf, number: hit.number,
     meta: [shelfName(hit.shelf), hit.shelf.kind === "country" ? "" : countryName(hit.country), t("dial.number", { number: hit.number })].filter(Boolean).join(SEP),
-  }, line)));
+  })));
 }

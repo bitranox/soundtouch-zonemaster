@@ -1,14 +1,16 @@
 // Now playing: the house line, the dialled number and station, the transport, the house volume and
 // the speakers. The same now-card and speaker list fill the tablet's right-hand column.
-import { add, el, replace } from "../dom.js";
+import { add, el, paintBusy, replace } from "../dom.js";
 import { icon } from "../icons.js";
 import { ago, language, plural, t } from "../i18n.js";
 import { header, heart, mount, sayError, settingsButton, statusLine } from "../chrome.js";
 import { follow, lastStatus, loadFavourites, loadShelves, loadStatus, shelfName, zonePlays } from "../house.js";
 import { houseVolume, powerButton, stepButton } from "./controls.js";
 import { oncePerDoubleTap, tapOrHold } from "../press.js";
+import { spinning } from "../pressmode.js";
 import { playStopButton } from "./play.js";
-import { eachSpeaker, paintPower, paintState, putSpeaker, showWhile, stateWords, switchSpeaker, turnSpeaker } from "./speakers.js";
+import { turning, volumeKey } from "../turns.js";
+import { eachSpeaker, paintPower, paintState, putSpeaker, showWhile, speakerSpins, stateWords, switchSpeaker, turnSpeaker } from "./speakers.js";
 
 // Both are built once and then only painted: whatever a person can press in them keeps the press and
 // the keyboard's focus it had when the next status arrives. A press is down and up, and a button or
@@ -23,7 +25,7 @@ export async function renderMain() {
   const line = statusLine();
   shown = { view, line, house, library };
   const head = header(t("main.title"), house, settingsButton(), powerButton("power"));
-  add(view.root, head, nowCard(line), transport(), houseVolume(), speakersSection(eachSpeaker({ class: "speaker-grid" }, speakerTile)), library, line);
+  add(view.root, head, nowCard(), transport(), houseVolume(), speakersSection(eachSpeaker({ class: "speaker-grid" }, speakerTile)), library, line);
   if (lastStatus()) paintMain(lastStatus());
   await Promise.allSettled([loadFavourites(), loadShelves()]);
   await refreshStatus();
@@ -49,6 +51,7 @@ export function followHouse() {
 function paintAll(status) {
   document.body.classList.toggle("house-on", status.house_on);
   document.body.classList.toggle("zone-plays", zonePlays(status));
+  document.body.classList.toggle("press-spinner", spinning()); // how the stylesheet shows a busy button
   if (shown?.view.alive()) paintMain(status);
   if (column?.language !== language()) column = buildColumn();
 }
@@ -65,12 +68,13 @@ function houseLine(status) {
 
 function nowLabel(status) {
   if (!status.house_on) return t("main.stopped");
+  if (status.asking) return t("main.asking"); // the name beside it is still the station before
   if (status.paused) return t("main.paused");
   return t(zonePlays(status) ? "main.nowPlaying" : "main.selected");
 }
 
 // What the house is on, with the heart of a library station. Nothing is shown before the first status.
-function nowCard(line) {
+function nowCard() {
   const number = el("span", { class: "dial-number" });
   const label = el("span", { class: "now-label" });
   const name = el("span", { class: "now-name" });
@@ -79,7 +83,7 @@ function nowCard(line) {
     "section",
     { class: "now-card" },
     el("div", { class: "dial-box" }, el("span", { class: "dial-label" }, t("main.dial")), number),
-    el("div", { class: "now-text" }, label, el("div", { class: "now-name-row" }, name, heart(stationOn, line)), meta),
+    el("div", { class: "now-text" }, label, el("div", { class: "now-name-row" }, name, heart(stationOn)), meta),
   );
   follow(card, (status) => {
     card.hidden = status === null;
@@ -152,7 +156,9 @@ function speakerTile(first) {
     dot.className = `state-dot state-${shown}`;
     state.textContent = stateWords(now);
     tile.dataset.state = shown;
-    if (!now.protected) paintPower(tile, now);
+    if (now.protected) return;
+    paintPower(tile, now);
+    paintBusy(tile, speakerSpins(now));
   };
   return { node: tile, paint };
 }
@@ -163,7 +169,7 @@ function buildColumn() {
   const line = statusLine();
   replace(
     document.getElementById("aside"),
-    nowCard(line),
+    nowCard(),
     transport(),
     houseVolume(),
     el("div", { class: "section-head" }, el("h2", { class: "section-title" }, t("main.speakers")), manageButton()),
@@ -194,7 +200,12 @@ function speakerRow(first) {
     paintState(row, state, "speaker-row", now);
     group.setAttribute("aria-label", t(now.state === "in_multiroom" ? "speakers.leave" : "speakers.join", { name }));
     paintPower(power, now);
-    for (const step of [down, up]) showWhile(step, now.power === "on");
+    paintBusy(group, speakerSpins(now, "multiroom", "alone"));
+    paintBusy(power, speakerSpins(now, "power", "all"));
+    for (const [step, direction] of [[down, -1], [up, 1]]) {
+      showWhile(step, now.power === "on");
+      paintBusy(step, turning(volumeKey(now.id), direction));
+    }
   };
   return { node: row, paint };
 }

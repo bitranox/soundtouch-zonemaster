@@ -4,8 +4,8 @@ import { api } from "../api.js";
 import { add, el, replace } from "../dom.js";
 import { t } from "../i18n.js";
 import { backHeader, mount, sayError, statusLine } from "../chrome.js";
-import { follow, zonePlays } from "../house.js";
-import { playButton, pressesItsPlay } from "./play.js";
+import { follow } from "../house.js";
+import { playButton, pressesItsPlay, rowPlays } from "./play.js";
 
 export function switcher(active) {
   const half = (name, href, label) => el("a", { class: "segment", href, "aria-current": active === name ? "page" : false }, label);
@@ -40,6 +40,6 @@ function channelRow(channel) {
   );
   pressesItsPlay(row, play);
   const card = el("div", { class: "row-station" }, row);
-  follow(card, (status) => card.classList.toggle("is-playing", zonePlays(status) && plays(status.now)));
+  follow(card, (status) => card.classList.toggle("is-playing", rowPlays(status, channel.number, plays)));
   return card;
 }

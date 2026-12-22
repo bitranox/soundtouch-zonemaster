@@ -284,8 +284,8 @@ def test_the_power_buttons_switch_every_speaker_in_multiroom_off_and_never_the_h
         "off": ["false", "false"],
         "asked": [OFF, OFF],
         "said": [ALL_OFF, NOTHING_TO_SWITCH_OFF],
-        "looks": [5000, 1500, 4000],
-    }, "pressed while a speaker is in multiroom; the notice stays 5 s, the status is read twice after"
+        "looks": [20000, 5000, 1500, 4000],
+    }, "a speaker has 20 s to go off; the notice stays 5 s, the status is read twice after"
 
 
 def test_an_answer_that_comes_back_after_a_later_tap_s_is_not_said(tmp_path: Path) -> None:
@@ -293,7 +293,7 @@ def test_an_answer_that_comes_back_after_a_later_tap_s_is_not_said(tmp_path: Pat
     nothing_to_pause = "No speaker is in multiroom. Nothing was paused."
     assert _run(tmp_path, "lateAnswers") == {
         "off": {"newest": NOTHING_TO_SWITCH_OFF, "last": NOTHING_TO_SWITCH_OFF, "asked": 2},
-        "pause": {"newest": nothing_to_pause, "last": nothing_to_pause, "asked": 2},
+        "pause": {"newest": nothing_to_pause, "last": nothing_to_pause, "asked": 3},
     }
 
 
@@ -392,15 +392,15 @@ def test_each_speaker_button_asks_the_house_for_that_speaker_alone(tmp_path: Pat
         [f"{first}/mode", {"mode": "alone"}],
         [f"{first}/volume", {"step": 2}],
         [f"{first}/volume", {"step": -2}],
-        [f"{second}/power", {"on": True}],
         [f"{second}/mode", {"mode": "multiroom"}],
-        [f"{first}/mode", {"mode": "alone"}],
+        [f"{second}/power", {"on": False}],
+        [f"{first}/mode", {"mode": "multiroom"}],
         [f"{second}/power", {"on": True}],
-    ], "a card's power, both modes and both volume steps, then a row's multiroom and power buttons"
+    ], "a card's power, both modes and both volume steps, then a row's multiroom and power button"
     assert shown["looks"] == [600, 2500], "the status is read again after each answer, the last press's reads kept"
     assert shown["volumeShown"] == [[True], [False], []], "a speaker that is off shows no volume"
     assert shown["rowSteps"] == [[True, True], [False, False], []]
-    assert shown["powered"] == ["true", "false"]
+    assert shown["powered"] == ["true", "true"]
     assert shown["keptButtons"] == [0, 0], "the console is listed with no buttons, on its card and in its row"
     assert "Not operated from this page" in shown["keptText"]
     assert shown["refused"] == "This speaker is off."
@@ -442,7 +442,7 @@ def test_a_speaker_tile_switches_its_speaker_on_a_tap_and_plays_it_alone_on_a_ho
     assert shown["done"] == {
         "tap": [[f"{speaker(2)}/power", {"on": True}]],
         "doubleTap": [[f"{speaker(1)}/power", {"on": False}]],
-        "keyboard": [[f"{speaker(2)}/power", {"on": True}]],
+        "keyboard": [[f"{speaker(2)}/power", {"on": False}]],
         "hold": [[f"{speaker(1)}/mode", {"mode": "alone"}]],
         "holdAlone": [[f"{speaker(3)}/mode", {"mode": "multiroom"}]],
         "letGoEarly": [[f"{speaker(3)}/power", {"on": False}]],
@@ -491,7 +491,7 @@ def test_a_volume_slider_goes_quieter_at_once_and_climbs_louder_in_steps(tmp_pat
     assert shown["climbed"] == [["volume 5"], 0, "45"]
     assert shown["quieter"] == [["volume -10", "volume -10", "volume -10", "volume -3"], 0], "quieter goes at once"
     assert shown["pressedUp"] == [["volume 10", "volume 2"], 0], "a press of + ends the climb, with its own step"
-    assert shown["overtaken"] == [["volume 10", "volume -10"], 0], "a new release ends the climb before it"
+    assert shown["overtaken"] == [["volume 10", "volume -4"], 0], "a new release ends the climb before it"
     assert shown["speakerLabel"] == "Volume of Room1"
     assert shown["oneSpeaker"] == ["speakers/AABBCC0000A1/volume 10", "speakers/AABBCC0000A1/volume 5"], (
         "a speaker's slider moves that speaker alone"
@@ -528,6 +528,7 @@ def test_after_a_pause_every_button_acts_on_it_before_a_status_says_so(tmp_path:
     assert shown["shown"] == [False, "Paused"], "the page shows what its buttons act on"
     assert shown["tapped"][:3] == [[PAUSE], [play], [play]], "Pause and then Play plays, the last status unchanged"
     assert shown["tapped"][3] == [PAUSE], "after 5 s the house's own word counts again: it plays, so the button pauses"
+    assert shown["undone"] == UNDONE("Multiroom"), "and the page says that the pause it showed did not come"
 
 
 def test_the_second_press_of_a_double_tap_never_undoes_the_first(tmp_path: Path) -> None:
@@ -625,7 +626,7 @@ def test_the_volume_shows_the_house_s_level_and_moves_it_by_the_configured_step(
         "level": ["24", "24%"],
         "none": ["-", "0%"],
         "asked": [["/api/v1/volume", -3], ["/api/v1/volume", 3]],
-        "looks": [600, 2500],
+        "looks": [3000, 600, 2500],
         "refused": "No speaker is in multiroom.",
     }
 
@@ -796,3 +797,206 @@ def test_each_speaker_layout_draws_its_own_places(tmp_path: Path) -> None:
         assert one == {**_plan(name), "focus": True, "notice": ""}, name
     assert shown["raised"] == [8, 8], "a place still says that it is not built"
     assert (shown["outside"], shown["asked"]) == ([], [])
+
+
+# ---- what a press shows before the house has done it ----
+
+UNAVAILABLE = "The house is not answering right now."
+UNDONE = "{}: that did not work. Shown is what the house last reported.".format
+OUT = {"tile": ["off", "false", False], "row": ["speaker-row state-not_in_multiroom", "false", False]}
+IN = {"tile": ["in_multiroom", "true", False], "row": ["speaker-row state-in_multiroom", "true", False]}
+ONE_IN = ["1 speaker in multiroom", "true"]
+TWO_IN = ["2 speakers in multiroom", "true"]
+NONE_IN = ["0 speakers in multiroom", "false"]
+
+
+def test_a_pressed_speaker_shows_as_on_at_once_and_through_an_old_status(tmp_path: Path) -> None:
+    """Every place that shows the speaker says it before the answer, and until a status says it as well."""
+    shown = _run(tmp_path, "pressShown")
+    looks = shown["looks"]
+    wished = {**IN, "house": TWO_IN}
+    assert looks["pressed"] == wished, "before the house has answered"
+    assert looks["other"] == {**IN, "house": TWO_IN}, "the other speaker as the house reported it"
+    assert looks["oldStatus"] == wished, "a status read while the request is under way"
+    assert looks["answered"] == wished, "a status that has not caught up with the answer"
+    assert looks["onItsWay"] == wished, "on, but still joining"
+    in_card = {"state": "In multiroom", "buttons": [["true", False], ["true", False], ["false", False]]}
+    assert looks["card"] == {**in_card, "summary": "2 on, 2 in multiroom"}, "the speakers screen says the same"
+    assert looks["agreed"] == {**in_card, "summary": "2 on, 2 in multiroom"}
+    out_card = {"state": "Off", "buttons": [["false", False], ["false", False], ["false", False]]}
+    assert looks["houseAgain"] == {**out_card, "summary": "1 on, 1 in multiroom"}, "after that the house is believed"
+    assert shown["asked"] == [["/api/v1/speakers/AABBCC0000A2/power", {"on": True}]]
+    assert shown["readsOn"] == [1, 0], "the page goes on reading the status until the speaker is in it"
+    assert (shown["toast"], shown["left"]) == ("", 0), "nothing went wrong, and nothing is still waited for"
+
+
+def test_a_spinner_turns_in_the_pressed_button_until_the_house_reports_it(tmp_path: Path) -> None:
+    """The other choice: the button keeps its state and is busy, and a press meanwhile asks nothing again."""
+    shown = _run(tmp_path, "pressSpins")
+    looks = shown["looks"]
+    waiting = {"tile": ["off", "false", True], "row": [OUT["row"][0], "false", True], "house": ONE_IN}
+    assert looks["pressed"] == waiting
+    assert looks["other"] == {**IN, "house": ONE_IN}, "another speaker's buttons are not busy"
+    assert looks["answered"] == waiting, "the answer alone is not the result"
+    assert looks["agreed"] == {**IN, "house": TWO_IN}
+    assert shown["sameNode"] is True, "the button stays, and the keyboard's focus with it"
+    assert looks["card"]["buttons"] == [["true", False], ["true", False], ["false", True]], "only the pressed one"
+    assert shown["asked"] == [
+        ["/api/v1/speakers/AABBCC0000A2/power", {"on": True}],
+        ["/api/v1/speakers/AABBCC0000A1/mode", {"mode": "alone"}],
+    ]
+
+
+def test_a_press_that_fails_or_never_happens_is_taken_back_and_said(tmp_path: Path) -> None:
+    """A refusal at once, and a speaker the house has not switched on 20 s after it said it would."""
+    shown = _run(tmp_path, "pressUndone")
+    assert shown["refused"] == {"look": {**OUT, "house": ONE_IN}, "toast": UNAVAILABLE}
+    three = ["3 speakers in multiroom", "true"]
+    assert shown["stands"] == [{**IN, "house": three}] * 2
+    assert shown["runOut"] == {"looks": [{**OUT, "house": ONE_IN}] * 2, "toast": UNDONE("Room2, Room3")}, "one notice"
+    assert shown["atLast"] == {"look": {**IN, "house": TWO_IN}, "toast": ""}, "the house is asked once more"
+    assert shown["asked"] == 4
+
+
+def test_a_second_press_acts_on_what_the_page_shows(tmp_path: Path) -> None:
+    """On, then off again before the house answered; a refusal of the first changes nothing any more."""
+    shown = _run(tmp_path, "pressTwice")
+    speaker = "/api/v1/speakers/AABBCC0000A{}/power".format
+    assert shown["asked"] == [[speaker(2), {"on": True}], [speaker(3), {"on": True}], [speaker(2), {"on": False}]]
+    looks = shown["looks"]
+    assert looks["twice"] == {**OUT, "house": TWO_IN}
+    assert looks["other"] == {**IN, "house": TWO_IN}, "a press on one speaker leaves the other's alone"
+    assert looks["lateRefusal"] == [{**OUT, "house": TWO_IN}, ""]
+    assert looks["otherRefused"] == [{**OUT, "house": ONE_IN}, {**OUT, "house": ONE_IN}, UNAVAILABLE]
+
+
+def test_a_status_older_than_the_one_shown_changes_nothing(tmp_path: Path) -> None:
+    """Reads may come back in another order than they were asked in, or tell of a time before the answer."""
+    off = {**OUT, "house": NONE_IN}
+    assert _run(tmp_path, "pressStaleRead") == {"behind": off, "last": off}
+
+
+def test_the_house_s_power_button_shows_every_speaker_off_at_once(tmp_path: Path) -> None:
+    """Also one whose switching on is still under way, which the house's own answer leaves out."""
+    shown = _run(tmp_path, "pressAllOff")
+    looks = shown["looks"]
+    assert looks["pressed"] == [{**OUT, "house": NONE_IN}] * 2
+    speaker = "/api/v1/speakers/AABBCC0000A2/power"
+    wanted = [[speaker, {"on": True}], [speaker, {"on": False}], OFF]
+    assert sorted(map(str, shown["asked"])) == sorted(map(str, wanted))
+    assert looks["nothing"] == [{**IN, "house": ONE_IN}, NOTHING_TO_SWITCH_OFF]
+    assert looks["refused"] == [{**IN, "house": ONE_IN}, UNAVAILABLE]
+
+
+def test_the_house_s_power_button_turns_a_spinner_when_asked_to(tmp_path: Path) -> None:
+    """It and the tiles of the speakers it switches off are busy; a second press asks nothing."""
+    shown = _run(tmp_path, "pressAllOffSpins")
+    assert shown["power"] == ["true", "true"]
+    assert shown["tiles"] == [["in_multiroom", "true", True], OUT["tile"]]
+    assert shown["asked"] == [OFF]
+
+
+def test_quick_volume_presses_add_up_in_the_number_at_once(tmp_path: Path) -> None:
+    """The number goes with each press, survives a status in between and ends at what the house reports."""
+    shown = _run(tmp_path, "volumeAtOnce")
+    assert shown["seen"] == ["22", "24", "26", "24", "24"], "three louder, one quieter, then a status half way"
+    assert shown["refused"] == ["22", UNAVAILABLE], "a step the house refused is taken off"
+    assert (shown["between"], shown["agreed"], shown["after"]) == ("22", "22", "35")
+    assert shown["bottom"] == ["0", "0"], "never below nothing"
+    assert shown["top"] == ["99", "100", "100"], "never past the end of the scale"
+    assert shown["clipped"] == ["98", ""], "a level that moved, but not as far as asked, is taken as it is"
+    assert shown["stuck"] == ["100", "98", UNDONE("House volume")], "one that did not move at all is said"
+    assert shown["asked"] == [2, 2, 2, -2, -2, -2, 2, 2, 2, 2]
+
+
+def test_a_slider_stays_where_the_finger_left_it_also_with_the_spinner_chosen(tmp_path: Path) -> None:
+    assert _run(tmp_path, "slideSpins") == [["24", "24"], ["24", "24"], ["31", "31"]]
+
+
+def test_the_volume_buttons_turn_a_spinner_when_asked_to(tmp_path: Path) -> None:
+    """Every press is still a step of its own; the number moves when the house reports it."""
+    assert _run(tmp_path, "volumeSpins") == {
+        "pressed": ["20", "false", "true"],
+        "half": ["22", "false", "true"],
+        "agreed": ["24", "false", "false"],
+        "asked": 2,
+    }
+
+
+def test_play_shows_its_station_as_taken_at_once_and_says_no_more_than_that(tmp_path: Path) -> None:
+    """The row and the main button pause from the press on; the now card promises nothing by name."""
+    shown = _run(tmp_path, "playAtOnce")
+    stops = "Wahl is playing. Pause the house"
+    before = {"row": [False, "play", "false", "Play Wahl"], "main": "pause", "card": ["Now playing", "Radio"]}
+    asking = {"row": [True, "pause", "true", "Asking Wahl ..."], "main": "pause", "card": ["One moment ...", "Radio"]}
+    assert shown["before"] == before
+    assert shown["asking"] == {**asking, "toast": "Asking Wahl ..."}
+    assert shown["oldStatus"] == asking
+    assert shown["silent"] == {**before, "toast": "Wahl gives no sound right now. Nothing was changed."}
+    assert shown["answered"] == {**asking, "row": [True, "pause", "false", stops]}, "until a status names it"
+    assert shown["agreed"] == {"row": [True, "pause", "false", stops], "main": "pause", "card": ["Now playing", "Wahl"]}
+    paused = {"row": [False, "play", "false", "Play Wahl"], "main": "play", "card": ["Paused", "Wahl"]}
+    assert (shown["paused"], shown["pausedAnswered"]) == (paused, paused)
+    play: list[object] = ["/api/v1/play", {"number": "31211"}]
+    assert shown["asked"] == [play, play, PAUSE]
+
+
+def test_play_and_pause_turn_a_spinner_when_asked_to(tmp_path: Path) -> None:
+    """Each button keeps what it was until the house has said what came of the press."""
+    shown = _run(tmp_path, "playSpins")
+    assert shown["asking"] == ["play", "true", "pause", "false", "Now playing"]
+    assert shown["silent"] == ["play", "false", "pause", "false", "Now playing"]
+    assert shown["pausing"] == ["play", "false", "pause", "true", "Now playing"]
+    assert shown["paused"] == ["play", "false", "play", "false", "Paused"]
+
+
+def test_a_pause_that_fails_or_finds_nothing_is_taken_back(tmp_path: Path) -> None:
+    """The house still plays then, so the button pauses again."""
+    shown = _run(tmp_path, "pauseRefused")
+    assert shown["pressed"] == ["play", "Paused"]
+    assert shown["refused"] == ["pause", "Now playing", UNAVAILABLE]
+    assert shown["nothing"] == ["pause", "Now playing", "No speaker is in multiroom. Nothing was paused."]
+
+
+def test_play_with_no_speaker_on_never_looks_like_playing(tmp_path: Path) -> None:
+    """The press shows as taken, but the button stays Play: nobody hears anything until a speaker is on."""
+    shown = _run(tmp_path, "playNobody")
+    assert shown["asking"] == ["play", "true", "One moment ...", "Asking Radio ..."]
+    assert shown["answered"] == ["play", "false", "Selected", "Radio plays as soon as a speaker is switched on."]
+
+
+def test_next_and_previous_show_that_the_press_was_taken(tmp_path: Path) -> None:
+    """They have no state of their own, so each is busy until its newest press is answered."""
+    idle, forward, backward = ["false", "false"], ["false", "true"], ["true", "false"]
+    nobody = "No speaker is in multiroom. Nothing was changed."
+    assert _run(tmp_path, "stepShown") == [forward, forward, idle, nobody, backward, idle, UNAVAILABLE]
+
+
+def test_a_heart_fills_at_once_and_a_second_press_empties_it(tmp_path: Path) -> None:
+    """The house is asked for one thing after the other, so what it keeps is what the page shows."""
+    shown = _run(tmp_path, "heartAtOnce")
+    empty, full = ["Add to favorites: Wahl", "false", "false"], ["Remove from favorites: Wahl", "true", "false"]
+    assert shown["seen"] == [full, empty, empty, empty]
+    assert (shown["before"], shown["methods"]) == (1, ["PUT", "DELETE"]), "one after the other"
+    assert shown["refused"] == [empty, UNAVAILABLE]
+
+
+def test_a_heart_turns_a_spinner_when_asked_to(tmp_path: Path) -> None:
+    """It keeps its look until the house has kept the station, and a press meanwhile asks nothing."""
+    waiting = ["Add to favorites: Wahl", "false", "true"]
+    assert _run(tmp_path, "heartSpins") == {
+        "seen": [waiting, waiting],
+        "answered": ["Remove from favorites: Wahl", "true", "false"],
+        "asked": 1,
+    }
+
+
+def test_the_settings_page_offers_both_answers_to_a_press_and_keeps_the_choice(tmp_path: Path) -> None:
+    """At once is the default, also for a word this version does not know; a press counts without a reload."""
+    shown = _run(tmp_path, "pressModes")
+    at_once, spinner = "Show the change at once", "Show a spinner until it is done"
+    assert shown["start"] == [[[at_once, "true"], [spinner, "false"]], False]
+    assert shown["shownAtOnce"] == IN["tile"]
+    assert shown["picked"] == [[[at_once, "false"], [spinner, "true"]], True, "spinner"]
+    assert shown["focus"] is True, "the keyboard stays at the button it pressed"
+    assert shown["after"] == ["off", "false", True], "a press under way turns its spinner from here on"

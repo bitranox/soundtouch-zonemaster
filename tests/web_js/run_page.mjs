@@ -146,6 +146,83 @@ function quickHouse(now) {
   };
 }
 
+// Three speakers of one house: the first in multiroom, the others off; each argument changes one of them.
+function roomsZone(...changes) {
+  const off = { state: "not_in_multiroom", power: "standby", volume: null };
+  const rooms = [box(1, "in_multiroom"), { ...box(2), ...off }, { ...box(3), ...off }];
+  return { house_on: true, volume: 20, volume_step: 2, speakers: rooms.map((one, index) => ({ ...one, ...changes[index] })) };
+}
+
+// The house takes every request and answers it only when the scenario says so: the next one in the
+// order they came, one by its place, or the last.
+function heldAnswers() {
+  const open = [];
+  house = () => new Promise((resolve) => open.push({ resolve, waiting: true }));
+  const at = async (index, answer) => {
+    open[index].waiting = false;
+    open[index].resolve(answer);
+    await settled();
+  };
+  return {
+    at,
+    next: (answer) => at(open.findIndex(({ waiting }) => waiting), answer),
+    last: (answer) => at(open.length - 1, answer),
+    refuse: (index) => at(index, new Refusal(503, "unavailable")),
+  };
+}
+
+// Status reads that come back only when the scenario says so, by their order.
+function heldReads() {
+  const open = [];
+  const answering = globalThis.fetch;
+  globalThis.fetch = (path, options) => (path === "/api/v1/status" ? new Promise((resolve) => open.push(resolve)) : answering(path, options));
+  return {
+    async answer(index, status) {
+      open[index]({ ok: true, status: 200, json: async () => status });
+      await settled();
+    },
+  };
+}
+
+async function read(zone, now) {
+  answers["/api/v1/status"] = statusOf(zone, now);
+  await refreshStatus();
+  await settled();
+}
+
+async function tapTile(index) {
+  passTime(1000);
+  regions.app.byClass("speaker-tile")[index].click();
+  await settled();
+}
+
+const keepPressMode = (mode) => localStorage.setItem("zonemaster.pressFeedback", mode);
+// The main button holds both icons, and the stylesheet shows the one the body's class asks for.
+function playIcon(node) {
+  if (node.classList.contains("play-stop")) return document.body.classList.contains("zone-plays") ? "pause" : "play";
+  return node.byClass("icon-pause").length ? "pause" : "play";
+}
+const busyOf = (node) => node.getAttribute("aria-busy") === "true";
+
+// What the main screen shows of one speaker: its tile, its row in the tablet's column, and the
+// house's line and power button.
+function roomLook(index) {
+  const tile = regions.app.byClass("speaker-tile")[index];
+  const row = regions.aside.byClass("speaker-row")[index];
+  return {
+    tile: [tile.dataset.state, pressed(tile), busyOf(tile)],
+    row: [row.className, pressed(row.byClass("mini")[3]), busyOf(row.byClass("mini")[3])],
+    house: [regions.app.byClass("page-sub")[0].textContent, pressed(regions.app.byClass("power")[0])],
+  };
+}
+
+// The same of its card on the speakers screen: the state line, the power pill and the two buttons, with the summary.
+function cardLook(index) {
+  const card = regions.app.byClass("speaker-card")[index];
+  const buttons = ["power-pill", "is-group", "is-alone"].map((name) => card.byClass(name)[0]);
+  return { state: card.byClass("speaker-state")[0].textContent, buttons: buttons.map((one) => [pressed(one), busyOf(one)]), summary: regions.app.byClass("page-sub")[0].textContent };
+}
+
 const scenarios = {
   // The meta line of every search hit, as the row shows it.
   async search() {
@@ -290,22 +367,29 @@ const scenarios = {
     said.push(toast());
     return { on, off, asked: askedFor(), said, looks };
   },
-  // Two quick taps on the power button, then on the main button's pause, whose answers come back the
+  // Two quick taps on the power button, then two pauses with a play between them, whose answers come back the
   // other way round: the later tap's answer is said, and the older one, which comes last, is not.
   async lateAnswers() {
     await startPage(statusOf(PLAYING), "#/");
     const said = {};
     for (const [name, region, cls] of [["off", regions.app, "power"], ["pause", regions.app, "play-stop"]]) {
+      if (name === "pause") {
+        for (const zone of [SILENT, PLAYING]) await read(zone, { number: "6", name: "Radio" }); // off, as asked, and on again
+      }
       const held = [];
       house = () => new Promise((resolve) => held.push(resolve));
       region.byClass(cls)[0].click();
       await settled();
       passTime(1000);
-      if (name === "pause") answers["/api/v1/status"] = statusOf(PLAYING); // the house plays: the button pauses again
+      if (name === "pause") {
+        region.byClass(cls)[0].click(); // it shows paused, so this plays
+        await settled();
+        passTime(1000);
+      }
       await refreshStatus();
       region.byClass(cls)[0].click();
       await settled();
-      held[1]({ changed: false }); // the later tap: nothing was left to switch off or pause
+      held.at(-1)({ changed: false }); // the later tap: nothing was left to switch off or pause
       await settled();
       const newest = toast();
       held[0]({ changed: true });
@@ -473,6 +557,7 @@ const scenarios = {
   // A star still on its way: what both hearts show, what another press asks for, and what the
   // keyboard is on; then its answer, after a status read that came first.
   async starSaved() {
+    keepPressMode("spinner"); // the heart waits for the house; "heartAtOnce" is the other way
     await startPage(statusOf(PLAYING, nowOn("s2", "21117", "Wahl")), "#/");
     const answered = [];
     house = () => new Promise((resolve) => answered.push(resolve));
@@ -511,7 +596,7 @@ const scenarios = {
     passTime(1000);
     regions.app.byClass("heart")[0].click();
     await settled();
-    return { other, again, refused: [heart(), regions.app.byClass("status-line")[0].textContent] };
+    return { other, again, refused: [heart(), toast()] };
   },
   // A station starred in its row on a shelf while it plays: the heart in the tablet's column.
   async starInARow() {
@@ -582,20 +667,23 @@ const scenarios = {
       await settled();
     };
     const [first, second, kept] = cards;
+    const steps = {
+      volumeShown: cards.map((card) => card.byClass("volume-row").map((row) => row.getAttribute("hidden") === null)),
+      rowSteps: regions.aside.byClass("speaker-row").map((row) => row.byClass("mini").slice(0, 2).map((step) => step.getAttribute("hidden") === null)),
+    };
     await press(first.byClass("power-pill")[0]);
     await press(first.byClass("is-alone")[0]);
     await press(first.byClass("volume-step")[1]);
     await press(first.byClass("volume-step")[0]);
-    await press(second.byClass("power-pill")[0]);
     await press(second.byClass("is-group")[0]);
+    await press(second.byClass("power-pill")[0]);
     const rows = regions.aside.byClass("speaker-row");
     await press(rows[0].byClass("group")[0]);
     await press(rows[1].byClass("mini")[3]);
     const shown = {
       asked: askedFor(),
-      looks: later.delays(),
-      volumeShown: cards.map((card) => card.byClass("volume-row").map((row) => row.getAttribute("hidden") === null)),
-      rowSteps: rows.map((row) => row.byClass("mini").slice(0, 2).map((step) => step.getAttribute("hidden") === null)),
+      looks: later.delays().filter((ms) => ms < 3000), // the longer ones wait for what was asked to show
+      ...steps,
       powered: [first, second].map((card) => card.byClass("power-pill")[0].getAttribute("aria-pressed")),
       keptButtons: [["power-pill", "pair-button", "volume-step"].flatMap((name) => kept.byClass(name)).length, rows[2].byClass("mini").length],
       keptText: kept.textContent,
@@ -824,7 +912,7 @@ const scenarios = {
   // a drag that starts on it and the arrow keys ask for. The bar is 200 px wide; at 30 its handle
   // is at x 60. Every move is quieter, so it is asked at once, with no climb to wait for.
   async sliderModes() {
-    heldTimers(); // the status reads after a change; each gesture reads it itself
+    const later = heldTimers(); // the status reads after a change; each gesture reads it itself
     const { sliderMode, useSliderMode } = await page("slidermode.js");
     const speaker = { id: "AABBCC0000A1", name: "Room1", protected: false, state: "in_multiroom", power: "on", volume: 30 };
     const status = statusOf({ house_on: true, volume: 30, volume_step: 2, speakers: [speaker] });
@@ -834,9 +922,10 @@ const scenarios = {
     await startPage(status, "#/");
     house = () => ({ changed: true });
     const gesture = async (slider, from, to, keys = false) => {
-      asked.length = 0;
       answers["/api/v1/status"] = status;
+      for (const ms of [3000, 5000]) await later.pass(ms); // the bar follows the house again
       await refreshStatus();
+      asked.length = 0;
       placeBar(slider);
       const finger = fingerOn(slider);
       if (keys) {
@@ -915,7 +1004,7 @@ const scenarios = {
   // at 140 where the page reads right to left). ``then`` is what the bar shows after the next status,
   // which says 22: a bar that no longer follows it is frozen.
   async sliderDrag() {
-    heldTimers();
+    const later = heldTimers();
     const { useSliderMode } = await page("slidermode.js");
     useSliderMode("drag");
     const at = (volume) =>
@@ -939,6 +1028,7 @@ const scenarios = {
       const steps = asked.filter(([, path]) => path.includes("volume")).map(([, , , body]) => body.step);
       const end = [barLevel(slider), slider.value];
       await lateStatus(22);
+      await later.pass(3000); // the level asked for stands until the speakers had their time
       return { shown, asked: steps, end, then: barLevel(slider) };
     };
     const result = {
@@ -1036,7 +1126,7 @@ const scenarios = {
   // The settings page offers the three, marks the one in use, and keeps the one chosen.
   async sliderChoice() {
     await startPage(statusOf(PLAYING), "#/settings");
-    const buttons = () => regions.app.byClass("mode-button").map((node) => [node.textContent, pressed(node)]);
+    const buttons = () => regions.app.byClass("mode-button").slice(0, 3).map((node) => [node.textContent, pressed(node)]);
     const offered = buttons();
     regions.app.byClass("mode-button")[1].click();
     await settled();
@@ -1342,8 +1432,9 @@ const scenarios = {
     await open("#/shelf/style/11");
     tapped.push(await press("play"));
     await later.pass(5000); // and it never does: somebody played on elsewhere
+    const undone = toast();
     tapped.push(await press("play"));
-    return { tapped, shown };
+    return { tapped, shown, undone };
   },
   // Every button whose press means the opposite once the house has answered, pressed twice a quarter
   // of a second apart and once more after the half second, by finger and by keyboard: what the first
@@ -1553,6 +1644,440 @@ const scenarios = {
     }
     return shown;
   },
+  // ---- what a press shows before the house has done it ----
+
+  // A speaker off is switched on with a tap on its tile while the house has not answered: every place
+  // that shows it, then through an old status, the answer, a speaker that is on but not in yet, the
+  // speaker in, and the house's own next change.
+  async pressShown() {
+    const later = heldTimers();
+    const zone = roomsZone();
+    await startPage(statusOf(zone), "#/");
+    const answers_ = heldAnswers();
+    await tapTile(1);
+    const looks = { pressed: roomLook(1) };
+    looks.other = roomLook(0);
+    await read(zone);
+    looks.oldStatus = roomLook(1);
+    await answers_.next({ changed: true });
+    await read(zone);
+    looks.answered = roomLook(1);
+    await read(roomsZone({}, { power: "on" }));
+    looks.onItsWay = roomLook(1);
+    for (const ms of [600, 2500]) await later.pass(ms); // the reads every such press is followed by
+    const readsOn = [later.delays().filter((ms) => ms === 2500).length];
+    await open("#/speakers");
+    looks.card = cardLook(1);
+    await read(roomsZone({}, { power: "on", state: "in_multiroom", volume: 20 }));
+    looks.agreed = cardLook(1);
+    await read(zone);
+    looks.houseAgain = cardLook(1);
+    await later.pass(2500);
+    readsOn.push(later.delays().filter((ms) => ms === 2500).length);
+    return { looks, readsOn, asked: askedFor(), toast: toast(), left: later.delays().filter((ms) => ms === 20000).length };
+  },
+  // The same press in the spinner's mode: nothing changes but the pressed control, which is busy.
+  async pressSpins() {
+    heldTimers();
+    keepPressMode("spinner");
+    const zone = roomsZone();
+    await startPage(statusOf(zone), "#/");
+    const held = heldAnswers();
+    const node = regions.app.byClass("speaker-tile")[1];
+    await tapTile(1);
+    const looks = { pressed: roomLook(1), other: roomLook(0) };
+    await tapTile(1); // still under way: nothing to ask again
+    await held.next({ changed: true });
+    await read(zone);
+    looks.answered = roomLook(1);
+    await read(roomsZone({}, { power: "on", state: "in_multiroom", volume: 20 }));
+    looks.agreed = roomLook(1);
+    const sameNode = regions.app.byClass("speaker-tile")[1] === node;
+    await open("#/speakers");
+    passTime(1000);
+    regions.app.byClass("is-alone")[0].click();
+    await settled();
+    looks.card = cardLook(0);
+    return { looks, asked: askedFor(), sameNode };
+  },
+  // A press the house refuses, and one it never carries out: the control goes back and the notice says why.
+  async pressUndone() {
+    const later = heldTimers();
+    const zone = roomsZone();
+    await startPage(statusOf(zone), "#/");
+    house = () => new Refusal(503, "unavailable");
+    await tapTile(1);
+    const refused = { look: roomLook(1), toast: toast() };
+    house = () => ({ changed: true });
+    await tapTile(1);
+    await tapTile(2);
+    regions.toast.click();
+    const stands = [roomLook(1), roomLook(2)];
+    await later.pass(20000);
+    const runOut = { looks: [roomLook(1), roomLook(2)], toast: toast() };
+    await tapTile(1); // pressed again: it is asked again, and the house does it at the last moment
+    regions.toast.click();
+    answers["/api/v1/status"] = statusOf(roomsZone({}, { power: "on", state: "in_multiroom", volume: 20 }));
+    await later.pass(20000);
+    return { refused, stands, runOut, atLast: { look: roomLook(1), toast: toast() }, asked: asked.length };
+  },
+  // Two presses on one speaker before the house has answered either, a refusal of the first coming
+  // back last; and a press on another speaker beside them.
+  async pressTwice() {
+    heldTimers();
+    const zone = roomsZone();
+    await startPage(statusOf(zone), "#/");
+    const held = heldAnswers();
+    await tapTile(1);
+    await tapTile(2);
+    await tapTile(1);
+    const looks = { twice: roomLook(1), other: roomLook(2) };
+    await held.refuse(0);
+    looks.lateRefusal = [roomLook(1), toast()];
+    await held.refuse(1);
+    looks.otherRefused = [roomLook(1), roomLook(2), toast()];
+    return { looks, asked: askedFor() };
+  },
+  // A status read that was under way when the house answered, then one that has not caught up, and
+  // one that comes back after a later one.
+  async pressStaleRead() {
+    heldTimers();
+    const zone = roomsZone();
+    await startPage(statusOf(zone), "#/");
+    const held = heldAnswers();
+    await tapTile(0); // the speaker in multiroom: off
+    const reads = heldReads();
+    const older = refreshStatus();
+    await settled();
+    await held.next({ changed: true });
+    await reads.answer(0, statusOf(roomsZone({ power: "standby", state: "not_in_multiroom", volume: null })));
+    await older; // it agrees with the press, but was read before the answer: that proves nothing
+    const behind = refreshStatus();
+    await settled();
+    await reads.answer(1, statusOf(zone));
+    await behind;
+    const looks = { behind: roomLook(0) };
+    const newer = refreshStatus();
+    const newest = refreshStatus();
+    await settled();
+    await reads.answer(3, statusOf(roomsZone({ power: "standby", state: "not_in_multiroom", volume: null })));
+    await newest;
+    await reads.answer(2, statusOf(zone)); // read before the one just shown
+    await newer;
+    return { ...looks, last: roomLook(0) };
+  },
+  // The house's power button with one speaker in multiroom and one just pressed on: both go off at
+  // once, in every place; then the house says there was nothing to switch off.
+  async pressAllOff() {
+    heldTimers();
+    const zone = roomsZone();
+    await startPage(statusOf(zone), "#/");
+    const held = heldAnswers();
+    await tapTile(1);
+    passTime(1000);
+    regions.app.byClass("power")[0].click();
+    await settled();
+    const looks = { pressed: [roomLook(0), roomLook(1)] };
+    const askedOff = askedFor();
+    await held.last({ changed: false });
+    looks.nothing = [roomLook(0), toast()];
+    house = () => new Refusal(503, "unavailable");
+    passTime(1000);
+    regions.app.byClass("power")[0].click();
+    await settled();
+    looks.refused = [roomLook(0), toast()];
+    return { looks, asked: askedOff };
+  },
+  // The house's power button in the spinner's mode.
+  async pressAllOffSpins() {
+    heldTimers();
+    keepPressMode("spinner");
+    const zone = roomsZone();
+    await startPage(statusOf(zone), "#/");
+    house = never;
+    const [power] = regions.app.byClass("power");
+    power.click();
+    await settled();
+    passTime(1000);
+    power.click();
+    await settled();
+    return { power: [pressed(power), power.getAttribute("aria-busy")], tiles: [roomLook(0).tile, roomLook(1).tile], asked: askedFor() };
+  },
+  // Quick presses of - and + for a speaker and for the house: the number adds up at once, stays
+  // through an old status and ends at what the house says; a step refused is taken off again.
+  async volumeAtOnce() {
+    const later = heldTimers();
+    const zone = roomsZone({ volume: 20 });
+    await startPage(statusOf(zone), "#/speakers");
+    const held = heldAnswers();
+    const card = () => regions.app.byClass("speaker-card")[0];
+    const number = () => card().byClass("volume-value")[0].textContent;
+    const turn = async (at) => {
+      card().byClass("volume-step")[at].click();
+      await settled();
+    };
+    const seen = [];
+    for (const at of [1, 1, 1, 0]) {
+      await turn(at);
+      seen.push(number());
+    }
+    await read(roomsZone({ volume: 22 }));
+    seen.push(number());
+    await held.refuse(0);
+    const refused = [number(), toast()];
+    for (const at of [1, 2, 3]) await held.at(at, {});
+    await read(roomsZone({ volume: 20 }));
+    const between = number();
+    await read(roomsZone({ volume: 22 }));
+    const agreed = number();
+    await read(roomsZone({ volume: 35 }));
+    const after = number();
+    // The house's own level, which its speakers' limits may keep from moving as far as was asked.
+    house = () => ({});
+    await read({ ...roomsZone(), volume: 1 });
+    await open("#/");
+    const houseNumber = () => regions.app.byClass("volume-value")[0].textContent;
+    const [quieter, louder] = regions.app.byClass("volume-step");
+    const bottom = [];
+    for (let press = 0; press < 2; press += 1) {
+      quieter.click();
+      await settled();
+      bottom.push(houseNumber());
+    }
+    await read({ ...roomsZone(), volume: 0 });
+    await read({ ...roomsZone(), volume: 97 });
+    const top = [];
+    for (let press = 0; press < 3; press += 1) {
+      louder.click();
+      await settled();
+      top.push(houseNumber());
+    }
+    regions.toast.click();
+    answers["/api/v1/status"] = statusOf({ ...roomsZone(), volume: 98 });
+    await later.pass(3000);
+    const clipped = [houseNumber(), toast()];
+    louder.click();
+    await settled();
+    await later.pass(3000);
+    const waits = houseNumber();
+    await later.pass(5000);
+    return { seen, refused, between, agreed, after, bottom, top, clipped, stuck: [waits, houseNumber(), toast()], asked: askedFor().map(([, { step }]) => step) };
+  },
+  // The slider in the spinner's mode: a finger has moved it, so it stays there at once all the same.
+  async slideSpins() {
+    heldTimers(300);
+    keepPressMode("spinner");
+    await startPage(statusOf({ ...roomsZone(), volume: 30 }), "#/");
+    const held = heldAnswers();
+    const [slider] = regions.app.byClass("volume-slider");
+    slider.value = "24";
+    slider.fire("input");
+    slider.fire("change");
+    await settled();
+    const shown = () => [slider.value, regions.app.byClass("volume-value")[0].textContent];
+    const seen = [shown()];
+    await held.next({});
+    await read({ ...roomsZone(), volume: 30 });
+    seen.push(shown());
+    await read({ ...roomsZone(), volume: 24 });
+    await read({ ...roomsZone(), volume: 31 });
+    return [...seen, shown()];
+  },
+  // - and + in the spinner's mode: the number waits for the house and the pressed button is busy.
+  async volumeSpins() {
+    heldTimers();
+    keepPressMode("spinner");
+    await startPage(statusOf({ ...roomsZone(), volume: 20 }), "#/");
+    const held = heldAnswers();
+    const [down, up] = regions.app.byClass("volume-step");
+    const look = () => [regions.app.byClass("volume-value")[0].textContent, down.getAttribute("aria-busy"), up.getAttribute("aria-busy")];
+    up.click();
+    up.click();
+    await settled();
+    const pressed_ = look();
+    await held.next({});
+    await held.next({});
+    await read({ ...roomsZone(), volume: 22 });
+    const half = look();
+    await read({ ...roomsZone(), volume: 24 });
+    return { pressed: pressed_, half, agreed: look(), asked: asked.length };
+  },
+  // Play in a row, with a speaker in multiroom: what the row, the main button and the now card show
+  // before the answer, and after an answer that says otherwise.
+  async playAtOnce() {
+    heldTimers();
+    const now = { number: "6", name: "Radio" };
+    await startPage(statusOf(PLAYING, now), "#/search?q=wahl");
+    const held = heldAnswers();
+    const look = () => {
+      const [first] = regions.app.byClass("play");
+      return {
+        row: [regions.app.byClass("row-station")[0].classList.contains("is-playing"), playIcon(first), first.getAttribute("aria-busy"), first.getAttribute("aria-label")],
+        main: playIcon(regions.aside.byClass("play-stop")[0]),
+        card: ["now-label", "now-name"].map((name) => regions.aside.byClass(name)[0].textContent),
+      };
+    };
+    const tap = async () => {
+      passTime(1000);
+      regions.app.byClass("play")[0].click();
+      await settled();
+    };
+    const before = look();
+    await tap();
+    const asking = { ...look(), toast: toast() };
+    await read(PLAYING, now);
+    const oldStatus = look();
+    await held.next(played("no_audio"));
+    const silent = { ...look(), toast: toast() };
+    await tap();
+    await held.next(played("playing"));
+    await read(PLAYING, now);
+    const answered = look();
+    await read(PLAYING, { number: "31211", name: "Wahl", station: "s1" });
+    const agreed = look();
+    await tap(); // it plays: the same button pauses
+    const paused = look();
+    await held.next({ changed: true });
+    await read(PLAYING, { number: "31211", name: "Wahl", station: "s1" });
+    return { before, asking, oldStatus, silent, answered, agreed, paused, pausedAnswered: look(), asked: askedFor() };
+  },
+  // Play and pause in the spinner's mode, and a pause the house refuses in the other.
+  async playSpins() {
+    heldTimers();
+    keepPressMode("spinner");
+    const now = { number: "6", name: "Radio" };
+    await startPage(statusOf(PLAYING, now), "#/search?q=wahl");
+    const held = heldAnswers();
+    const [first] = regions.app.byClass("play");
+    const main = regions.aside.byClass("play-stop")[0];
+    const look = () => [playIcon(first), first.getAttribute("aria-busy"), playIcon(main), main.getAttribute("aria-busy"), regions.aside.byClass("now-label")[0].textContent];
+    first.click();
+    await settled();
+    const asking = look();
+    await held.next(played("no_audio"));
+    const silent = look();
+    main.click();
+    await settled();
+    const pausing = look();
+    await held.next({ changed: true });
+    await read({ ...PLAYING, paused: true }, now);
+    return { asking, silent, pausing, paused: look() };
+  },
+  async pauseRefused() {
+    heldTimers();
+    await startPage(statusOf(PLAYING, { number: "6", name: "Radio" }), "#/");
+    const held = heldAnswers();
+    const main = regions.app.byClass("play-stop")[0];
+    const look = () => [playIcon(main), regions.app.byClass("now-label")[0].textContent];
+    main.click();
+    await settled();
+    const pressed_ = look();
+    await held.refuse(0);
+    const refused = [...look(), toast()];
+    passTime(1000);
+    main.click();
+    await settled();
+    await held.at(1, { changed: false });
+    return { pressed: pressed_, refused, nothing: [...look(), toast()] };
+  },
+  // Play while no speaker is on: nobody can hear it, so nothing says that it plays.
+  async playNobody() {
+    heldTimers();
+    await startPage(statusOf(SILENT, { number: "6", name: "Radio" }), "#/");
+    const held = heldAnswers();
+    const main = regions.app.byClass("play-stop")[0];
+    const look = () => [playIcon(main), main.getAttribute("aria-busy"), regions.app.byClass("now-label")[0].textContent, toast()];
+    main.click();
+    await settled();
+    const asking = look();
+    await held.next(played("waiting", { name: "Radio", waiting_for: "no_speaker" }));
+    return { asking, answered: look() };
+  },
+  // Next, pressed twice in a row, and previous beside it: busy until its last press is answered.
+  async stepShown() {
+    heldTimers();
+    await startPage(statusOf(PLAYING, { number: "6", name: "Radio" }), "#/");
+    const held = heldAnswers();
+    const [back, on] = regions.app.byClass("step");
+    const look = () => [back.getAttribute("aria-busy"), on.getAttribute("aria-busy")];
+    on.click();
+    on.click();
+    await settled();
+    const seen = [look()];
+    await held.at(0, played("overtaken"));
+    seen.push(look());
+    await held.at(1, played("nobody"));
+    seen.push(look(), toast());
+    back.click();
+    await settled();
+    seen.push(look());
+    await held.refuse(2);
+    seen.push(look(), toast());
+    return seen;
+  },
+  // The heart: filled at once, emptied by a second press before the first is answered, the house
+  // asked one after the other; a refusal takes it back and says so in the notice.
+  async heartAtOnce() {
+    heldTimers();
+    await startPage(statusOf(SILENT), "#/search?q=wahl");
+    const held = heldAnswers();
+    const [first] = regions.app.byClass("heart");
+    const press = async () => {
+      passTime(1000);
+      first.click();
+      await settled();
+    };
+    await press();
+    const seen = [heartOf(first)];
+    await press();
+    seen.push(heartOf(first));
+    const before = asked.length;
+    await held.next(null);
+    seen.push(heartOf(first));
+    const methods = asked.map(([method]) => method);
+    await held.next(null);
+    seen.push(heartOf(first));
+    await press();
+    await held.next(new Refusal(503, "unavailable"));
+    return { seen, before, methods, refused: [heartOf(first), toast()] };
+  },
+  async heartSpins() {
+    heldTimers();
+    keepPressMode("spinner");
+    await startPage(statusOf(SILENT), "#/search?q=wahl");
+    const held = heldAnswers();
+    const [first] = regions.app.byClass("heart");
+    const seen = [];
+    for (let press = 0; press < 2; press += 1) {
+      passTime(1000);
+      first.click();
+      await settled();
+      seen.push(heartOf(first));
+    }
+    await held.next(null);
+    return { seen, answered: heartOf(first), asked: asked.length };
+  },
+  // The settings page's choice: what a browser starts with, a word it does not know, and a press.
+  async pressModes() {
+    heldTimers();
+    localStorage.setItem("zonemaster.pressFeedback", "blink");
+    await startPage(statusOf(roomsZone()), "#/settings");
+    house = never;
+    const buttons = () => regions.app.byClass("mode-button").slice(-2);
+    const chosen = () => buttons().map((one) => [one.textContent, pressed(one)]);
+    const start = [chosen(), document.body.classList.contains("press-spinner")];
+    await open("#/");
+    await tapTile(1);
+    const shownAtOnce = roomLook(1).tile;
+    await open("#/settings");
+    buttons()[1].focus();
+    buttons()[1].click();
+    await settled();
+    const picked = [chosen(), document.body.classList.contains("press-spinner"), localStorage.getItem("zonemaster.pressFeedback")];
+    const focus = document.activeElement === buttons()[1];
+    await open("#/");
+    return { start, shownAtOnce, picked, focus, after: roomLook(1).tile };
+  },
 };
 
 // Scenarios that start the language themselves.
@@ -1560,6 +2085,9 @@ const ownStart = new Set([
   ...["language", "playHit", "playTexts", "playTwo", "playEverywhere", "power", "stop", "steps", "volume"],
   ...["held", "columnLanguage", "afterPause", "pauseThenPlay", "agreed", "whileAsking", "unanswered"],
   ...["playUnknown", "paused", "lastWordHolds", "halfAnAnswer", "heartHeld", "starSaved", "starOvertaken", "starInARow", "speakersHeld", "nowLabel"],
+  ...["pressShown", "pressSpins", "pressUndone", "pressTwice", "pressStaleRead", "pressAllOff", "pressAllOffSpins"],
+  ...["volumeAtOnce", "volumeSpins", "playAtOnce", "playSpins", "pauseRefused", "playNobody", "stepShown"],
+  ...["heartAtOnce", "heartSpins", "pressModes", "slideSpins"],
   "speakerControls",
   "speakerPower",
   "speakerTiles",

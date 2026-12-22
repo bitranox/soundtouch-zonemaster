@@ -1,106 +1,171 @@
 // The one Play button of every station and channel the page shows, what a step, a pause and the
 // power button do beside it, and the words for what came of each. The house asks a library station for
-// audio before it plays it, so an answer may take some seconds: the page says "Asking ..." until
-// it has the real result, and never guesses one.
+// audio before it plays it, so an answer may take some seconds: a press shows as taken at once, but
+// the page says "Asking ..." until it has the real result, and names nothing as playing before.
 import { api } from "../api.js";
-import { el, replace } from "../dom.js";
-import { follow, houseAnswered, lastStatus, loadStatus, lookAgain, repaint, zonePlays } from "../house.js";
+import { el, paintBusy, replace } from "../dom.js";
+import { follow, houseSaid, lastStatus, loadStatus, lookAgain, zonePlays } from "../house.js";
 import { t } from "../i18n.js";
 import { icon } from "../icons.js";
+import { spinning } from "../pressmode.js";
 import { oncePerDoubleTap } from "../press.js";
 import { say, sayFailure } from "../toast.js";
+import { drop, granted, openWish, speakerKey, speakerWish, spins, wish } from "../wishes.js";
 
 const JOINED_BY_MS = 3000; // a speaker taken in for the play shows in the status about then
 const FOLLOWED_BY_MS = [1500, 4000]; // the speakers have taken a pause or a power off, then reported it
+const HOUSE_WAIT_MS = [5000]; // the house's own state follows its answer a moment later
 
-// The newest play or step under way, with the number it asks for (null for a step). An older one is
-// overtaken in the house already, so only this one's number is shown busy and only its answer is said.
-let newest = null;
-let changes = 0; // counts every pause, power off and answered play: the last one is what the page shows
-let taps = 0; // counts every tap that asks the house for something: a pause answered after a later tap stands in for nothing
+// What a press asks of the whole house: to go on, with a number or without, or to pause. A play is laid
+// over a pause the house has answered already, so a play that comes to nothing leaves the pause.
+const PLAY = "play";
+const PAUSE = "pause";
 
-export function beingAsked(number) {
-  return newest !== null && number !== null && newest.number === number;
+let newest = null; // the newest tap that asks the house for something: only its answer is said
+let changes = 0; // counts every play, pause and power off: an older answer changes nothing after one
+
+/** Whether the house is being asked for ``number``: until it answers, or with a spinner until its status says so. */
+function beingAsked(number) {
+  const open = openWish(PLAY);
+  return Boolean(number) && open?.asking === number && (open.answeredAt === null || spinning());
 }
 
-export function play(number, name) {
-  if (!beingAsked(number)) wish({ number, name, asking: t("play.asking", { name }), ask: (boundS) => api.play(number, boundS) });
-}
-
-// Next (1) or previous (-1). A second tap is a second step, so nothing here is busy.
-export function step(steps) {
-  wish({ number: null, name: null, asking: t("step.asking"), ask: (boundS) => api.step(steps, boundS) });
-}
+/** Whether the buttons that pause the house turn their spinner. */
+export const pausing = () => spinning() && openWish(PAUSE) !== null;
 
 // The outcomes that end a pause: the house is on a number again, or a step moved inside its channel.
 const ENDS_A_PAUSE = new Set(["playing", "waiting", "stepped"]);
 
-async function wish({ number, name, asking, ask }) {
-  const mine = { number };
+// The house on and going on, with ``asking`` the number it is asked for, if a play names one.
+function goesOn(asking, fields = { house_on: true, paused: false }) {
+  const before = houseSaid()?.now.number ?? null;
+  return wish(PLAY, {
+    asking,
+    show: (status) => ({ ...status, ...fields, ...(asking ? { asking } : {}) }),
+    // A status that does not name a field says it is false: an older house sends no ``paused``. Another
+    // number than before counts as well: somebody has dialled since, and that is what plays.
+    agrees: (status) => Object.entries(fields).every(([name, value]) => Boolean(status[name]) === value) && (!asking || status.now.number === asking || status.now.number !== before),
+    patience: HOUSE_WAIT_MS,
+    name: t("main.title"),
+  });
+}
+
+export function play(number, name) {
+  if (beingAsked(number)) return;
+  changes += 1;
+  const wanted = goesOn(number);
+  dial({ name, asking: t("play.asking", { name }), ask: (boundS) => api.play(number, boundS), wanted });
+}
+
+const stepKey = (steps) => `step/${steps}`;
+
+/** Whether a step that way is still to be answered. */
+export const stepping = (steps) => openWish(stepKey(steps)) !== null;
+
+// Next (1) or previous (-1). A second tap is a second step, so its button is busy but takes presses.
+// A play still being asked is overtaken by it in the house.
+export async function step(steps) {
+  const open = openWish(PLAY);
+  if (open?.asking && open.answeredAt === null) drop(open);
+  const taken = wish(stepKey(steps), {});
+  await dial({ name: null, asking: t("step.asking"), ask: (boundS) => api.step(steps, boundS), wanted: null });
+  drop(taken);
+}
+
+async function dial({ name, asking, ask, wanted }) {
+  const mine = {};
   const changesSoFar = changes;
-  taps += 1;
   newest = mine;
-  repaint();
   say(asking, { stay: true });
   let tell;
   try {
     // Only the house knows how long it may ask stations; a page that has not heard from it yet asks.
     const { play_bound_s: boundS } = lastStatus() ?? (await loadStatus());
     const answer = await ask(boundS);
-    const fields = {
-      ...(answer.switched_on ? { house_on: true } : {}),
-      ...(ENDS_A_PAUSE.has(answer.outcome) && lastStatus()?.paused ? { paused: false } : {}),
-    };
-    if (Object.keys(fields).length > 0 && changesSoFar === changes) {
-      changes += 1; // also for a play a later one has overtaken: it did change the house
-      houseAnswered(fields);
-    }
+    if (changesSoFar === changes) houseAnswered(answer, wanted); // also for a play a step has overtaken: it did change the house
     tell = () => say(outcomeText(answer, name));
   } catch (error) {
+    if (wanted) drop(wanted);
     tell = () => sayFailure(error);
   }
   if (newest !== mine) return;
   newest = null;
-  repaint();
   tell();
   lookAgain(0, JOINED_BY_MS);
 }
+
+// What an answer changed stands in for the status until that says it as well; a play that came to
+// nothing takes its wish back.
+function houseAnswered(answer, wanted) {
+  const goes = ENDS_A_PAUSE.has(answer.outcome) && isPaused();
+  const fields = {
+    ...(answer.switched_on ? { house_on: true } : {}),
+    ...(goes ? { paused: false } : {}),
+  };
+  if (goes) drop(openWish(PAUSE));
+  const playing = answer.outcome === "playing" && wanted !== null ? answer.number : null;
+  if (playing || Object.keys(fields).length > 0) granted(goesOn(playing, fields));
+  else if (wanted) drop(wanted);
+}
+
+const isPaused = () => Boolean(houseSaid()?.paused) || openWish(PAUSE) !== null;
 
 // The page's stop: every speaker in multiroom goes quiet and keeps its place, and Play goes on from
 // there. It also ends a play still being asked, whose answer would be old news. The house's switch is
 // never the page's to write.
 export async function pauseHouse() {
-  newest = null;
-  const mine = ++changes;
-  const tap = ++taps;
-  repaint();
-  let tell;
-  try {
-    const { changed } = await api.pause();
-    if (changed && mine === changes && tap === taps) houseAnswered({ paused: true }); // of two taps the later one holds
-    tell = () => say(t(changed ? "pause.done" : "pause.nothing"));
-  } catch (error) {
-    tell = () => sayFailure(error);
-  }
-  if (tap === taps) tell(); // an answer that comes back after a later tap's would say the older news last
-  lookAgain(...FOLLOWED_BY_MS);
+  if (openWish(PAUSE) && !openWish(PLAY)) return; // asked already
+  changes += 1;
+  drop(openWish(PLAY));
+  const wanted = wish(PAUSE, {
+    show: (status) => ({ ...status, paused: true }),
+    agrees: (status) => Boolean(status.paused),
+    patience: HOUSE_WAIT_MS,
+    name: t("main.title"),
+  });
+  await ask({ request: api.pause, wanted: [wanted], done: "pause.done", nothing: "pause.nothing" });
 }
 
 // The power button: every speaker in multiroom goes to standby, each keeping its level; a speaker
-// playing on its own is left alone. Like a pause it ends a play still being asked.
+// playing on its own is left alone. Like a pause it ends a play still being asked. The house switches
+// off the speakers that are in multiroom; one that was just pressed on is not yet, so that one is
+// asked by itself.
 export async function allOff() {
-  newest = null;
+  const shown = lastStatus()?.speakers.filter((one) => one.state === "in_multiroom") ?? [];
+  if (spinning() && shown.some((one) => allGoingOff(one))) return; // asked already
   changes += 1;
-  const tap = ++taps;
-  repaint();
-  let tell;
-  try {
-    const { changed } = await api.allOff();
-    tell = () => say(t(changed ? "off.done" : "off.nothing"));
-  } catch (error) {
-    tell = () => sayFailure(error);
+  drop(openWish(PLAY));
+  const reported = new Set(houseSaid()?.speakers.filter((one) => one.state === "in_multiroom").map((one) => one.id));
+  const wanted = [];
+  for (const speaker of shown) {
+    const off = speakerWish(speaker, "off", "all");
+    if (off && reported.has(speaker.id)) wanted.push(off);
+    else if (off) ask({ request: () => api.speakerPower(speaker.id, false), wanted: [off] });
   }
-  if (tap === taps) tell(); // as for a pause: only the newest tap's answer is said
+  await ask({ request: api.allOff, wanted, done: "off.done", nothing: "off.nothing" });
+}
+
+const allGoingOff = (speaker) => spins(speakerKey(speaker.id), "all");
+
+/** Whether the house's power button turns its spinner: while a speaker it switches off is not off yet. */
+export const housePowerSpins = (status) => Boolean(status?.speakers.some(allGoingOff));
+
+// Asks the house and settles what was wished: a refusal, and an answer that nothing was changed, take
+// it back. Of two taps only the newest one's answer is said; without words of its own, only a refusal.
+async function ask({ request, wanted, done = null, nothing = null }) {
+  const mine = {};
+  if (done) newest = mine;
+  let tell = () => {};
+  try {
+    const answer = await request();
+    const changed = !done || answer.changed;
+    for (const one of wanted) (changed ? granted : drop)(one);
+    if (done) tell = () => say(t(changed ? done : nothing));
+  } catch (error) {
+    const stood = wanted.filter((one) => drop(one)).length > 0;
+    if (done || stood) tell = () => sayFailure(error);
+  }
+  if (!done || newest === mine) tell();
   lookAgain(...FOLLOWED_BY_MS);
 }
 
@@ -140,6 +205,14 @@ export function pressesItsPlay(row, play, keep = null) {
   });
 }
 
+/**
+ * Whether the station a row stands for plays, as the page shows it: while the house is asked for a
+ * number, that one's row does and no other.
+ */
+export function rowPlays(status, number, plays) {
+  return zonePlays(status) && (status.asking ? status.asking === number : plays(status.now));
+}
+
 // ``plays(now)`` says whether what the house is on is this row's station; ``number`` is the one to
 // ask for, null for a station that left the library, which nothing can play. While its station
 // plays, the button pauses the house.
@@ -157,10 +230,11 @@ export function playButton({ number, name, plays }) {
   );
   follow(button, (status) => {
     const before = playing;
-    playing = zonePlays(status) && plays(status.now);
+    playing = rowPlays(status, number, plays);
     if (playing !== before) replace(button, icon(playing ? "pause" : "play")); // never under a finger for nothing
-    button.setAttribute("aria-label", t(playing ? "play.stop" : "play.label", { name }));
-    button.setAttribute("aria-busy", beingAsked(number) ? "true" : "false");
+    const asking = beingAsked(number);
+    button.setAttribute("aria-label", t(playing ? (asking ? "play.asking" : "play.stop") : "play.label", { name }));
+    paintBusy(button, asking || (playing && pausing()));
   });
   return button;
 }
@@ -188,7 +262,7 @@ export function playStopButton() {
   follow(button, (status) => {
     now = status?.now ?? null;
     playing = zonePlays(status);
-    button.setAttribute("aria-busy", now && beingAsked(now.number) ? "true" : "false");
+    paintBusy(button, beingAsked(now?.number) || (playing && pausing()));
   });
   return button;
 }

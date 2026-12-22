@@ -9,6 +9,7 @@ import { lastStatus, loadStatus } from "../house.js";
 import { inTheRoom, LAYOUTS } from "../layouts.js";
 import { oncePerDoubleTap } from "../press.js";
 import { consolePlays, consoles, letConsolePlay, loadSettings, putAllBack, runningVersion, settingsKnown, shownValue, stepped, STEPPERS, stepSetting, watchSettings } from "../settings.js";
+import { PRESS_MODES, pressMode, usePressMode } from "../pressmode.js";
 import { SLIDER_MODES, sliderMode, useSliderMode } from "../slidermode.js";
 import { say, sayFailure } from "../toast.js";
 import { soon } from "./overlay.js";
@@ -56,6 +57,7 @@ async function overviewPage() {
   const release = el("p", { class: "settings-note settings-version" });
   const languages = languageGroup();
   const sliders = sliderGroup();
+  const presses = pressGroup();
   const speakers = new Map(); // by id: paints the speaker's line from the settings
   const speakerRow = (speaker) => {
     const meta = el("span", { class: "row-meta" });
@@ -72,11 +74,12 @@ async function overviewPage() {
     group(t("settings.eachSpeaker"), eachSpeaker({ class: "settings-rows" }, speakerRow), planned("group")),
     group(t("settings.sources"), el("div", { class: "settings-later" }, el("p", {}, t("settings.sources.later")), badge())),
     sliders.node,
+    presses.node,
     languages.node,
     release,
     page.line,
   );
-  returnToChoice(picked?.group === "slider" ? sliders.current : languages.current);
+  returnToChoice({ slider: sliders, press: presses }[picked?.group]?.current ?? languages.current);
   watchSettings(() => {
     house.textContent = houseLine();
     const running = runningVersion();
@@ -108,7 +111,7 @@ function speakerLine(speaker) {
   return t(consolePlays(speaker.id) ? "settings.console.in" : "settings.console.out");
 }
 
-let picked = null; // {group, y}: a language or a volume bar was just chosen, and where the page was scrolled to
+let picked = null; // {group, y}: a language or one of the two ways below was just chosen, and where the page was scrolled to
 
 function languageGroup() {
   const choose = async (code) => {
@@ -125,20 +128,23 @@ function languageGroup() {
   return { node: group(t("settings.language"), el("div", { class: "lang-buttons" }, buttons)), current: buttons[offered.indexOf(language())] };
 }
 
-// How the volume bars on this page are moved; kept by this browser, like the language.
-function sliderGroup() {
+// How the volume bars on this page are moved, and what a pressed button shows while the house is at
+// it; both kept by this browser, like the language.
+const sliderGroup = () => modeGroup({ name: "slider", modes: SLIDER_MODES, current: sliderMode(), use: useSliderMode });
+const pressGroup = () => modeGroup({ name: "press", modes: PRESS_MODES, current: pressMode(), use: usePressMode });
+
+// One button per mode; a press tells the page with the event "<name>modechange" (main.js).
+function modeGroup({ name, modes, current, use }) {
   const choose = (mode) => {
-    picked = { group: "slider", y: window.scrollY };
-    useSliderMode(mode);
-    document.dispatchEvent(new Event("slidermodechange"));
+    picked = { group: name, y: window.scrollY };
+    use(mode);
+    document.dispatchEvent(new Event(`${name}modechange`));
   };
-  const button = (mode) => {
-    const here = mode === sliderMode();
-    return el("button", { type: "button", class: "mode-button", "aria-pressed": here ? "true" : "false", onclick: () => choose(mode) }, t(`settings.slider.${mode}`));
-  };
-  const buttons = SLIDER_MODES.map(button);
-  const node = group(t("settings.slider"), el("div", { class: "mode-buttons" }, buttons), el("p", { class: "settings-note" }, t("settings.slider.hint")));
-  return { node, current: buttons[SLIDER_MODES.indexOf(sliderMode())] };
+  const button = (mode) =>
+    el("button", { type: "button", class: "mode-button", "aria-pressed": mode === current ? "true" : "false", onclick: () => choose(mode) }, t(`settings.${name}.${mode}`));
+  const buttons = modes.map(button);
+  const node = group(t(`settings.${name}`), el("div", { class: "mode-buttons" }, buttons), el("p", { class: "settings-note" }, t(`settings.${name}.hint`)));
+  return { node, current: buttons[modes.indexOf(current)] };
 }
 
 // A choice that builds the screen anew: the person stays where they were, at the button they pressed.

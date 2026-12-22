@@ -2,14 +2,14 @@
 // genre shelf, "Genre" on a country shelf). A filtered list shows each station's permanent number;
 // the short numbers always name the whole shelf's top six.
 import { api } from "../api.js";
-import { add, el, replace } from "../dom.js";
+import { add, el, paintBusy, replace } from "../dom.js";
 import { icon } from "../icons.js";
 import { countryName, plural, t } from "../i18n.js";
 import { backHeader, heart, mount, sayError, statusLine } from "../chrome.js";
 import { go } from "../router.js";
-import { follow, knownShelves, lastStatus, loadFavourites, styleName, topSix, zonePlays } from "../house.js";
+import { follow, knownShelves, lastStatus, loadFavourites, styleName, topSix } from "../house.js";
 import { soon } from "./overlay.js";
-import { pauseHouse, playButton, pressesItsPlay } from "./play.js";
+import { pauseHouse, pausing, playButton, pressesItsPlay, rowPlays } from "./play.js";
 
 const SEP = " \u00b7 ";
 
@@ -117,7 +117,7 @@ function appendRows(page, target) {
   target.rows.append(...page.rows.map((row, index) => stationRow({
     station: row.station, name: row.name, shelf: target.shelf, number: row.number, rank: String(start + index + 1), stop: target.shelf.kind === "style",
     meta: [target.shelf.kind === "style" ? countryName(row.country) : "", t("dial.number", { number: row.short ?? row.number })].filter(Boolean).join(SEP),
-  }, target.line)));
+  })));
   replace(target.more, page.next_after === null ? null : el("button", { type: "button", class: "more-button", onclick: () => more(page, target) }, t("shelf.more")));
 }
 
@@ -133,9 +133,9 @@ async function more(page, target) {
 // One station row, the same on a shelf, in search and in favourites: rank, name, meta, heart, play.
 // ``number`` is the station's own, never its rank in the top six: a rank goes to another station
 // when the library is updated, and an open page would play that one under this name.
-export function stationRow({ station, name, shelf, number, rank = null, meta = "", dimmed = false, stop = false }, line) {
+export function stationRow({ station, name, shelf, number, rank = null, meta = "", dimmed = false, stop = false }) {
   const plays = (now) => now.station === station;
-  const keep = heart(() => ({ station, shelf, name }), line);
+  const keep = heart(() => ({ station, shelf, name }));
   const play = playButton({ number, name, plays });
   const row = el(
     "div",
@@ -152,7 +152,8 @@ export function stationRow({ station, name, shelf, number, rank = null, meta = "
   let playing = false;
   follow(card, (status) => {
     const before = playing;
-    playing = zonePlays(status) && plays(status.now);
+    playing = rowPlays(status, number, plays);
+    paintBusy(stopping, playing && pausing());
     card.classList.toggle("is-playing", playing);
     if (playing !== before) replace(actions, playing ? stopping : null); // left alone, it keeps its press
   });

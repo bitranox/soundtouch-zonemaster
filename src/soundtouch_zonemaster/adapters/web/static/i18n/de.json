@@ -47,6 +47,7 @@
   "fav.add": "Zu Favoriten: {name}",
   "fav.remove": "Aus Favoriten entfernen: {name}",
   "filter.all": "Alle",
+  "main.asking": "Einen Moment ...",
   "main.dial": "Wahl",
   "main.houseOff": "Das Haus ist aus",
   "main.houseVolume": "Hauslautstärke",
@@ -190,6 +191,10 @@
   "settings.preset.own": "Eigener Klang",
   "settings.preset.speech": "Sprache",
   "settings.presets": "Fertige Einstellung",
+  "settings.press": "Wenn du eine Taste drückst",
+  "settings.press.hint": "Manches dauert im Haus einen Moment. Wird es sofort angezeigt, nimmt die Seite es zurück, wenn es nicht klappt.",
+  "settings.press.immediate": "Änderung sofort anzeigen",
+  "settings.press.spinner": "Kreisel zeigen, bis es fertig ist",
   "settings.remote": "Fernbedienung",
   "settings.reset": "Alles hier auf Vorgabe zurück",
   "settings.reset.done": "Hier gilt wieder überall die Vorgabe.",
@@ -259,5 +264,6 @@
   "step.stepped": "Ein anderer Titel aus {name}.",
   "step.stillAsking": "Der nächste Sender antwortet noch nicht. Er spielt, sobald er antwortet.",
   "toast.notIntegrated": "Noch nicht eingebaut",
-  "toast.sub": "Dieser Knopf funktioniert, sobald die Funktion gebaut ist."
+  "toast.sub": "Dieser Knopf funktioniert, sobald die Funktion gebaut ist.",
+  "wish.undone": "{name}: Das hat nicht geklappt. Angezeigt ist, was das Haus zuletzt gemeldet hat."
 }

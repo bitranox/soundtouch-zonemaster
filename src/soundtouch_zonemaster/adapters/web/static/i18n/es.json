@@ -47,6 +47,7 @@
   "fav.add": "Añadir a favoritos: {name}",
   "fav.remove": "Quitar de favoritos: {name}",
   "filter.all": "Todos",
+  "main.asking": "Un momento ...",
   "main.dial": "Número",
   "main.houseOff": "La casa está apagada",
   "main.houseVolume": "Volumen de la casa",
@@ -190,6 +191,10 @@
   "settings.preset.own": "A tu gusto",
   "settings.preset.speech": "Voz",
   "settings.presets": "Sonidos predefinidos",
+  "settings.press": "Al pulsar un botón",
+  "settings.press.hint": "A veces la casa necesita un momento. Un cambio mostrado enseguida se retira si no funciona.",
+  "settings.press.immediate": "Mostrar el cambio enseguida",
+  "settings.press.spinner": "Mostrar un círculo giratorio hasta que termine",
   "settings.remote": "Mando a distancia",
   "settings.reset": "Restablecer aquí los valores predeterminados",
   "settings.reset.done": "Aquí se han restablecido los valores predeterminados.",
@@ -259,5 +264,6 @@
   "step.stepped": "Otra pista de {name}.",
   "step.stillAsking": "La siguiente emisora aún no responde. Sonará en cuanto responda.",
   "toast.notIntegrated": "Aún no disponible",
-  "toast.sub": "Este botón funcionará cuando la función esté lista."
+  "toast.sub": "Este botón funcionará cuando la función esté lista.",
+  "wish.undone": "{name}: no ha funcionado. Se muestra lo último que comunicó la casa."
 }

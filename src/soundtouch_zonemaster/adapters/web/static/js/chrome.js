@@ -1,11 +1,11 @@
 // The frame every screen shares: the screen's own root, its header and status line, the heart, the
 // way into the settings, and the bottom bar (phone) or the rail (tablet).
-import { el, replace } from "./dom.js";
+import { el, paintBusy, replace } from "./dom.js";
 import { icon } from "./icons.js";
 import { t } from "./i18n.js";
 import { beingStarred, follow, isFavourite, toggleFavourite } from "./house.js";
 import { oncePerDoubleTap } from "./press.js";
-import { hide as hideToast } from "./toast.js";
+import { hide as hideToast, sayFailure } from "./toast.js";
 import { powerButton } from "./views/controls.js";
 import { soon } from "./views/overlay.js";
 
@@ -73,16 +73,16 @@ export function sayError(line, error) {
 
 // The star button of one station. ``marks(status)`` names the station it stands beside as
 // {station, shelf, name}, or null while there is none to star. A press acts on the station it names
-// at that moment. While the house has not answered it is busy and not disabled, because a browser
-// takes the keyboard's focus away from a button it disables.
-export function heart(marks, line) {
+// at that moment. A refusal is said in the notice, because the heart may be far from the screen's
+// status line. With a spinner it is busy and not disabled until the house has answered, because a
+// browser takes the keyboard's focus away from a button it disables.
+export function heart(marks) {
   let marked = null;
   const press = oncePerDoubleTap(async () => {
     try {
       await toggleFavourite(marked.station, marked.shelf);
-      line.textContent = "";
     } catch (error) {
-      sayError(line, error);
+      sayFailure(error);
     }
   });
   const button = el("button", { type: "button", class: "heart", onclick: press }, icon("heart"));
@@ -93,7 +93,7 @@ export function heart(marks, line) {
     const on = isFavourite(marked.station, marked.shelf);
     button.setAttribute("aria-pressed", on ? "true" : "false");
     button.setAttribute("aria-label", t(on ? "fav.remove" : "fav.add", { name: marked.name }));
-    button.setAttribute("aria-busy", beingStarred(marked.station, marked.shelf) ? "true" : "false");
+    paintBusy(button, beingStarred(marked.station, marked.shelf));
   });
   return button;
 }

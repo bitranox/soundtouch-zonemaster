@@ -25,5 +25,5 @@ export async function renderFavourites() {
   replace(rows, favourites.length ? favourites.map((row) => stationRow({
     station: row.station, name: row.name || t("own.gone"), shelf: row.shelf, number: row.number, rank: row.number, dimmed: !row.active,
     meta: [t("own.library"), shelfName(row.shelf)].filter(Boolean).join(SEP),
-  }, line)) : el("p", { class: "muted empty" }, t("own.none")));
+  })) : el("p", { class: "muted empty" }, t("own.none")));
 }

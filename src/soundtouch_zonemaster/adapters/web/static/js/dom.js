@@ -23,3 +23,6 @@ export function replace(target, ...children) {
 export function add(target, ...children) {
   target.append(...children.flat().filter((c) => c !== null && c !== undefined && c !== false));
 }
+
+/** ``node`` says whether it is busy; the stylesheet turns its spinner by the same attribute. */
+export const paintBusy = (node, on) => node.setAttribute("aria-busy", on ? "true" : "false");

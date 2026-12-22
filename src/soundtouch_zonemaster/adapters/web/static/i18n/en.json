@@ -47,6 +47,7 @@
   "fav.add": "Add to favorites: {name}",
   "fav.remove": "Remove from favorites: {name}",
   "filter.all": "All",
+  "main.asking": "One moment ...",
   "main.dial": "Dial",
   "main.houseOff": "The house is off",
   "main.houseVolume": "House volume",
@@ -190,6 +191,10 @@
   "settings.preset.own": "Own sound",
   "settings.preset.speech": "Speech",
   "settings.presets": "Ready-made sound",
+  "settings.press": "When you press a button",
+  "settings.press.hint": "The house needs a moment for some presses. A change shown at once is taken back if it does not work.",
+  "settings.press.immediate": "Show the change at once",
+  "settings.press.spinner": "Show a spinner until it is done",
   "settings.remote": "Remote control",
   "settings.reset": "Set everything here back to its default",
   "settings.reset.done": "Everything here is back to its default.",
@@ -259,5 +264,6 @@
   "step.stepped": "Another track of {name}.",
   "step.stillAsking": "The next station has not answered yet. It plays as soon as it does.",
   "toast.notIntegrated": "Not integrated yet",
-  "toast.sub": "This button works once the feature is built."
+  "toast.sub": "This button works once the feature is built.",
+  "wish.undone": "{name}: that did not work. Shown is what the house last reported."
 }

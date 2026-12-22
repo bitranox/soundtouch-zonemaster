@@ -2,13 +2,15 @@
 // multiroom or on its own, and volume act on that speaker alone; a console the house keeps out of
 // the page's reach (protected) is listed with no buttons.
 import { api } from "../api.js";
-import { add, el, replace } from "../dom.js";
+import { add, el, paintBusy, replace } from "../dom.js";
 import { icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { header, mount, sayError, statusLine } from "../chrome.js";
-import { follow, lastStatus, loadStatus, lookAgain } from "../house.js";
+import { follow, loadStatus, lookAgain } from "../house.js";
 import { oncePerDoubleTap } from "../press.js";
 import { sayFailure } from "../toast.js";
+import { pressVolume, slideVolume, speakerLevel, turning, volumeKey } from "../turns.js";
+import { drop, granted, speakerKey, speakerWish, spins } from "../wishes.js";
 import { volumeSlider } from "../volume.js";
 
 const REPORTED_BY_MS = [600, 2500]; // a box says what it did a moment after the house answered
@@ -34,26 +36,32 @@ export function eachSpeaker(attrs, build, none = null) {
   return list;
 }
 
-// What a speaker's buttons ask the house. A refusal is said in the notice and changes nothing; an
-// answer is followed by two status reads, because the box shows what it did only in a later one.
-async function ask(request) {
+// What a speaker's buttons ask the house: the speaker shows as asked for (or its button turns a
+// spinner) until a status says so, because the box shows what it did only in a later one. A refusal
+// takes it back and is said, unless a later press has replaced it. What is asked already is not
+// asked again.
+async function ask(wanted, request) {
+  if (wanted === null) return;
   try {
     await request();
+    granted(wanted);
   } catch (error) {
-    sayFailure(error);
+    if (drop(wanted)) sayFailure(error);
   }
   lookAgain(...REPORTED_BY_MS);
 }
 
-export const switchSpeaker = (speaker) => ask(() => api.speakerPower(speaker.id, speaker.power !== "on"));
-
-export const putSpeaker = (speaker, mode) => ask(() => api.speakerMode(speaker.id, mode));
-
-export function turnSpeaker(speaker, direction) {
-  const status = lastStatus();
-  if (!status) return sayFailure(null); // no answer from the house yet, so its step is not known
-  return ask(() => api.speakerVolume(speaker.id, direction * status.volume_step));
+export function switchSpeaker(speaker) {
+  const on = speaker.power !== "on";
+  return ask(speakerWish(speaker, on ? "on" : "off", "power"), () => api.speakerPower(speaker.id, on));
 }
+
+export const putSpeaker = (speaker, mode) => ask(speakerWish(speaker, mode === "alone" ? "alone" : "on", mode), () => api.speakerMode(speaker.id, mode));
+
+export const turnSpeaker = (speaker, direction) => pressVolume(speakerLevel(speaker), direction);
+
+/** Whether a button of this speaker turns its spinner; ``by`` are the presses that are its own, none for any. */
+export const speakerSpins = (speaker, ...by) => spins(speakerKey(speaker.id), ...by);
 
 /** ``node`` shown only while ``on``: the attribute, which the stylesheet and a browser both honour. */
 export function showWhile(node, on) {
@@ -91,23 +99,30 @@ function card(first) {
   const alone = el("button", { type: "button", class: "pair-button is-alone", onclick: () => putSpeaker(speaker, "alone") }, t("speakers.state.on_its_own"));
   const value = el("span", { class: "volume-value" });
   const level = el("div", { class: "volume-level" });
-  const slider = volumeSlider({ value, level, label: t("speakers.volumeOf", { name }), send: (steps) => api.speakerVolume(speaker.id, steps) });
+  const slider = volumeSlider({ value, level, label: t("speakers.volumeOf", { name }), send: (step) => slideVolume(speakerLevel(speaker), step) });
   const press = (direction) => {
     slider.stop();
     turnSpeaker(speaker, direction);
   };
+  const down = el("button", { type: "button", class: "volume-step", "aria-label": t("speakers.down", { name }), onclick: () => press(-1) }, "\u2212");
+  const up = el("button", { type: "button", class: "volume-step", "aria-label": t("speakers.up", { name }), onclick: () => press(1) }, "+");
   const volume = el(
     "div",
     { class: "volume-row" },
-    el("button", { type: "button", class: "volume-step", "aria-label": t("speakers.down", { name }), onclick: () => press(-1) }, "\u2212"),
+    down,
     el("div", { class: "volume-meter" }, el("div", { class: "volume-label" }, el("span", {}, t("speakers.volume")), value), slider.track),
-    el("button", { type: "button", class: "volume-step", "aria-label": t("speakers.up", { name }), onclick: () => press(1) }, "+"),
+    up,
   );
   const node = el("section", {}, el("div", { class: "speaker-card-head" }, text, power), el("div", { class: "segment-pair" }, group, alone), volume);
   const paint = (now) => {
     speaker = now;
     paintState(node, state, "speaker-card", now);
     paintPower(power, now, word);
+    paintBusy(power, speakerSpins(now, "power", "all"));
+    paintBusy(group, speakerSpins(now, "multiroom"));
+    paintBusy(alone, speakerSpins(now, "alone"));
+    paintBusy(down, turning(volumeKey(now.id), -1));
+    paintBusy(up, turning(volumeKey(now.id), 1));
     group.setAttribute("aria-pressed", now.state === "in_multiroom" ? "true" : "false");
     alone.setAttribute("aria-pressed", now.state === "on_its_own" ? "true" : "false");
     showWhile(volume, now.power === "on"); // a speaker that is off has no level to move

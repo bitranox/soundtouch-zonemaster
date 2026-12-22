@@ -3,16 +3,15 @@
 // heart on the screen reads.
 import { api } from "./api.js";
 import { countryName } from "./i18n.js";
+import { spinning } from "./pressmode.js";
+import { drop, laidOver, now, openWish, settle, spins, stillWaiting, wireWishes, wish } from "./wishes.js";
 
-// How long an answered pause, or a play that ended one, stands in for a status that does not agree
-// with it yet: the house's speakers follow its answer a moment later.
-const ANSWER_STANDS_MS = 5000;
+const KEEP_LOOKING_MS = 2500; // between two reads while something answered is not in the status yet
 
 let status = null; // as the house last said it
-let answered = null; // {fields, timer}: what the house answered, until a status agrees with it
+let shown = 0; // the moment the read of ``status`` began
 let shelves = null;
 const favourites = new Set();
-const starring = new Set(); // the keys of the stars and unstars the house has not answered yet
 const followers = new Set(); // each {node, paint}, until its node has left the page
 let refresh = async () => {}; // reads the status and says when that fails; given once, by main.js
 let looks = []; // the timers of the status reads still to come
@@ -21,39 +20,26 @@ export function favouriteKey(station, shelf) {
   return `${station}/${shelf.kind}/${shelf.key}`;
 }
 
-// What the page shows and its buttons act on: the last status, with what the house answered since.
-// Without that, Play tapped right after Pause would still be the button that pauses the house.
+// What the page shows and its buttons act on: the last status with every open wish laid over it
+// (wishes.js). Without that, Play tapped right after Pause would still be the button that pauses.
 export function lastStatus() {
-  return status && answered ? { ...status, ...answered.fields } : status;
+  return laidOver(status);
 }
 
+/** The last status as the house said it, without anybody's wishes. */
+export const houseSaid = () => status;
+
+// Reads may come back in another order than they were begun: one older than the status shown is dropped.
 export async function loadStatus() {
-  status = await api.status();
-  if (answered && agrees(status, answered.fields)) stopStandingIn();
-  repaint();
+  const begun = now();
+  const said = await api.status();
+  if (begun > shown) {
+    shown = begun;
+    status = said;
+    settle(said, begun);
+    repaint();
+  }
   return lastStatus();
-}
-
-// A status that does not name a field says it is false: an older house sends no ``paused``.
-function agrees(said, fields) {
-  return Object.entries(fields).every(([name, value]) => Boolean(said[name]) === value);
-}
-
-/** The house has answered ``fields`` (``{paused: true}``, ``{house_on: true}``); every button acts on them from here. */
-export function houseAnswered(fields) {
-  stopStandingIn();
-  const timer = setTimeout(async () => {
-    answered = null;
-    await refresh();
-    repaint(); // also when the house did not answer: what it said last is all the page has
-  }, ANSWER_STANDS_MS);
-  answered = { fields, timer };
-  repaint();
-}
-
-function stopStandingIn() {
-  clearTimeout(answered?.timer);
-  answered = null;
 }
 
 /** Whether the zone is audible: the house is on, not paused, and at least one box is in multiroom.
@@ -83,11 +69,21 @@ export function wireRefresh(read) {
 }
 
 // Read the status again after each of ``delays`` (ms): the house answers a tap before its speakers
-// have followed it. A later tap's reads replace the ones an earlier tap still had to come.
+// have followed it. A later tap's reads replace the ones an earlier tap still had to come, so after
+// the last one the page goes on looking while the house has not reported something it answered.
 export function lookAgain(...delays) {
   for (const timer of looks) clearTimeout(timer);
-  looks = delays.map((ms) => setTimeout(() => refresh(), ms));
+  looks = delays.map((ms) => {
+    const timer = setTimeout(async () => {
+      looks = looks.filter((one) => one !== timer);
+      await refresh();
+      if (looks.length === 0 && stillWaiting()) lookAgain(KEEP_LOOKING_MS);
+    }, ms);
+    return timer;
+  });
 }
+
+wireWishes({ read: () => refresh(), said: houseSaid, paint: repaint });
 
 export async function loadShelves() {
   shelves = await api.shelves();
@@ -125,30 +121,46 @@ export async function loadFavourites() {
   return body.favourites;
 }
 
+const starKey = (station, shelf) => `star/${favouriteKey(station, shelf)}`;
+
+/** Whether the station's heart shows filled: as the house keeps it, or as the last press wants it. */
 export function isFavourite(station, shelf) {
-  return favourites.has(favouriteKey(station, shelf));
+  const wanted = spinning() ? null : openWish(starKey(station, shelf));
+  return wanted ? wanted.on : favourites.has(favouriteKey(station, shelf));
 }
 
-/** Whether a star or unstar of this station is still on its way to the house. */
-export function beingStarred(station, shelf) {
-  return starring.has(favouriteKey(station, shelf));
-}
+/** Whether the station's heart turns its spinner. */
+export const beingStarred = (station, shelf) => spins(starKey(station, shelf));
 
-// Star the station or unstar it, and paint every heart of it when that is under way and when the
-// house has answered. A second press before the answer would ask for the same thing again.
+// Star the station or unstar it, and paint every heart of it. The house is asked for one thing after
+// the other: a press while it is still asked only changes what is wanted, and the last one wins.
 export async function toggleFavourite(station, shelf) {
-  const key = favouriteKey(station, shelf);
-  if (starring.has(key)) return;
-  const on = !favourites.has(key);
-  starring.add(key);
-  repaint();
+  const key = starKey(station, shelf);
+  const open = openWish(key);
+  if (open) {
+    if (!spinning()) open.on = !open.on;
+    repaint();
+    return;
+  }
+  const kept = favouriteKey(station, shelf);
+  const wanted = wish(key, { on: !favourites.has(kept) });
+  try {
+    while (wanted.on !== favourites.has(kept)) await keepFavourite(station, shelf, wanted);
+  } finally {
+    drop(wanted);
+  }
+}
+
+async function keepFavourite(station, shelf, wanted) {
+  const { on } = wanted;
+  const kept = favouriteKey(station, shelf);
   try {
     if (on) await api.star(station, shelf.kind, shelf.key);
     else await api.unstar(station, shelf.kind, shelf.key);
-    if (on) favourites.add(key);
-    else favourites.delete(key);
-  } finally {
-    starring.delete(key);
-    repaint();
+  } catch (error) {
+    if (wanted.on !== on) return; // taken back by a press meanwhile: what failed is not wanted any more
+    throw error;
   }
+  if (on) favourites.add(kept);
+  else favourites.delete(kept);
 }
