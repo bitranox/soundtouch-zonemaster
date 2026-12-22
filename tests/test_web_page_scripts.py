@@ -1410,6 +1410,14 @@ def test_what_was_pressed_after_a_stop_keeps_its_notice(tmp_path: Path, press: s
 
 
 @MODES
+@STOPS
+def test_a_stop_leaves_what_was_said_over_the_play_s_notice(tmp_path: Path, press: str, mode: str) -> None:
+    """A speaker has refused while the play was still being asked: that is what the notice says by then."""
+    asking = "Asking Twelve ..."
+    assert _run(tmp_path, f"endedPlay/{press}/refusedBefore/{mode}")["notices"] == [asking, asking, BUSY, BUSY]
+
+
+@MODES
 def test_a_pause_is_said_also_after_a_speaker_was_switched_off(tmp_path: Path, mode: str) -> None:
     """Only a sleeping speaker switched on ends a pause: any other press on one leaves the house paused."""
     assert _run(tmp_path, f"pauseBesideTap/{mode}")["notices"] == ["", "", PAUSED]

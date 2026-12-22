@@ -2677,6 +2677,7 @@ for (const mode of ["immediate", "spinner"]) {
     scenarios[`endedPlay/${press}/laterPlay/${mode}`] = inTurn([], [...begun, ["tap", 2], ["play", ["13", "Thirteen"]], [stop, taken], over]);
     scenarios[`endedPlay/${press}/tapRefused/${mode}`] = inTurn([], [...begun, ["tap", 2], [2, refused], [stop, taken], over]);
   }
+  for (const press of ["power", "pause"]) scenarios[`endedPlay/${press}/refusedBefore/${mode}`] = inTurn([], [["play"], ["tap", 2], [2, refused], [press]]);
   scenarios[`pauseBesideTap/${mode}`] = inTurn([], [["pause"], ["tap", 0], ["paused", taken]]);
   // The house is going off already when Room2 is tapped on, and the power button is pressed again.
   scenarios[`offTwice/${mode}`] = async () => {
