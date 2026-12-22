@@ -2497,6 +2497,108 @@ for (const mode of ["immediate", "spinner"]) {
     return houseLook().label;
   };
 
+  // ---- what a house volume press shows at the speakers ----
+
+  // Room1 and Room2 in multiroom at 20 and 99, Room3 on its own at 30; the speakers screen's numbers.
+  const cards = (one, two, three = 30) => ({ ...roomsZone({ volume: one }, { ...IN_ZONE, volume: two }, { ...OWN, volume: three }), volume: Math.floor((one + two + 1) / 2) });
+  const cardLevels = () => regions.app.byClass("speaker-card").map((card) => card.byClass("volume-value")[0].textContent);
+  const houseUp = async () => {
+    regions.aside.byClass("volume-step")[1].click();
+    await settled();
+    return cardLevels();
+  };
+  const cardUp = async (index) => {
+    regions.app.byClass("speaker-card")[index].byClass("volume-step")[1].click();
+    await settled();
+    return cardLevels();
+  };
+  const onCards = async (zone = cards(20, 99)) => {
+    const later = await begin(zone);
+    await open("#/speakers");
+    return later;
+  };
+  scenarios[`houseStep/reported/${mode}`] = async () => {
+    await onCards();
+    const held = heldAnswers();
+    const seen = [await houseUp(), await houseUp()];
+    await held.next({});
+    await held.next({});
+    await read(cards(22, 100), RADIO);
+    seen.push(cardLevels());
+    await read(cards(24, 100), RADIO);
+    seen.push(cardLevels());
+    await read(cards(35, 100), RADIO);
+    return [...seen, cardLevels()];
+  };
+  scenarios[`houseStep/refused/${mode}`] = async () => {
+    await onCards();
+    const held = heldAnswers();
+    await houseUp();
+    await held.refuse(0);
+    return [cardLevels(), said()];
+  };
+  // Room1 moves, Room2 does not.
+  scenarios[`houseStep/oneStays/${mode}`] = async () => {
+    const later = await onCards(cards(20, 60));
+    house = () => ({});
+    await houseUp();
+    await read(cards(22, 60), RADIO);
+    for (const ms of [3000, 5000]) await later.pass(ms);
+    return [cardLevels(), said()];
+  };
+  // Presses on the house and on Room1 alone in turn: each counts once.
+  scenarios[`houseStep/mixed/${mode}`] = async () => {
+    await onCards();
+    house = () => ({});
+    return [await cardUp(0), await houseUp(), await cardUp(0), await houseUp()];
+  };
+  // The house's +, then Room1's own, and nobody moves.
+  scenarios[`houseStep/noneMove/${mode}`] = async () => {
+    const later = await onCards(cards(20, 60));
+    house = () => ({});
+    await houseUp();
+    await cardUp(0);
+    for (const ms of [3000, 5000]) await later.pass(ms);
+    return [cardLevels(), said()];
+  };
+  // Room1's bar is dragged to 24, which stays shown in both modes; then the house's +.
+  scenarios[`houseStep/dragged/${mode}`] = async () => {
+    await onCards();
+    house = () => ({});
+    const [slider] = regions.app.byClass("speaker-card")[0].byClass("volume-slider");
+    slider.value = "24";
+    slider.fire("input");
+    slider.fire("change");
+    await settled();
+    return [cardLevels(), await houseUp()];
+  };
+  // Room1 was just switched off and Room3 just put into multiroom: neither takes the step now.
+  scenarios[`houseStep/onTheWay/${mode}`] = async () => {
+    await onCards();
+    house = () => ({ changed: true });
+    regions.app.byClass("speaker-card")[0].byClass("power-pill")[0].click();
+    regions.app.byClass("speaker-card")[2].byClass("is-group")[0].click();
+    await settled();
+    return houseUp();
+  };
+
+  // One press of + with Room1 at 20, which does not move, while Room2 joins at ``level``.
+  for (const [name, level] of Object.entries({ meanMoves: 40, meanAgrees: 24 })) {
+    scenarios[`joiner/${name}/${mode}`] = async () => {
+      const later = await begin(roomsZone());
+      house = () => ({});
+      regions.app.byClass("volume-step")[1].click();
+      await settled();
+      answers["/api/v1/status"] = statusOf({ ...roomsZone({}, { ...IN_ZONE, volume: level }), volume: (20 + level) / 2 }, RADIO);
+      const notices = [];
+      for (const ms of [600, 3000, 5000]) {
+        await later.pass(ms);
+        notices.push(said());
+      }
+      return { notices, level: houseLook().volume };
+    };
+  }
+
   // ---- the look at the house once a press's time is up ----
 
   scenarios[`busyWhenDue/${mode}`] = async () => {

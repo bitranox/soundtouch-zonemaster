@@ -1246,6 +1246,47 @@ BUSY = "The house is busy. Try again in a moment."
 
 
 @MODES
+def test_a_house_volume_press_moves_the_speakers_it_reaches(tmp_path: Path, mode: str) -> None:
+    """Each from its own level and no further than the end; one on its own stays. The report decides after that."""
+    start, end, later = ["20", "99", "30"], ["24", "100", "30"], ["35", "100", "30"]
+    pressed = [["22", "100", "30"], end, end] if mode == "immediate" else [start, start, ["22", "100", "30"]]
+    assert _run(tmp_path / "reported", f"houseStep/reported/{mode}") == [*pressed, end, later]
+    assert _run(tmp_path / "refused", f"houseStep/refused/{mode}") == [start, UNAVAILABLE]
+    assert _run(tmp_path / "stays", f"houseStep/oneStays/{mode}") == [["22", "60", "30"], ""]
+    dragged = ["24", "99", "30"]
+    then = ["26", "100", "30"] if mode == "immediate" else dragged
+    assert _run(tmp_path / "dragged", f"houseStep/dragged/{mode}") == [dragged, then]
+
+
+def test_house_and_speaker_volume_presses_add_up_at_the_speaker(tmp_path: Path) -> None:
+    levels = _run(tmp_path, "houseStep/mixed/immediate")
+    assert [level for level, *_ in levels] == ["22", "24", "26", "28"]
+
+
+@MODES
+def test_a_press_on_a_speaker_after_the_house_s_is_said_to_have_failed_by_name(tmp_path: Path, mode: str) -> None:
+    """The house's press alone names no speaker; one pressed itself is named, wherever its number came from."""
+    levels, said = _run(tmp_path, f"houseStep/noneMove/{mode}")
+    assert levels == ["20", "60", "30"]
+    assert said.startswith(("House volume, Room1: ", "Room1, House volume: "))
+
+
+def test_a_house_volume_press_leaves_a_speaker_on_its_way_in_or_out(tmp_path: Path) -> None:
+    """The service writes only to the speakers in the zone; one still joining takes the step when it is in."""
+    assert _run(tmp_path, "houseStep/onTheWay/immediate") == ["-", "100", "30"]
+
+
+@MODES
+@pytest.mark.parametrize(("joiner", "level"), [("meanMoves", "30"), ("meanAgrees", "22")])
+def test_a_speaker_that_joins_does_not_prove_a_house_volume_press(
+    tmp_path: Path, joiner: str, level: str, mode: str
+) -> None:
+    """It changes the mean, but no speaker that was in multiroom at the press has moved."""
+    shown = _run(tmp_path, f"joiner/{joiner}/{mode}")
+    assert shown == {"notices": ["", "", UNDONE("House volume")], "level": [level, False]}
+
+
+@MODES
 def test_a_house_too_busy_to_judge_a_press_is_said_to_be_busy(tmp_path: Path, mode: str) -> None:
     """The notice and the line under the page name the same reason."""
     assert _run(tmp_path, f"busyWhenDue/{mode}") == [BUSY, BUSY]

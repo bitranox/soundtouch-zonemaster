@@ -20,10 +20,21 @@ const within = (level) => Math.max(0, Math.min(100, level));
 
 const levelsIn = (status) => new Map(status.speakers.filter((one) => one.state === "in_multiroom").map((one) => [one.id, one.volume ?? null]));
 
-/** The house's volume as ``turn`` takes it. ``parts`` are the levels it is the rounded mean of. */
+// The speakers a step of the house's moves now: those the house has in multiroom. One the page shows
+// there that is still on its way takes the step when it joins, and one being switched off shows no level.
+function roomsOf(status) {
+  const there = levelsIn(houseSaid());
+  return [...levelsIn(status)].filter(([id, level]) => level !== null && there.has(id)).map(([id]) => speakerLevel({ id, name: null }));
+}
+
+/**
+ * The house's volume as ``turn`` takes it. ``parts`` are the levels it is the rounded mean of, and
+ * ``rooms`` the speakers that move with it, each from its own level.
+ */
 export const houseLevel = () => ({
   key: HOUSE_VOLUME,
   parts: levelsIn,
+  rooms: roomsOf,
   name: t("main.houseVolume"),
   of: (status) => status.volume ?? null,
   shown: (status, volume) => ({ ...status, volume }),
@@ -61,34 +72,49 @@ export async function pressVolume(level, direction) {
 export const slideVolume = (level, step) => turn(level, lastStatus(), step, { slid: true });
 
 // Asks for one step from the level ``status`` shows and throws when the house refuses it; that step is
-// then taken off the number again. ``by`` is the button pressed.
+// then taken off the number again. ``by`` is the button pressed. The house's step is one of each
+// speaker's too, so it adds up with the presses on that speaker; the spinner's mode shows none of it.
 async function turn(level, status, step, { by = null, slid = false }) {
-  const one = openWish(level.key) ?? levelWish(level, level.of(status));
-  one.steps.push(step);
-  one.by = by;
-  one.always ||= slid;
-  one.waiting += 1;
-  asking(one);
+  const levelOf = (one) => openWish(one.key) ?? levelWish(one, one.of(status));
+  const rooms = spinning() ? [] : (level.rooms?.(status) ?? []).map(levelOf);
+  const pressed = levelOf(level);
+  pressed.name = level.name; // a step of the house's opened it without one
+  pressed.by = by;
+  pressed.always ||= slid;
+  const moved = [pressed, ...rooms];
+  for (const one of moved) {
+    one.steps.push(step);
+    one.waiting += 1;
+    asking(one);
+  }
   try {
     await level.send(step);
   } catch (error) {
-    one.steps.splice(one.steps.indexOf(step), 1);
+    for (const one of moved) one.steps.splice(one.steps.indexOf(step), 1);
     throw error;
   } finally {
-    one.waiting -= 1;
-    if (one.steps.length === 0) drop(one);
-    else if (one.waiting === 0) granted(one);
-    else asking(one);
+    for (const one of moved) answered(one);
   }
+}
+
+function answered(one) {
+  one.waiting -= 1;
+  if (one.steps.length === 0) drop(one);
+  else if (one.waiting === 0) granted(one);
+  else asking(one);
 }
 
 function levelWish({ key, name, of, shown, parts = () => new Map() }, from) {
   const steps = [];
   const before = parts(houseSaid());
-  // One quiet room of several hardly moves their mean, and rounded it may not move at all: what moved
-  // is then seen at the speakers alone. One that joined or left since says nothing about the press.
-  const aPartMoved = (status) => [...parts(status)].some(([id, level]) => level !== null && (before.get(id) ?? level) !== level);
-  const target = () => steps.reduce((level, step) => within(level + step), from);
+  const aimedAt = (start) => steps.reduce((level, step) => within(level + step), start);
+  const target = () => aimedAt(from);
+  // One quiet room of several hardly moves their mean, and rounded it may not move at all, while one
+  // that joins or leaves does move it. So a press is proved at the speakers that were in multiroom
+  // when it was made and still are: [level then, level now] of each.
+  const rooms = (status) => [...parts(status)].filter(([id, level]) => level !== null && (before.get(id) ?? null) !== null).map(([id, level]) => [before.get(id), level]);
+  // Also when none of them can go further, and when there is none to prove it.
+  const proved = (status) => rooms(status).some(([then, level]) => level !== then) || rooms(status).every(([then]) => aimedAt(then) === then);
   return wish(key, {
     from,
     steps,
@@ -97,7 +123,7 @@ function levelWish({ key, name, of, shown, parts = () => new Map() }, from) {
     patience: LEVEL_WAIT_MS,
     // A speaker switched off meanwhile has no level to show.
     show: (status) => (from === null || of(status) === null ? status : shown(status, target())),
-    agrees: (status) => of(status) === null || of(status) === target(),
-    near: (status) => of(status) !== from || aPartMoved(status),
+    agrees: (status) => of(status) === null || (of(status) === target() && proved(status)),
+    near: (status) => (rooms(status).length === 0 ? of(status) !== from : proved(status)),
   });
 }
