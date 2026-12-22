@@ -19,12 +19,15 @@ from soundtouch_zonemaster.adapters.files import house_store
 from soundtouch_zonemaster.adapters.files.atomicfile import TEMP_SUFFIX
 from soundtouch_zonemaster.adapters.files.channel_file import save_channels
 from soundtouch_zonemaster.adapters.files.house_store import SqlHouseStore
+from soundtouch_zonemaster.application.options import MAX_CHANNELS_BYTES
 from soundtouch_zonemaster.domain.channellist import Channel, ChannelList
 from soundtouch_zonemaster.domain.database_url import masked
 from soundtouch_zonemaster.domain.enums import ChannelKind
 from soundtouch_zonemaster.entry import service_main as main
 
 if TYPE_CHECKING:
+    from collections.abc import Buffer
+
     from conftest import PostgresLogin
     from sqlalchemy.engine import Connection
 
@@ -281,6 +284,109 @@ def test_an_unusable_import_from_dash_is_could_not_run_and_names_standard_input(
     assert rc == 2
     assert envelope["error"] == "StoreError"
     assert str(envelope["message"]).startswith("standard input: unusable")
+
+
+class _LockProbe(io.RawIOBase):
+    """A standard input that takes the writer lock while it is read, as a service starting then would."""
+
+    def __init__(self, database: Path, data: bytes) -> None:
+        super().__init__()
+        self._database = database
+        self._data = io.BytesIO(data)
+        self.took_the_lock = False
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Buffer, /) -> int:
+        if not self.took_the_lock:
+            service = SqlHouseStore(str(self._database), log=lambda _k, _t: None)
+            service.open(exclusive=True)
+            service.close()
+            self.took_the_lock = True
+        return self._data.readinto(buffer)
+
+
+def test_an_import_from_dash_reads_standard_input_before_it_takes_the_writer_lock(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Whoever writes the pipe decides how long the read takes, and a service refused the lock meanwhile
+    would not start."""
+    database = created_by_the_service(tmp_path / "db.sqlite")
+    source = tmp_path / "edited.json"
+    save_channels(source, LIST)
+    probe = _LockProbe(database, source.read_bytes())
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BufferedReader(probe), encoding="utf-8"))
+    rc = _run(monkeypatch, "--json", "--database", str(database), "channels", "import", "-")
+    assert (rc, _envelope(capsys)["ok"]) == (0, True)
+    assert probe.took_the_lock, "the control: the read did take the lock itself"
+
+
+_TOO_LARGE = b" " * MAX_CHANNELS_BYTES + b'{"channels": []}'
+"""An empty list behind more blanks than the cap allows: valid JSON, so only the size can refuse it."""
+
+
+@pytest.mark.parametrize("from_stdin", [True, False], ids=["standard input", "a file"])
+def test_an_import_larger_than_any_channel_list_is_refused_and_changes_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, *, from_stdin: bool
+) -> None:
+    database = _with_one_channel(monkeypatch, capsys, tmp_path)
+    source = tmp_path / "large.json"
+    source.write_bytes(_TOO_LARGE)
+    _stdin_of(monkeypatch, _TOO_LARGE)
+    named = "-" if from_stdin else str(source)
+    rc = _run(monkeypatch, "--json", "--database", str(database), "channels", "import", named)
+    envelope = _envelope(capsys)
+    assert (rc, envelope["ok"]) == (2, False)
+    origin = "standard input" if from_stdin else str(source)
+    assert envelope["message"] == f"{origin}: larger than {MAX_CHANNELS_BYTES} bytes"
+    store = SqlHouseStore(str(database), log=lambda _k, _t: None)
+    store.open(exclusive=False)
+    try:
+        assert store.load_channels() == LIST
+    finally:
+        store.close()
+
+
+@pytest.mark.parametrize("machine", [True, False], ids=["--json", "text"])
+def test_an_import_from_dash_with_standard_input_closed_is_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, *, machine: bool
+) -> None:
+    """``<&-`` leaves Python no stdin object at all, which is ``None`` and not a stream that fails."""
+    database = created_by_the_service(tmp_path / "db.sqlite")
+    monkeypatch.setattr("sys.stdin", None)
+    flags = ["--json"] if machine else []
+    rc = _run(monkeypatch, *flags, "--database", str(database), "channels", "import", "-")
+    captured = capsys.readouterr()
+    assert rc == 2
+    message = "channels import - reads standard input, which is closed; name a file instead"
+    if machine:
+        assert json.loads(captured.out) == {
+            "ok": False,
+            "command": "soundtouch-zonemaster-service channels import",
+            "error": "OptionsError",
+            "message": message,
+        }
+    else:
+        assert (captured.out, captured.err) == ("", f"{message}\n")
+
+
+@pytest.mark.parametrize("machine", [True, False], ids=["--json", "text"])
+def test_an_export_to_dash_with_standard_output_closed_is_refused(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, *, machine: bool
+) -> None:
+    """``>&-`` leaves no stdout object. With ``--json`` the envelope has nowhere to go either, so the
+    refusal is said on stderr rather than lost behind a traceback."""
+    database = created_by_the_service(tmp_path / "db.sqlite")
+    monkeypatch.setattr("sys.stdout", None)
+    flags = ["--json"] if machine else []
+    rc = _run(monkeypatch, *flags, "--database", str(database), "channels", "export", "--output", "-")
+    said = capsys.readouterr().err
+    assert rc == 2
+    if machine:
+        assert said.startswith("--output - writes the channel list to stdout, which --json")
+    else:
+        assert said == "channels export --output - writes standard output, which is closed; name a file instead\n"
 
 
 @pytest.mark.os_posix

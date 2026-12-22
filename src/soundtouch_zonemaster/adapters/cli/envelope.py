@@ -19,7 +19,15 @@ from pydantic import BaseModel, ConfigDict
 
 from . import safe_console
 
-__all__ = ["Envelope", "ErrorEnvelope", "OutputMode", "report_crash", "report_failure", "write_envelope"]
+__all__ = [
+    "Envelope",
+    "ErrorEnvelope",
+    "OutputMode",
+    "has_stdout",
+    "report_crash",
+    "report_failure",
+    "write_envelope",
+]
 
 
 class OutputMode(BaseModel):
@@ -82,13 +90,19 @@ class ErrorEnvelope(BaseModel):
     message: str
 
 
+def has_stdout() -> bool:
+    """Whether this process was started with a standard output; Python holds ``None`` for a closed one."""
+    return sys.stdout is not None
+
+
 def report_failure(exc: Exception, *, command: str, mode: OutputMode) -> None:
     """Report a refusal or a crash in whichever shape the caller asked for.
 
     Written to the stream rather than printed: a refusal belongs on stderr in either shape, and in
-    machine mode stdout carries the envelope and nothing else.
+    machine mode stdout carries the envelope and nothing else. A process started without a stdout
+    (``>&-``) has nowhere for the envelope, so the refusal goes to stderr there as well.
     """
-    if mode.machine:
+    if mode.machine and has_stdout():
         write_envelope(ErrorEnvelope(command=command, error=type(exc).__name__, message=str(exc)), mode=mode)
     else:
         sys.stderr.write(f"{exc}\n")

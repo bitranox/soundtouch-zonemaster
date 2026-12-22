@@ -54,6 +54,7 @@ __all__ = [
     "LIBRARY_REPO",
     "LIBRARY_SETTLE_S",
     "LIBRARY_WORLD_FLOOR",
+    "MAX_CHANNELS_BYTES",
     "MPD_HOST",
     "MPD_PORT",
     "MPD_REWIND_S",
@@ -115,6 +116,13 @@ ports, the registry's. A deployment checks it is free before turning the page on
 ZONE_PORTS: Final = frozenset({8090, 40002, 40003, 40005, 40030})
 """The ports the zone master binds on ``bind_ip``; the page may not take one of them."""
 
+MAX_CHANNELS_BYTES = 4 * 1024 * 1024
+"""The largest channel-list document ``channels import`` reads, from a file or from standard input.
+
+A channel is about 200 to 300 bytes in the exported document, so this is more than ten thousand
+channels, where a house has a few dozen and one person builds them by hand. It exists so that an
+endless pipe or the wrong file (a recording, a disk image) is refused rather than read into memory
+to the end, and it is no setting because no real list comes near it."""
 MPD_REWIND_S = 20.0
 """How far back a channel starts when the house comes back to it, in seconds.
 

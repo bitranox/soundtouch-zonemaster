@@ -20,13 +20,14 @@ from pydantic import BaseModel
 
 from ....__init__conf__ import service_command
 from ....application.errors import StoreBusyError, StoreError, StoreMissingError
-from ....application.options import ChannelsText
+from ....application.options import MAX_CHANNELS_BYTES, ChannelsText
 from ....application.outcome import ExitCode, OptionsError
+from ...bounded_read import DocumentTooLargeError, read_bounded
 from ...config.errors import ConfigInputError
 from ...logging.narration import LogRouting, log
 from .. import safe_console
 from ..context import database_for, shared_of, store_opener_of
-from ..envelope import Envelope, report_failure, write_envelope
+from ..envelope import Envelope, has_stdout, report_failure, write_envelope
 from ..typed_click import argument, option
 
 if TYPE_CHECKING:
@@ -123,7 +124,7 @@ def cli_channels_export(ctx: click.Context, *, output: str) -> None:
     command = f"{service_command} channels export"
     to_stdout = output == STANDARD_STREAM
     if to_stdout:
-        _refuse_stdout_beside_an_envelope(ctx, shared, command=command)
+        _refuse_unusable_stdout(ctx, shared, command=command)
         # The document is the whole of stdout, so nothing the store narrates may land there.
         LogRouting.to_stderr = True
     store = open_store_or_exit(ctx, shared, exclusive=False, command=command)
@@ -148,16 +149,22 @@ def cli_channels_export(ctx: click.Context, *, output: str) -> None:
     )
 
 
-def _refuse_stdout_beside_an_envelope(ctx: click.Context, shared: Shared, *, command: str) -> None:
-    """``--output -`` with ``--json``: two documents for one stdout, so neither could be parsed."""
-    if not shared.mode.machine:
+def _refuse_unusable_stdout(ctx: click.Context, shared: Shared, *, command: str) -> None:
+    """``--output -`` where stdout cannot carry the document alone.
+
+    With ``--json`` it would hold two documents, so neither could be parsed; started with ``>&-``
+    there is none.
+    """
+    if shared.mode.machine:
+        message = (
+            "--output - writes the channel list to stdout, which --json and --json-bare keep for the envelope; "
+            "name a file instead"
+        )
+    elif not has_stdout():
+        message = "channels export --output - writes standard output, which is closed; name a file instead"
+    else:
         return
-    refusal = OptionsError(
-        "--output - writes the channel list to stdout, which --json and --json-bare keep for the envelope; "
-        "name a file instead",
-        exit_code=ExitCode.ERROR,
-    )
-    report_failure(refusal, command=command, mode=shared.mode)
+    report_failure(OptionsError(message, exit_code=ExitCode.ERROR), command=command, mode=shared.mode)
     ctx.exit(ExitCode.ERROR)
 
 
@@ -179,11 +186,11 @@ def cli_channels_import(ctx: click.Context, *, path: str) -> None:
     """Replace the channel list with a file's. Refused while the service runs; stop it first."""
     shared = shared_of(ctx)
     command = f"{service_command} channels import"
+    # Read before the store is opened: whoever writes the pipe decides how long the read takes, and a
+    # service starting meanwhile would be refused the writer lock.
+    source = _standard_input_or_exit(ctx, shared, command=command) if path == STANDARD_STREAM else Path(path)
     store = open_store_or_exit(ctx, shared, exclusive=True, command=command)
     try:
-        source = (
-            ChannelsText(data=sys.stdin.buffer.read(), origin=STDIN_ORIGIN) if path == STANDARD_STREAM else Path(path)
-        )
         count = len(store.import_channels(source).channels)
         where = store.where
     except StoreError as exc:
@@ -197,6 +204,21 @@ def cli_channels_import(ctx: click.Context, *, path: str) -> None:
     _report_channels(
         shared, command=command, report=ChannelsReport(database=where, channels=count, path=path), announce=False
     )
+
+
+def _standard_input_or_exit(ctx: click.Context, shared: Shared, *, command: str) -> ChannelsText:
+    """The document standard input holds, or the refusal reported and the context exited."""
+    try:
+        if sys.stdin is None:  # started with <&-
+            raise OptionsError(
+                "channels import - reads standard input, which is closed; name a file instead",
+                exit_code=ExitCode.ERROR,
+            )
+        data = read_bounded(sys.stdin.buffer, limit=MAX_CHANNELS_BYTES, origin=STDIN_ORIGIN)
+    except (OptionsError, DocumentTooLargeError, OSError) as exc:
+        report_failure(exc, command=command, mode=shared.mode)
+        ctx.exit(ExitCode.ERROR)
+    return ChannelsText(data=data, origin=STDIN_ORIGIN)
 
 
 def _report_channels(

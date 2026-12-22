@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator, model_validator
 
+from ...application.options import MAX_CHANNELS_BYTES
 from ...domain.channellist import (
     Channel,
     ChannelList,
@@ -32,6 +33,7 @@ from ...domain.channellist import (
 # annotations when the model is built, so a type it cannot see leaves ChannelDocument undefined
 # and every construction raises PydanticUserError rather than anything to do with the document.
 from ...domain.enums import ChannelEnd, ChannelKind
+from ..bounded_read import DocumentTooLargeError, read_bounded
 from .atomicfile import write_atomic
 
 if TYPE_CHECKING:
@@ -136,14 +138,19 @@ def load_channels(path: Path, *, log: LogFn) -> ChannelList:
     that mark when it saves "UTF-8 with BOM", and this is the file most likely to have been edited
     by hand from there, because it is the only copy of something a person built - so without the
     rule three invisible bytes refuse a list that is in fact perfectly good.
+
+    A file larger than ``MAX_CHANNELS_BYTES`` is refused, read no further than the cap.
     """
     try:
-        data = path.read_bytes()
+        with path.open("rb") as handle:
+            data = read_bounded(handle, limit=MAX_CHANNELS_BYTES, origin=str(path))
     except FileNotFoundError:
         log("channels", f"{path}: no channel list yet")
         return ChannelList()
     except OSError as exc:
         raise ChannelFileError(f"{path}: could not be read ({type(exc).__name__})") from exc
+    except DocumentTooLargeError as exc:
+        raise ChannelFileError(str(exc)) from exc
     return parse_channels(data, origin=str(path), log=log)
 
 
