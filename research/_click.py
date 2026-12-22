@@ -28,7 +28,7 @@ import json
 import os
 import sys
 from collections.abc import Callable, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stderr
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import click
@@ -152,6 +152,20 @@ def _reader_left(exc: OSError) -> bool:
     return exc.errno == errno.EPIPE or (os.name == "nt" and exc.errno == errno.EINVAL and bare)
 
 
+def _library_code(exc: BaseException) -> int:
+    """The library's code for ``exc``, said on standard error where that takes anything.
+
+    With both streams on a full disk, saying what failed fails as well, and an error out of the
+    handler ends the program in 1. So it is asked again with nowhere to say it: the code is the same.
+    """
+    specs = lib_cli_exit_tools.default_signal_specs()
+    try:
+        return lib_cli_exit_tools.handle_cli_exception(exc, signal_specs=specs)
+    except OSError:
+        with redirect_stderr(_ClosedStream()):
+            return lib_cli_exit_tools.handle_cli_exception(exc, signal_specs=specs)
+
+
 def run_cli(command: ClickCommand, *, argv: Sequence[str] | None, prog_name: str) -> int:
     """``lib_cli_exit_tools.run_cli``, with a click USAGE error answered in the shape the caller asked for.
 
@@ -179,7 +193,7 @@ def run_cli(command: ClickCommand, *, argv: Sequence[str] | None, prog_name: str
             )
             stdout.write(text + "\n")
             return exc.exit_code
-        code = lib_cli_exit_tools.handle_cli_exception(exc, signal_specs=lib_cli_exit_tools.default_signal_specs())
+        code = _library_code(exc)
         return COULD_NOT_RUN if isinstance(exc, OSError) and not _reader_left(exc) else code
 
     with closed_streams_filled():

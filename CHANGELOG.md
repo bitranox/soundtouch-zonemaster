@@ -121,6 +121,7 @@ All notable changes to this project are documented here. The format follows
   An escape sequence in one reached the terminal that reads the service's log.
 - A command whose answer could not be written, on a full disk for example, exits 2. With `--json` it
   exited 0 and the envelope was gone; in text it exited 28, which is no exit code of these programs.
+  So it does when standard error is full as well (`> /dev/full 2>&1`).
 - `library shelves` says how many countries have a number and no station of `library.country_floor`
   votes or more (`countries_left_out` in the envelope). They were left out without a word.
 - A JSON envelope no longer holds raw control characters from 0x7f to 0x9f, which a terminal can act on;

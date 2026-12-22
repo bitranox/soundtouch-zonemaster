@@ -37,21 +37,23 @@ class _Done:
     err: str
 
 
-def _start(program: Program, argv: list[str], *, home: Path, closed: tuple[int, ...] = (), full: bool = False) -> _Done:
+def _start(
+    program: Program, argv: list[str], *, home: Path, closed: tuple[int, ...] = (), full: tuple[int, ...] = ()
+) -> _Done:
     """Run ``program`` as its console script does, the way :func:`_python` says."""
     script = f"import sys; from soundtouch_zonemaster.entry import {program}; sys.exit({program}())"
     return _python(["-c", script, *argv], home=home, closed=closed, full=full)
 
 
-def _python(argv: list[str], *, home: Path, closed: tuple[int, ...] = (), full: bool = False) -> _Done:
+def _python(argv: list[str], *, home: Path, closed: tuple[int, ...] = (), full: tuple[int, ...] = ()) -> _Done:
     """Run this interpreter with the descriptors in ``closed`` not open at all.
 
-    ``full`` makes standard output the device every write to fails with ``ENOSPC``.
+    Those in ``full`` are the device every write to fails with ``ENOSPC``.
     """
     said = {OUT: home / "out.txt", ERR: home / "err.txt"}
     for path in said.values():
         path.write_text("", encoding="utf-8")
-    opened = {**said, OUT: FULL} if full else said
+    opened = {fd: FULL if fd in full else path for fd, path in said.items()}
     actions = [
         (os.POSIX_SPAWN_CLOSE, fd)
         if fd in closed
@@ -189,7 +191,10 @@ def test_with_stderr_closed_stdout_holds_the_envelope_and_nothing_else(house: Pa
     assert (done.rc, json.loads(done.out)["ok"]) == (0, True)
 
 
-@pytest.mark.skipif(not FULL.exists(), reason="the device every write to fails is Linux's /dev/full")
+NEEDS_FULL = pytest.mark.skipif(not FULL.exists(), reason="the device every write to fails is Linux's /dev/full")
+
+
+@NEEDS_FULL
 @pytest.mark.parametrize(
     ("program", "argv"),
     [
@@ -209,9 +214,41 @@ def test_with_stderr_closed_stdout_holds_the_envelope_and_nothing_else(house: Pa
 def test_an_answer_nobody_could_write_is_no_success(house: Path, program: Program, argv: list[str]) -> None:
     """An envelope was lost with exit 0, and prose ended in 28, which is no code these programs have."""
     asked = [str(house / "db.sqlite") if word == "DB" else word for word in argv]
-    done = _start(program, asked, home=house, full=True)
+    done = _start(program, asked, home=house, full=(OUT,))
     assert done.rc == 2, done.err
     assert ("No space left on device" in done.err) == ("--no-such-option" not in argv), done.err
+
+
+@NEEDS_FULL
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--json", "--database", "MISSING", "switch"],
+        ["--json", "--database", "MISSING", "library", "status"],
+        ["--help"],
+        ["--no-such-option"],
+        ["--json", "--no-such-option"],
+    ],
+    ids=" ".join,
+)
+def test_with_nowhere_to_say_why_the_code_is_still_could_not_run(house: Path, argv: list[str]) -> None:
+    """``> /dev/full 2>&1``: saying what failed failed as well, and the program ended in 1, "the answer is no"."""
+    asked = [str(house / "none.sqlite") if word == "MISSING" else word for word in argv]
+    assert _start("service_main", asked, home=house, full=(OUT, ERR)).rc == 2
+
+
+@NEEDS_FULL
+@pytest.mark.parametrize(
+    "argv",
+    [
+        pytest.param(["tools/service_venv.py", "--json", "distributions"], id="tools"),
+        pytest.param(["tools/service_venv.py", "--help"], id="tools --help"),
+        pytest.param(["research/sync_report.py", "--json", "--log", "none"], id="research"),
+        pytest.param(["research/sync_report.py", "--help"], id="research --help"),
+    ],
+)
+def test_with_nowhere_to_say_why_a_tool_answers_could_not_run(house: Path, argv: list[str]) -> None:
+    assert _python([str(ROOT / argv[0]), *argv[1:]], home=house, full=(OUT, ERR)).rc == 2
 
 
 @pytest.mark.os_posix
