@@ -3900,6 +3900,58 @@ async def test_a_box_that_could_not_be_turned_down_takes_the_steps_at_its_next_j
         assert await _comes_in(options, world.hallway, HALLWAY_ID) == 20
 
 
+async def test_of_two_boxes_joining_at_once_the_one_not_turned_down_is_not_owed_what_was_taken_back(
+    world: World, tmp_path: Path
+) -> None:
+    """The console joins while the hallway's mute is still out, and then that mute fails."""
+    options = replace(_options(world, tmp_path), consoles_allowed=(CONSOLE_ID,))
+    logs: list[str] = []
+    world.hallway.volume, world.console.volume = 14, 14
+    async with _running_counted(options, logs) as service:
+        assert await _comes_in(options, world.studio, STUDIO_ID) == 30
+        await _up_with_the_house_and_down_alone(service, world.studio, STUDIO_ID)
+        world.hallway.refuse = frozenset({"POST /volume"})
+        world.hallway.slow["POST /volume"] = 0.5
+        service.passes_held = asyncio.Event()
+        for box, device_id in ((world.hallway, HALLWAY_ID), (world.console, CONSOLE_ID)):
+            await box.notify(now_playing_frame(device_id=device_id, source=RADIO))
+        await eventually(
+            lambda: all(service.policy.last_source(box) == RADIO for box in (HALLWAY_ID, CONSOLE_ID)), "both are on"
+        )
+        service.passes_held.set()
+        await eventually(lambda: _said(logs, "Bose Hallway: could not be turned down"), "the mute failed")
+        assert world.console.volumes, "and the console was turned down before that"
+        await eventually(lambda: set(_slaves(service)) == {STUDIO_IP, HALLWAY_IP, CONSOLE_IP}, "both joined")
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=SourceName.STANDBY))
+        await eventually(lambda: HALLWAY_IP not in _slaves(service), "the hallway is off again")
+        world.hallway.refuse = frozenset()
+        world.hallway.slow.clear()
+
+        assert await _comes_in(options, world.hallway, HALLWAY_ID) == 14
+
+
+async def test_a_step_counts_for_a_box_that_joins_while_the_unheard_one_is_asked_its_level(
+    world: World, tmp_path: Path
+) -> None:
+    """Nobody turned the studio back: its step is only waiting for the answer to where it stands."""
+    options = _options(world, tmp_path)
+    world.hallway.volume = 14
+    async with _running_counted(options, []) as service:
+        assert await _comes_in(options, world.studio, STUDIO_ID) == 30
+        await world.studio.cut_the_channel()
+        await eventually(lambda: not service.can_hear(STUDIO_ID), "nobody hears the studio")
+        asked = _asked_its_volume(world.studio)
+        answered = world.studio.held["/volume"] = asyncio.Event()
+        assert service.turn(10, asked_by=PEER)
+        await eventually(lambda: _asked_its_volume(world.studio) == asked + 1, "the studio is being asked")
+
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
+        await eventually(lambda: _faded_back(world.hallway, 24), "the hallway joined with the step it missed")
+        assert world.studio.volume == 30, "and the studio had not answered until then"
+        answered.set()
+        await eventually(lambda: world.studio.volume == 40, "the studio takes the step as well")
+
+
 async def test_steps_nobody_can_compare_count_in_full_and_the_log_says_so(world: World, tmp_path: Path) -> None:
     options = _options(world, tmp_path)
     logs: list[str] = []
@@ -9864,8 +9916,12 @@ class _CountsItsPasses(ZoneService):
     """
 
     passes = 0
+    passes_held: asyncio.Event | None = None
+    """While this is an event not set yet, no pass begins: what boxes say meanwhile meets in one."""
 
     async def _reconcile(self) -> None:
+        if self.passes_held is not None:
+            await self.passes_held.wait()
         self.passes += 1
         await super()._reconcile()
 

@@ -22,7 +22,7 @@ from soundtouch_zonemaster.domain.housevolume import (
     stepped,
 )
 
-ROOM1, ROOM4, ROOM2 = "AABBCC0000A1", "AABBCC0000A2", "AABBCC0000A4"
+ROOM1, ROOM4, ROOM2, ROOM5 = "AABBCC0000A1", "AABBCC0000A2", "AABBCC0000A4", "AABBCC0000A5"
 
 
 def test_a_step_moves_a_level_by_that_much() -> None:
@@ -514,6 +514,24 @@ def test_a_join_that_could_not_turn_the_box_down_leaves_the_steps_to_the_next(
     house.missed.not_taken(ROOM2)
 
     assert house.joins(ROOM2) == joins_at
+
+
+@pytest.mark.parametrize("fails", [(ROOM2,), (ROOM5,), (ROOM2, ROOM5)], ids=["the first", "the second", "both"])
+def test_of_two_boxes_joining_at_once_each_one_that_failed_keeps_its_steps(fails: tuple[str, ...]) -> None:
+    """The one box that heard the forty took them all back, so there is nothing for either to take."""
+    house = _House(**{ROOM2: 14, ROOM5: 14})
+    house.house(+40)
+    house.alone(-40)
+    owed = dict(house.owed)
+    for box in (ROOM2, ROOM5):
+        assert house.joins(box) == 14
+    for box in fails:
+        house.missed.not_taken(box)
+        house.owed[box] = owed[box]
+        house.goes_off(box)
+
+    for box in fails:
+        assert house.joins(box) == 14
 
 
 def test_a_box_that_is_off_is_owed_every_step_it_missed() -> None:

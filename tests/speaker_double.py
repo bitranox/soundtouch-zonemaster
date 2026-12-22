@@ -270,7 +270,8 @@ class FakeSpeaker:
         call returns inside one. A test about what else may happen WHILE the service is waiting for
         a box therefore has no window to aim at unless the box is slowed, and slowing the box is
         the honest half of that - the service really is inside its own ``await`` the whole time.
-        ``"POST /volume"`` wins over a bare ``"/volume"``, so one method can be slowed alone.
+        ``"POST /volume"`` wins over a bare ``"/volume"``, so one method can be slowed alone. A path the
+        box drops the connection on (``refuse``) is dropped only after that time.
         """
         self.held: dict[str, asyncio.Event] = {}
         """Paths whose answer is taken when the request ARRIVES and whose body waits for the event.
@@ -493,6 +494,7 @@ class FakeSpeaker:
             # Before the write is applied, because a box that drops the connection did not MOVE.
             # Recording it first made a refused write look like one the box had accepted, so a test
             # reading `volumes` could not tell the two apart.
+            await asyncio.sleep(self._takes_over(method, path))
             writer.close()
             return
         turned_before = self._turn_to_report
@@ -508,9 +510,7 @@ class FakeSpeaker:
         plays = await self._take_the_zone_document(method, path, body)
         # After the box has MOVED and before it answers, so that the order of `volumes` stays the
         # order the requests arrived in however differently two paths are slowed.
-        held = self.slow.get(f"{method} {path}", self.slow.get(path, 0.0))
-        if held:
-            await asyncio.sleep(held)
+        await asyncio.sleep(self._takes_over(method, path))
         payload = self._answer(path).encode()
         writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(payload))
         release = self.held.get(path)
@@ -541,6 +541,10 @@ class FakeSpeaker:
             # once its own write has already returned.
             await asyncio.sleep(0.05)
             await self._tell_the_watchers(user_activity_frame(device_id=self.device_id))
+
+    def _takes_over(self, method: str, path: str) -> float:
+        """How long this box takes over a request, in seconds (:attr:`slow`)."""
+        return self.slow.get(f"{method} {path}", self.slow.get(path, 0.0))
 
     async def turn_the_knob(self, level: int) -> None:
         """A person tapping volume at the box: the level moves and the box says so, as recorded.

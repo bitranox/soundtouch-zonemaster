@@ -151,7 +151,10 @@ class MissedSteps:
         self._heard: dict[str, dict[str, _Heard]] = {}
         """Per box that missed steps, and per box that heard any of them."""
         self._taken: dict[str, dict[str, _Heard]] = {}
-        """What a box took as it joined, for as long as the join may still turn out not to have moved it."""
+        """What each box took as it joined, for as long as the join may still turn out not to have moved it.
+
+        Per box, because a pass takes all the boxes that came on in at once.
+        """
 
     def kept(
         self,
@@ -248,7 +251,7 @@ class MissedSteps:
             boxes = self._as_of_now(other, owed=owed, levels=levels)
             was = boxes.get(device_id) or _Heard(kept=self.kept(other, owed=owed, levels=levels), own=0, stands=level)
             heard[other] = boxes | {device_id: _Heard(kept=was.kept, own=was.own, stands=level)}
-        self._taken = {device_id: self._heard.get(device_id, {})}
+        self._taken[device_id] = self._heard.get(device_id, {})
         self._heard = heard
 
     def not_taken(self, device_id: str) -> None:

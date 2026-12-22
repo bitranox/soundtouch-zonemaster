@@ -484,9 +484,13 @@ class VolumeGuard(SpeakerBook):
         our own write can still be on its way while the next step is taken. A box whose channel was
         down is read instead, however far this task had got. A box that does not answer drops what
         it had queued and says so: the next turn of the knob is the retry.
+
+        The steps stay queued while the box is asked: a box that joins meanwhile is compared with
+        where this one will end (``_levels_to_compare``), and without them it would read as turned
+        back by hand.
         """
         try:
-            while step := self._house_steps.pop(device_id, 0):
+            while self._house_steps.get(device_id):
                 speaker = self._speakers.get(device_id)
                 if speaker is None:
                     return
@@ -496,12 +500,13 @@ class VolumeGuard(SpeakerBook):
                 if base < 0:
                     self.log("volume", f"{speaker.name}: volume not read, left where it is")
                     return
+                step = self._house_steps.pop(device_id, 0)
                 written = self._house_targets[device_id] = stepped(base, step)
                 await self._write_volume(speaker, written)
         except Exception as exc:  # noqa: BLE001 - the next turn of the knob is the retry
-            self._house_steps.pop(device_id, None)
             self.log("volume", f"{self._name(device_id)}: house volume not set ({type(exc).__name__})")
         finally:
+            self._house_steps.pop(device_id, None)
             self._house_targets.pop(device_id, None)
             self._house_writers.pop(device_id, None)
 
