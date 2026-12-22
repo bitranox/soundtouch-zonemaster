@@ -23,11 +23,12 @@ export const now = () => (moment += 1);
  * and ``agrees(status)`` whether the house reports it so; ``near(status)`` whether what it reports
  * will do once the time is up. ``patience`` holds the waits (ms) counted from the house's answer:
  * after each the status is read once more. ``name`` is who it is about, for the notice when nothing
- * came of it; null for a wish that then simply ends. ``by`` names the button.
+ * came of it; null for a wish that then simply ends. ``by`` names the button. While the wish with the
+ * key ``behind`` is open the time does not run: the house does that one first.
  */
-export function wish(key, { show = (status) => status, agrees = () => true, near = () => false, coming = () => false, patience = [], name = null, by = null, always = false, ...more }) {
+export function wish(key, { show = (status) => status, agrees = () => true, near = () => false, coming = () => false, patience = [], name = null, by = null, behind = null, always = false, ...more }) {
   end(wishes.get(key));
-  const made = { key, show, agrees, near, coming, patience, name, by, always, unchanged: false, answeredAt: null, dueSince: null, waited: 0, timer: null, holds: 0, ...more };
+  const made = { key, show, agrees, near, coming, patience, name, by, behind, always, unchanged: false, answeredAt: null, dueSince: null, waited: 0, timer: null, holds: 0, ...more };
   wishes.set(key, made);
   house.paint();
   return made;
@@ -100,6 +101,7 @@ function end(one) {
   if (!one) return;
   stopTheClock(one);
   wishes.delete(one.key);
+  for (const other of wishes.values()) if (other.behind === one.key && other.answeredAt !== null && other.holds === 0) runOut(other, 0);
 }
 
 /** The status as the page shows it; in the spinner's mode only what a finger moved itself is laid over it. */
@@ -153,6 +155,7 @@ function stopTheClock(one) {
 function runOut(one, wait) {
   stopTheClock(one);
   one.waited = wait;
+  if (wishes.has(one.behind)) return; // its end starts the clock
   if (one.patience.length > wait) one.timer = setTimeout(() => timeIsUp(one), one.patience[wait]);
 }
 

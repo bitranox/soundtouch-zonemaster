@@ -53,8 +53,10 @@ async function ask(wanted, request) {
 }
 
 // Into multiroom, which ends a pause when the speaker slept; one that plays already joins it quietly.
+// The house takes the speaker in first and ends its pause only then, so the pause has no time of its
+// own before the speaker is in, or is given up.
 function wake(speaker, request) {
-  return speaker.power === "on" ? request() : goingOn(request, (answer) => answer.changed);
+  return speaker.power === "on" ? request() : goingOn(request, (answer) => answer.changed, speakerKey(speaker.id));
 }
 
 export function switchSpeaker(speaker) {

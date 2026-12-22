@@ -2497,6 +2497,34 @@ for (const mode of ["immediate", "spinner"]) {
     return houseLook().label;
   };
 
+  // ---- a pause that ends late ----
+
+  // Room2 is switched on in a paused house. It takes its time to join, and the house's pause ends only
+  // after that; ``ends`` is false for one that stays, ``comes`` for a speaker that never joins.
+  const slowEnd = ({ comes = true, ends = true }) => async () => {
+    const later = await begin({ ...roomsZone(), paused: true });
+    house = () => ({ changed: true });
+    const label = () => regions.app.byClass("now-label")[0].textContent;
+    const seen = [];
+    const report = async (room, paused) => {
+      await read({ ...roomsZone({}, room), paused }, RADIO);
+      seen.push(label());
+    };
+    await tapTile(1);
+    seen.push(label());
+    await report(AT_AUX, true);
+    await later.pass(5000);
+    seen.push(label());
+    if (comes) await report(IN_ZONE, true);
+    else await later.pass(20000);
+    if (ends) await report(IN_ZONE, false);
+    await later.pass(5000);
+    return [...seen, label()];
+  };
+  scenarios[`slowEnd/ends/${mode}`] = slowEnd({});
+  scenarios[`slowEnd/stays/${mode}`] = slowEnd({ ends: false });
+  scenarios[`slowEnd/neverJoins/${mode}`] = slowEnd({ comes: false, ends: false });
+
   // ---- what a house volume press shows at the speakers ----
 
   // Room1 and Room2 in multiroom at 20 and 99, Room3 on its own at 30; the speakers screen's numbers.

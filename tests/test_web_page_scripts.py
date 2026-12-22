@@ -1245,6 +1245,18 @@ def test_an_answered_play_is_not_said_to_have_failed_while_a_step_is_out(tmp_pat
 BUSY = "The house is busy. Try again in a moment."
 
 
+def test_a_pause_that_ends_only_once_the_speaker_is_in_does_not_come_back_before(tmp_path: Path) -> None:
+    """The house takes the speaker in first and ends its pause after that, however long the joining takes."""
+    plays = "Now playing"
+    assert _run(tmp_path, "slowEnd/ends/immediate") == [plays] * 6
+
+
+@pytest.mark.parametrize("end", ["stays", "neverJoins"])
+def test_a_house_that_stays_paused_is_shown_as_paused_in_the_end(tmp_path: Path, end: str) -> None:
+    """5 s after the speaker is in, or after the page has given it up."""
+    assert _run(tmp_path, f"slowEnd/{end}/immediate")[-1] == "Paused"
+
+
 @MODES
 def test_a_house_volume_press_moves_the_speakers_it_reaches(tmp_path: Path, mode: str) -> None:
     """Each from its own level and no further than the end; one on its own stays. The report decides after that."""

@@ -51,15 +51,17 @@ export async function endingPause(request, ends) {
 
 /**
  * The same for a press whose answer says no more than that: a paused house shows as going on from the
- * press on. No notice when it does not: a pause from elsewhere may have come meanwhile.
+ * press on. No notice when it does not: a pause from elsewhere may have come meanwhile. ``behind`` is
+ * the key of the wish the house carries out before it ends the pause, if there is one.
  */
-export async function goingOn(request, ends) {
+export async function goingOn(request, ends, behind = null) {
   if (!isPaused()) return request();
   presses += 1;
   const on = wish(`${GOES_ON}${presses}`, {
     show: (status) => ({ ...status, paused: false }),
     agrees: (status) => !status.paused,
     patience: HOUSE_WAIT_MS,
+    behind,
   });
   let over = false;
   try {
