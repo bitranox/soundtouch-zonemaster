@@ -178,6 +178,7 @@ const scenarios = {
       instead: played("playing", { name: "Second", instead: true }),
       waiting: played("waiting", { waiting_for: "no_speaker" }),
       waitingPort: played("waiting", { waiting_for: "zone_port_held" }),
+      waitingMultiroom: played("waiting", { waiting_for: "not_in_multiroom" }),
       switchedOn: played("waiting", { switched_on: true, waiting_for: "no_speaker" }),
       no_audio: played("no_audio"),
       overtaken: played("overtaken"),

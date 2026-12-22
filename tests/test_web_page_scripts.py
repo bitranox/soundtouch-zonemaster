@@ -154,7 +154,8 @@ def test_every_answer_to_a_play_has_its_words(tmp_path: Path) -> None:
         "playing": "Playing Wahl",
         "instead": "No sound from the station you chose. Playing Second.",
         "waiting": "Wahl plays as soon as a speaker is switched on.",
-        "waitingPort": "Wahl plays as soon as the zone can start: another program is using a port it needs.",
+        "waitingPort": "Wahl cannot play yet: another program is using a port the zone needs.",
+        "waitingMultiroom": "Wahl plays as soon as a speaker that is on is brought into multiroom.",
         "switchedOn": "The house is switched on. Wahl plays as soon as a speaker is switched on.",
         "no_audio": "Wahl gives no sound right now. Nothing was changed.",
         "overtaken": "Another station was chosen in the meantime.",
@@ -211,7 +212,11 @@ def test_the_settings_page_offers_the_three_volume_bars_and_keeps_the_choice(tmp
 def test_every_reason_to_wait_has_words_of_its_own(tmp_path: Path) -> None:
     """The page knows each reason the house can give; one it does not know reads as no speaker on."""
     texts = _run(tmp_path, "playTexts")
-    by_reason = {WaitReason.NO_SPEAKER: texts["waiting"], WaitReason.ZONE_PORT_HELD: texts["waitingPort"]}
+    by_reason = {
+        WaitReason.NO_SPEAKER: texts["waiting"],
+        WaitReason.NOT_IN_MULTIROOM: texts["waitingMultiroom"],
+        WaitReason.ZONE_PORT_HELD: texts["waitingPort"],
+    }
     assert set(by_reason) == set(WaitReason), "a new reason needs a text on the page and a case in playTexts"
     assert len(set(by_reason.values())) == len(by_reason)
 

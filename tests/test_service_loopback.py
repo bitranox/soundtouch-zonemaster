@@ -8076,6 +8076,117 @@ async def test_a_play_while_another_program_holds_a_zone_port_answers_waiting(wo
     await nothing_answers_on(MASTER, 40002)
 
 
+async def test_a_play_after_the_house_went_off_does_not_blame_a_port_that_is_free_by_now(
+    world: World, tmp_path: Path
+) -> None:
+    """A house that is off asks for no port, so what its last pass found is no word on who holds it now."""
+    options = _options(world, tmp_path)
+    _one_and_twelve(world, options)
+    logs: list[str] = []
+    with socket.socket() as held:
+        held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        held.bind((MASTER, 40002))
+        held.listen(1)
+        async with _running(options, logs) as service:
+            await eventually(lambda: any("a port is busy" in line for line in logs), "a pass found the port held")
+            _flip(options, on=False)
+            await eventually(lambda: any("switch" in line and line.endswith(": off") for line in logs), "off was seen")
+            await asyncio.sleep(0.2)  # the pass the switch asked for
+            held.close()
+            assert not any("the ports are free again" in line for line in logs), "nobody asked, so nobody says so"
+
+            answer = await service.play("12", asked_by=PEER)
+
+            assert answer == PlayAnswer(
+                outcome=PlayOutcome.WAITING,
+                number="12",
+                name="Twelve",
+                switched_on=True,
+                waiting_for=WaitReason.NO_SPEAKER,
+            )
+    await nothing_answers_on(MASTER, 40002)
+
+
+async def test_a_play_with_no_speaker_on_while_a_port_is_held_names_the_port(world: World, tmp_path: Path) -> None:
+    """Both are missing; the port comes first, because no speaker switched on would hear the house before it."""
+    options = _options(world, tmp_path)
+    _one_and_twelve(world, options)
+    logs: list[str] = []
+    with socket.socket() as held:
+        held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        held.bind((MASTER, 40002))
+        held.listen(1)
+        async with _running(options, logs) as service:
+            await eventually(lambda: any("a port is busy" in line for line in logs), "a pass found the port held")
+            assert await service.play("12", asked_by=PEER) == PlayAnswer(
+                outcome=PlayOutcome.WAITING, number="12", name="Twelve", waiting_for=WaitReason.ZONE_PORT_HELD
+            )
+    await nothing_answers_on(MASTER, 40002)
+
+
+async def test_a_play_while_the_only_speaker_on_plays_alone_says_to_bring_it_into_multiroom(
+    world: World, tmp_path: Path
+) -> None:
+    """A speaker is on, so "switch one on" would be no help; brought into multiroom, it hears the number."""
+    options = _options(world, tmp_path)
+    _one_and_twelve(world, options)
+    world.studio.echo_on_select = True
+    async with _running(options, []) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: len(_slaves(service)) == 1, "the studio is in the zone")
+        assert await service.speaker_mode(STUDIO_ID, mode=SpeakerMode.ALONE, asked_by=PEER)
+        await eventually(
+            lambda: world.studio.echoes == 1 and not service.policy.is_asleep(STUDIO_ID), "the studio plays alone"
+        )
+
+        answer = await service.play("12", asked_by=PEER)
+
+        assert answer == PlayAnswer(
+            outcome=PlayOutcome.WAITING, number="12", name="Twelve", waiting_for=WaitReason.NOT_IN_MULTIROOM
+        )
+        assert await service.speaker_mode(STUDIO_ID, mode=SpeakerMode.MULTIROOM, asked_by=PEER)
+        await eventually(lambda: _station_url(service) == f"{world.station_url}?c=12", "and then it hears 12")
+
+
+async def test_a_play_with_a_speaker_on_its_aux_input_says_to_bring_it_into_multiroom(
+    world: World, tmp_path: Path
+) -> None:
+    """Nobody took it out of multiroom: it is on, it never came in, and the same button brings it in."""
+    options = _options(world, tmp_path)
+    _one_and_twelve(world, options)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=AUX))
+        await eventually(lambda: _said(logs, f"said: Bose Studio: {AUX}"), "the studio is on, on its aux input")
+
+        assert await service.play("12", asked_by=PEER) == PlayAnswer(
+            outcome=PlayOutcome.WAITING, number="12", name="Twelve", waiting_for=WaitReason.NOT_IN_MULTIROOM
+        )
+
+
+async def test_a_play_with_only_a_console_on_that_may_not_join_does_not_say_to_bring_it_in(
+    world: World, tmp_path: Path
+) -> None:
+    """The page has no button for a console nobody allows, so the only help is another speaker switched on.
+
+    It was allowed when the registry was read and is not any more, and no poll has set it aside yet.
+    """
+    options = replace(_options(world, tmp_path), consoles_allowed=(CONSOLE_ID,), registry_poll_s=30.0)
+    _one_and_twelve(world, options)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await world.console.notify(now_playing_frame(device_id=CONSOLE_ID, source=AUX))
+        await eventually(lambda: _said(logs, f"said: Bose Cinema: {AUX}"), "the console is on")
+        assert await service.play("12", asked_by=PEER) == PlayAnswer(
+            outcome=PlayOutcome.WAITING, number="12", name="Twelve", waiting_for=WaitReason.NOT_IN_MULTIROOM
+        ), "the control: allowed, it could be brought in"
+        await service.set_setting(PreferenceName.CONSOLES, [], asked_by=PEER)
+
+        assert await service.play("12", asked_by=PEER) == PlayAnswer(
+            outcome=PlayOutcome.WAITING, number="12", name="Twelve", waiting_for=WaitReason.NO_SPEAKER
+        )
+
+
 async def test_a_play_while_the_only_box_on_refuses_to_join_answers_what_the_house_believes(
     world: World, tmp_path: Path
 ) -> None:

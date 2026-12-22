@@ -104,15 +104,17 @@ export async function allOff() {
   lookAgain(...FOLLOWED_BY_MS);
 }
 
+// Why nobody hears a number the house is on, by the answer's ``waiting_for``: each names what helps.
+// While another program holds a port the zone needs, nothing done to a speaker does.
+const WAITING_WORDS = { no_speaker: "play.waiting", not_in_multiroom: "play.waitingMultiroom", zone_port_held: "play.waitingPort" };
+
 // What a person reads for each outcome; ``tapped`` is the station tapped, for an answer naming none,
 // and null for a step, which names none before it has found one.
 function outcomeText(answer, tapped) {
   const name = answer.name ?? tapped;
   const texts = {
     playing: () => t(answer.instead ? "play.instead" : "play.playing", { name }),
-    // Nobody hears it yet: no speaker is on, or another program holds a port the zone needs, when
-    // switching a speaker on would not help.
-    waiting: () => t(answer.waiting_for === "zone_port_held" ? "play.waitingPort" : "play.waiting", { name }),
+    waiting: () => t(WAITING_WORDS[answer.waiting_for] ?? "play.waiting", { name }), // nobody hears it yet
     no_audio: () => t("play.noAudio", { name }),
     overtaken: () => t("play.overtaken"),
     switched_off: () => t(tapped === null ? "step.houseOff" : "play.switchedOff"),

@@ -300,8 +300,14 @@ class WaitReason(StrEnum):
 
     NO_SPEAKER = "no_speaker"
     """No speaker is on (or every one is on its way out): it plays as soon as one is switched on."""
+    NOT_IN_MULTIROOM = "not_in_multiroom"
+    """A speaker is on, and none is in multiroom: it plays as soon as one is brought in."""
     ZONE_PORT_HELD = "zone_port_held"
-    """Another program holds a port the zone needs, so there is no zone, whoever is on."""
+    """Another program holds a port the zone needs, so there is no zone, whoever is on.
+
+    It says nothing of the speakers: the port has to be freed first, and somebody on in multiroom
+    still has to be there then.
+    """
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

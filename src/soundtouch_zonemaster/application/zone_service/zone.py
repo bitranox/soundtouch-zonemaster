@@ -163,6 +163,9 @@ class ZoneReconcile(VolumeGuard):
             if self._speakers:
                 await self._write_down(believed)
             if not self._on:
+                # A house that is off asks for no port, so the last answer says nothing about now, and
+                # nobody looked, so there is no line either.
+                self._last_reported.ports_busy = False
                 await self._stand_down()
                 return
             try:
@@ -278,15 +281,27 @@ class ZoneReconcile(VolumeGuard):
         Otherwise why not. Not the same question as who belongs. A box the house has just let go
         belongs until it reports standby, and so does every box of a zone whose Off the service has
         seen and the next pass acts on. Neither hears a number booked now. And nobody does while the
-        last pass found a port held by another program: there is no zone then, whoever is on, and
-        switching a speaker on would not help, which is why that reason is a reason of its own.
+        last pass found a port held by another program: there is no zone then, whoever is on. That
+        reason comes first, because nothing a person does to a speaker helps before the port is free.
         """
         if self._last_reported.ports_busy:
             return WaitReason.ZONE_PORT_HELD
         hearing = {device_id for device_id in self._who_belongs() if not self.policy.is_let_go(device_id)}
         if not self._on:
             hearing -= self._joined.keys()
-        return None if hearing else WaitReason.NO_SPEAKER
+        if hearing:
+            return None
+        return WaitReason.NOT_IN_MULTIROOM if self._a_speaker_could_be_brought_in() else WaitReason.NO_SPEAKER
+
+    def _a_speaker_could_be_brought_in(self) -> bool:
+        """Whether a speaker is on outside the zone, to stay on, that the page may put into multiroom."""
+        return any(
+            self._power_for_the_page(device_id) is SpeakerPower.ON
+            and device_id not in self._joined
+            and not self.policy.is_let_go(device_id)
+            and not self._is_protected(speaker)
+            for device_id, speaker in self._speakers.items()
+        )
 
     async def _follow_a_move(self, master: ZoneMasterPort) -> None:
         """Let go of a box that is on a new address, so it can be taken back at the new one.
