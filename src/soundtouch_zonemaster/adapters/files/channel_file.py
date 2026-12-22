@@ -45,6 +45,7 @@ __all__ = [
     "ChannelListDocument",
     "channels_json",
     "load_channels",
+    "parse_channels",
     "save_channels",
 ]
 
@@ -137,22 +138,36 @@ def load_channels(path: Path, *, log: LogFn) -> ChannelList:
     rule three invisible bytes refuse a list that is in fact perfectly good.
     """
     try:
-        written = path.read_text(encoding="utf-8-sig")
+        data = path.read_bytes()
     except FileNotFoundError:
         log("channels", f"{path}: no channel list yet")
         return ChannelList()
-    except (OSError, UnicodeDecodeError) as exc:
+    except OSError as exc:
+        raise ChannelFileError(f"{path}: could not be read ({type(exc).__name__})") from exc
+    return parse_channels(data, origin=str(path), log=log)
+
+
+def parse_channels(data: bytes, *, origin: str, log: LogFn) -> ChannelList:
+    """Read a channel-list document from its bytes, or REFUSE naming ``origin``.
+
+    What :func:`load_channels` does once it has the file's bytes, and what ``channels import -``
+    does with standard input's: one decoding rule and one refusal for both, so a document piped in
+    is held to exactly the file's rules.
+    """
+    try:
+        written = data.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
         # Bytes that are not UTF-8 are one of the ways this file can be unreadable, and the
         # refusal was already right - what was missing is the PATH. A raw UnicodeDecodeError
         # leaves the one person who has to repair the list with a traceback that never says
         # which file it was.
-        raise ChannelFileError(f"{path}: could not be read ({type(exc).__name__})") from exc
+        raise ChannelFileError(f"{origin}: could not be read ({type(exc).__name__})") from exc
     try:
         parsed = ChannelListDocument.model_validate_json(written)
     except ValidationError as exc:
-        raise ChannelFileError(f"{path}: unusable ({exc.error_count()} problem(s))") from exc
+        raise ChannelFileError(f"{origin}: unusable ({exc.error_count()} problem(s))") from exc
     channels = parsed.to_channel_list()
-    log("channels", f"{path}: {len(channels.channels)} channel(s)")
+    log("channels", f"{origin}: {len(channels.channels)} channel(s)")
     return channels
 
 

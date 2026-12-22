@@ -105,6 +105,7 @@ from soundtouch_zonemaster.application.errors import PageServerError, RegistryEr
 from soundtouch_zonemaster.application.options import (
     DEFAULT_BASE_URL,
     ChannelsExport,
+    ChannelsText,
     Options,
     ServiceOptions,
     default_device_id,
@@ -946,10 +947,10 @@ class FakeStore:
 
     def save_channels(self, channels: ChannelList) -> None: ...
 
-    def export_channels(self, path: Path) -> ChannelsExport:
+    def export_channels(self, path: Path | None) -> ChannelsExport:
         return ChannelsExport(text="", count=0)
 
-    def import_channels(self, path: Path) -> ChannelList:
+    def import_channels(self, source: Path | ChannelsText) -> ChannelList:
         return ChannelList()
 
     def is_on(self) -> bool:

@@ -21,11 +21,11 @@ from typing import TYPE_CHECKING
 from sqlalchemy.exc import SQLAlchemyError
 
 from ...application.errors import StoreError
-from ...application.options import ChannelsExport
+from ...application.options import ChannelsExport, ChannelsText
 from ...domain.database_url import masked
 from ...domain.state import ZoneState
 from .atomicfile import write_atomic
-from .channel_file import ChannelFileError, channels_json, load_channels
+from .channel_file import ChannelFileError, channels_json, load_channels, parse_channels
 from .house_alarms import delete_alarm, read_alarm_book, write_alarm, write_alarm_day, write_alarm_pause
 from .house_browse import ShelfWindow, library_shelves, search_library
 from .house_browse import shelf_page as browse_shelf_page
@@ -124,23 +124,29 @@ class SqlHouseStore:
         with self._guarded(), self._db.writing() as connection:
             write_channels(connection, channels, where=self.where)
 
-    def export_channels(self, path: Path) -> ChannelsExport:
+    def export_channels(self, path: Path | None) -> ChannelsExport:
         """Read the list ONCE and write it atomically; the count reported is from that same read.
 
         A second store read for the count could disagree with the text already on its way to
         disk if a writer changed the store in between; there is only one read here, so it cannot.
+        With no ``path`` nothing is written: the caller has the document in ``text``, which is how
+        ``channels export --output -`` reaches stdout.
         """
         with self._guarded(), self._db.reading() as connection:
             channels = read_channels(connection, where=self.where)
         text = channels_json(channels)
-        write_atomic(path, text)
+        if path is not None:
+            write_atomic(path, text)
         return ChannelsExport(text=text, count=len(channels.channels))
 
-    def import_channels(self, path: Path) -> ChannelList:
-        """Replace the list with a file's, under the writer lock, or refuse naming what is wrong."""
+    def import_channels(self, source: Path | ChannelsText) -> ChannelList:
+        """Replace the list with a file's or a stream's, under the writer lock, or refuse naming what is wrong."""
         self._require_exclusive(what="an import")
         try:
-            channels = load_channels(path, log=self.log)
+            if isinstance(source, ChannelsText):
+                channels = parse_channels(source.data, origin=source.origin, log=self.log)
+            else:
+                channels = load_channels(source, log=self.log)
         except ChannelFileError as exc:
             raise StoreError(str(exc)) from exc
         self.save_channels(channels)

@@ -63,6 +63,8 @@ __all__ = [
     "WS_PORT",
     "ZONE_PORTS",
     "ChannelPolicy",
+    "ChannelsExport",
+    "ChannelsText",
     "Options",
     "ServiceOptions",
     "allowed_subnets_or_refuse",
@@ -393,6 +395,18 @@ class ChannelsExport:
 
     text: str
     count: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ChannelsText:
+    """A channel-list document that arrives as bytes rather than as a file: ``channels import -``.
+
+    The bytes, not decoded text, so the stream is read by the same rule as a file (a leading byte
+    order mark belongs to the encoding); ``origin`` is what a refusal names in place of a path.
+    """
+
+    data: bytes
+    origin: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

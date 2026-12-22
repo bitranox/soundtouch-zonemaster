@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from datetime import date, datetime
     from pathlib import Path
 
-    from soundtouch_zonemaster.application.options import ChannelsExport
+    from soundtouch_zonemaster.application.options import ChannelsExport, ChannelsText
     from soundtouch_zonemaster.application.ports import HouseStore
     from soundtouch_zonemaster.domain.alarm import Alarm, AlarmBook, AlarmDay
     from soundtouch_zonemaster.domain.browse import SearchHit, ShelfFilter, ShelfPage, ShelfSummary
@@ -120,13 +120,13 @@ class SlowStore:
         self._called("save_channels")
         self._real.save_channels(channels)
 
-    def export_channels(self, path: Path) -> ChannelsExport:
+    def export_channels(self, path: Path | None) -> ChannelsExport:
         self._called("export_channels")
         return self._real.export_channels(path)
 
-    def import_channels(self, path: Path) -> ChannelList:
+    def import_channels(self, source: Path | ChannelsText) -> ChannelList:
         self._called("import_channels")
-        return self._real.import_channels(path)
+        return self._real.import_channels(source)
 
     def is_on(self) -> bool:
         self._called("is_on")

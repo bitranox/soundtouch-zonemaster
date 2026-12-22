@@ -1,10 +1,13 @@
 """The store verbs of the service CLI, from argv to the database and back."""
 
+import io
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -179,6 +182,130 @@ def test_an_export_to_a_link_to_a_device_is_could_not_run_and_leaves_the_link(
     assert str(link) in str(envelope["message"])
     assert link.is_symlink()
     assert link.readlink() == Path(os.devnull)
+
+
+def _with_one_channel(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> Path:
+    """A database holding :data:`LIST`, imported through the verb, with that import's output read away."""
+    database = created_by_the_service(tmp_path / "db.sqlite")
+    source = tmp_path / "edited.json"
+    save_channels(source, LIST)
+    assert _run(monkeypatch, "--json", "--database", str(database), "channels", "import", str(source)) == 0
+    capsys.readouterr()
+    return database
+
+
+def test_an_export_to_dash_puts_the_document_alone_on_stdout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """``--output -`` is the way to the terminal or a pipe now that ``/dev/stdout`` is refused: the
+    document is the WHOLE of stdout, byte for byte what a file export holds, and the line that names
+    the database goes to stderr so a pipe gets nothing but the document. Run from ``tmp_path`` so a
+    file named ``-`` would land where the last assertion looks for it."""
+    monkeypatch.chdir(tmp_path)
+    database = _with_one_channel(monkeypatch, capsys, tmp_path)
+    exported = tmp_path / "out.json"
+    assert _run(monkeypatch, "--database", str(database), "channels", "export", "--output", str(exported)) == 0
+    capsys.readouterr()
+    assert _run(monkeypatch, "--database", str(database), "channels", "export", "--output", "-") == 0
+    captured = capsys.readouterr()
+    assert captured.out == exported.read_text(encoding="utf-8")
+    assert str(database) in captured.err.splitlines()[-1]
+    assert not (tmp_path / "-").exists()
+
+
+def test_an_export_to_dash_keeps_the_narration_off_stdout(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """A store verb narrates on its way to the store - here the line saying a configured password
+    was left out for a typed database - and in human mode narration goes to stdout. With the
+    document on stdout it moves to stderr, or the pipe would get a line that is no JSON."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv(f"{ENV_PREFIX}DATABASE__URL", str(tmp_path / "another.sqlite"))
+    monkeypatch.setenv(f"{ENV_PREFIX}DATABASE__PASSWORD", "TOPSECRET")
+    database = _with_one_channel(monkeypatch, capsys, tmp_path)
+    assert _run(monkeypatch, "--database", str(database), "channels", "export", "--output", "-") == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["channels"][0]["number"] == "1"
+    assert "database.password was not used" in captured.err, "the control: the narration was written"
+
+
+def test_an_export_to_dash_with_json_is_refused_because_stdout_carries_the_envelope(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    database = _with_one_channel(monkeypatch, capsys, tmp_path)
+    rc = _run(monkeypatch, "--json", "--database", str(database), "channels", "export", "--output", "-")
+    envelope = _envelope(capsys)
+    assert rc == 2
+    assert envelope["ok"] is False
+    assert envelope["error"] == "OptionsError"
+    assert "--output -" in str(envelope["message"])
+    assert not (tmp_path / "-").exists()
+
+
+def _stdin_of(monkeypatch: pytest.MonkeyPatch, data: bytes) -> None:
+    """Standard input holding ``data``: the process's own stdin is the one edge a test cannot inject."""
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(data), encoding="utf-8"))
+
+
+def test_an_import_from_dash_reads_standard_input(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """Read from the stream, never from a file named ``-`` in the working directory: one is planted
+    there holding a DIFFERENT list, so reading it would not round-trip."""
+    monkeypatch.chdir(tmp_path)
+    database = created_by_the_service(tmp_path / "db.sqlite")
+    save_channels(tmp_path / "-", ChannelList())
+    source = tmp_path / "edited.json"
+    save_channels(source, LIST)
+    _stdin_of(monkeypatch, b"\xef\xbb\xbf" + source.read_bytes())
+    rc = _run(monkeypatch, "--json", "--database", str(database), "channels", "import", "-")
+    assert rc == 0
+    assert _envelope(capsys)["data"] == {"database": str(database), "channels": 1, "path": "-"}
+    store = SqlHouseStore(str(database), log=lambda _k, _t: None)
+    store.open(exclusive=False)
+    try:
+        assert store.load_channels() == LIST
+    finally:
+        store.close()
+
+
+def test_an_unusable_import_from_dash_is_could_not_run_and_names_standard_input(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    database = created_by_the_service(tmp_path / "db.sqlite")
+    _stdin_of(monkeypatch, b'{"channels": [{"number": "x"}]}')
+    rc = _run(monkeypatch, "--json", "--database", str(database), "channels", "import", "-")
+    envelope = _envelope(capsys)
+    assert rc == 2
+    assert envelope["error"] == "StoreError"
+    assert str(envelope["message"]).startswith("standard input: unusable")
+
+
+@pytest.mark.os_posix
+def test_an_import_from_a_fifo_reads_what_the_writer_sends(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """A FIFO is how a shell hands over a document without a file (``<(...)``); the import reads
+    it to the end like a file, and nothing is created at its path."""
+    database = created_by_the_service(tmp_path / "db.sqlite")
+    source = tmp_path / "edited.json"
+    save_channels(source, LIST)
+    fifo = tmp_path / "pipe"
+    os.mkfifo(fifo)
+
+    def _write() -> None:
+        with fifo.open("wb") as handle:
+            handle.write(source.read_bytes())
+
+    writer = threading.Thread(target=_write, daemon=True)
+    writer.start()
+    rc = _run(monkeypatch, "--json", "--database", str(database), "channels", "import", str(fifo))
+    writer.join(timeout=10)
+    assert rc == 0
+    assert _envelope(capsys)["data"] == {"database": str(database), "channels": 1, "path": str(fifo)}
+    assert stat.S_ISFIFO(fifo.stat().st_mode)
 
 
 def test_an_export_to_a_missing_directory_is_could_not_run_and_names_the_path(

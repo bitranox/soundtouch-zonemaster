@@ -123,7 +123,7 @@ if TYPE_CHECKING:
 
     from fake_stations import Stations
 
-    from soundtouch_zonemaster.application.options import ChannelsExport
+    from soundtouch_zonemaster.application.options import ChannelsExport, ChannelsText
     from soundtouch_zonemaster.application.ports import (
         AddressOf,
         HouseFace,
@@ -4836,11 +4836,11 @@ class _StoreThatCanFail:
     def save_channels(self, channels: ChannelList) -> None:
         self._real.save_channels(channels)
 
-    def export_channels(self, path: Path) -> ChannelsExport:
+    def export_channels(self, path: Path | None) -> ChannelsExport:
         return self._real.export_channels(path)
 
-    def import_channels(self, path: Path) -> ChannelList:
-        return self._real.import_channels(path)
+    def import_channels(self, source: Path | ChannelsText) -> ChannelList:
+        return self._real.import_channels(source)
 
     def is_on(self) -> bool:
         return self._real.is_on()

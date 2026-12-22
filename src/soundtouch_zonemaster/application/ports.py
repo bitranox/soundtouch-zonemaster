@@ -51,7 +51,7 @@ if TYPE_CHECKING:
     from ..domain.state import Place, ZoneState
     from ..domain.station import Station, StationRequest
     from ..domain.webaccess import AllowedSubnets, PageAddress
-    from .options import ChannelPolicy, ChannelsExport, Options, ServiceOptions
+    from .options import ChannelPolicy, ChannelsExport, ChannelsText, Options, ServiceOptions
 
 __all__ = [
     "PAGE_STOP_BOUND_S",
@@ -143,9 +143,13 @@ class HouseStore(Protocol):
 
     def save_channels(self, channels: ChannelList) -> None: ...
 
-    def export_channels(self, path: Path) -> ChannelsExport: ...
+    def export_channels(self, path: Path | None) -> ChannelsExport:
+        """The list as its document; written atomically to ``path``, or nowhere when it is None."""
+        ...
 
-    def import_channels(self, path: Path) -> ChannelList: ...
+    def import_channels(self, source: Path | ChannelsText) -> ChannelList:
+        """Replace the list with a file's, or with a document handed over as bytes (stdin)."""
+        ...
 
     def is_on(self) -> bool: ...
 

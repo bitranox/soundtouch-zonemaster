@@ -5,8 +5,13 @@ service runs. That is the point of the switch: turning the house off is done to 
 service. ``channels import`` takes the lock and is refused while the service holds it (exit 1),
 because the service keeps the list in memory and would write its own copy over the import on its
 next change.
+
+``-`` names the standard streams: ``channels export --output -`` writes the document to stdout and
+``channels import -`` reads it from stdin. A path such as ``/dev/stdout`` is refused by the atomic
+writer (it would rename a file over the device link), so ``-`` is the way to a pipe.
 """
 
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,9 +20,10 @@ from pydantic import BaseModel
 
 from ....__init__conf__ import service_command
 from ....application.errors import StoreBusyError, StoreError, StoreMissingError
+from ....application.options import ChannelsText
 from ....application.outcome import ExitCode, OptionsError
 from ...config.errors import ConfigInputError
-from ...logging.narration import log
+from ...logging.narration import LogRouting, log
 from .. import safe_console
 from ..context import database_for, shared_of, store_opener_of
 from ..envelope import Envelope, report_failure, write_envelope
@@ -27,7 +33,13 @@ if TYPE_CHECKING:
     from ....application.ports import HouseStore
     from ..context import Shared
 
-__all__ = ["ChannelsReport", "SwitchReport", "cli_channels", "cli_switch", "open_store_or_exit"]
+__all__ = ["STANDARD_STREAM", "ChannelsReport", "SwitchReport", "cli_channels", "cli_switch", "open_store_or_exit"]
+
+STANDARD_STREAM = "-"
+"""The path that names stdout for an export and stdin for an import."""
+
+STDIN_ORIGIN = "standard input"
+"""What a refusal of a document read from stdin names in place of a path."""
 
 
 class SwitchReport(BaseModel):
@@ -103,15 +115,76 @@ def cli_channels() -> None:
 
 
 @cli_channels.command("export", context_settings={"help_option_names": ["-h", "--help"]})
-@option("--output", "output", required=True, help="the file to write the channel list to")
+@option("--output", "output", required=True, help="the file to write the channel list to, or - for stdout")
 @click.pass_context
 def cli_channels_export(ctx: click.Context, *, output: str) -> None:
     """Write the channel list as the JSON document a person reads and repairs."""
     shared = shared_of(ctx)
     command = f"{service_command} channels export"
+    to_stdout = output == STANDARD_STREAM
+    if to_stdout:
+        _refuse_stdout_beside_an_envelope(ctx, shared, command=command)
+        # The document is the whole of stdout, so nothing the store narrates may land there.
+        LogRouting.to_stderr = True
     store = open_store_or_exit(ctx, shared, exclusive=False, command=command)
     try:
-        exported = store.export_channels(Path(output))
+        exported = store.export_channels(None if to_stdout else Path(output))
+        where = store.where
+    except StoreError as exc:
+        report_failure(exc, command=command, mode=shared.mode)
+        ctx.exit(ExitCode.ERROR)
+    except OSError as exc:
+        report_failure(exc, command=command, mode=shared.mode)
+        ctx.exit(ExitCode.ERROR)
+    finally:
+        store.close()
+    if to_stdout:
+        _write_document(exported.text)
+    _report_channels(
+        shared,
+        command=command,
+        report=ChannelsReport(database=where, channels=exported.count, path=output),
+        err=to_stdout,
+    )
+
+
+def _refuse_stdout_beside_an_envelope(ctx: click.Context, shared: Shared, *, command: str) -> None:
+    """``--output -`` with ``--json``: two documents for one stdout, so neither could be parsed."""
+    if not shared.mode.machine:
+        return
+    refusal = OptionsError(
+        "--output - writes the channel list to stdout, which --json and --json-bare keep for the envelope; "
+        "name a file instead",
+        exit_code=ExitCode.ERROR,
+    )
+    report_failure(refusal, command=command, mode=shared.mode)
+    ctx.exit(ExitCode.ERROR)
+
+
+def _write_document(text: str) -> None:
+    """The document on stdout as UTF-8 bytes, exactly what a file export holds.
+
+    Through the byte stream rather than the console's text encoding: a channel name the console
+    cannot encode would otherwise be replaced, and the piped document would no longer be the list.
+    """
+    sys.stdout.flush()
+    sys.stdout.buffer.write(text.encode("utf-8"))
+    sys.stdout.buffer.flush()
+
+
+@cli_channels.command("import", context_settings={"help_option_names": ["-h", "--help"]})
+@argument("path", metavar="PATH|-")
+@click.pass_context
+def cli_channels_import(ctx: click.Context, *, path: str) -> None:
+    """Replace the channel list with a file's. Refused while the service runs; stop it first."""
+    shared = shared_of(ctx)
+    command = f"{service_command} channels import"
+    store = open_store_or_exit(ctx, shared, exclusive=True, command=command)
+    try:
+        source = (
+            ChannelsText(data=sys.stdin.buffer.read(), origin=STDIN_ORIGIN) if path == STANDARD_STREAM else Path(path)
+        )
+        count = len(store.import_channels(source).channels)
         where = store.where
     except StoreError as exc:
         report_failure(exc, command=command, mode=shared.mode)
@@ -122,38 +195,19 @@ def cli_channels_export(ctx: click.Context, *, output: str) -> None:
     finally:
         store.close()
     _report_channels(
-        shared, command=command, report=ChannelsReport(database=where, channels=exported.count, path=output)
-    )
-
-
-@cli_channels.command("import", context_settings={"help_option_names": ["-h", "--help"]})
-@argument("path")
-@click.pass_context
-def cli_channels_import(ctx: click.Context, *, path: str) -> None:
-    """Replace the channel list with a file's. Refused while the service runs; stop it first."""
-    shared = shared_of(ctx)
-    command = f"{service_command} channels import"
-    store = open_store_or_exit(ctx, shared, exclusive=True, command=command)
-    try:
-        count = len(store.import_channels(Path(path)).channels)
-        where = store.where
-    except StoreError as exc:
-        report_failure(exc, command=command, mode=shared.mode)
-        ctx.exit(ExitCode.ERROR)
-    finally:
-        store.close()
-    _report_channels(
         shared, command=command, report=ChannelsReport(database=where, channels=count, path=path), announce=False
     )
 
 
-def _report_channels(shared: Shared, *, command: str, report: ChannelsReport, announce: bool = True) -> None:
+def _report_channels(
+    shared: Shared, *, command: str, report: ChannelsReport, announce: bool = True, err: bool = False
+) -> None:
     """Report an export or an import. ``report.database`` is already the redacted display name, so
     the envelope's own field agrees with the human line by construction; ``announce`` also puts it
     ahead of the human line - ``channels import`` passes ``False``, so its own human output is
-    unchanged."""
+    unchanged. ``err`` puts the human line on stderr, for an export whose stdout is the document."""
     if shared.mode.machine:
         write_envelope(Envelope[ChannelsReport](ok=True, command=command, data=report), mode=shared.mode)
         return
     named = f"{report.database}: " if announce else ""
-    safe_console.echo(f"{named}{report.channels} channel(s): {report.path}")
+    safe_console.echo(f"{named}{report.channels} channel(s): {report.path}", err=err)
