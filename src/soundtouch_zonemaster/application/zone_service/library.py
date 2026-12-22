@@ -252,6 +252,11 @@ class LibraryBook(ChannelBook):
             after = step.station.id
             channel = _channel_of(step)
             if channel is None:
+                # Counted among the stations asked, so it is said like them: a silent skip would
+                # leave "nor did N more" naming a station nobody can find in the log.
+                self.log(
+                    "dial", f"library {step.permanent} {step.station.name} has no address the house can play either"
+                )
                 continue
             verdict = await self.probe(channel.url, deadline_s=self.options.library_no_audio_s)
             if verdict is ProbeVerdict.AUDIO:

@@ -7280,6 +7280,86 @@ async def test_a_stop_while_the_remembered_number_is_asked_again_does_not_wait_i
         assert time.monotonic() - started < 3.0, "the stop ended the asking instead of waiting 20 s for it"
 
 
+@pytest.mark.parametrize("nobody_hears", ["every box asleep", "the switch off"])
+async def test_a_remembered_station_is_not_asked_again_once_nobody_could_hear_it(
+    world: World, tmp_path: Path, nobody_hears: str
+) -> None:
+    """The asking again is for a box that would play the station: once every box sleeps, or the
+    switch is off, the station is not contacted again however often library.ask_again_s comes round."""
+    options = replace(_options(world, tmp_path, dial_window_s=0.5), library_ask_again_s=1.0, library_fallback_tries=0)
+    _save_state(options, ZoneState(channel="2111"))
+    logs: list[str] = []
+    with serve_stations() as stations:
+        stations.gone_quiet = True
+        _with_library(options, tmp_path, _rock(stations, "/gone-quiet"))
+        async with _running(options, logs, ports=_library_ports()) as service:
+            await _both_wake(world)
+            await eventually(lambda: stations.asked.count("/gone-quiet") >= 2, "the control: asked again while on")
+            if nobody_hears == "the switch off":
+                await _off_and_the_zone_dissolved(world, options)
+            else:
+                await _both_fall_asleep(world)
+                asleep = (STUDIO_ID, HALLWAY_ID)
+                await eventually(lambda: all(service.policy.is_asleep(box) for box in asleep), "both were heard asleep")
+            await asyncio.sleep(0.5)  # an asking already under way ends; a gone-quiet answer is at once
+            asked = stations.asked.count("/gone-quiet")
+            await asyncio.sleep(3.0)  # three times library.ask_again_s
+            assert stations.asked.count("/gone-quiet") == asked, f"asked again with {nobody_hears}"
+
+
+async def test_a_number_dialled_while_the_remembered_one_is_asked_again_stays(world: World, tmp_path: Path) -> None:
+    """A dial is a later wish than the remembered number: when the asking already under way hears its
+    station after the dial was booked, the house stays on what was dialled and the station is not booked."""
+    options = replace(
+        _options(world, tmp_path, dial_window_s=0.5),
+        library_ask_again_s=1.0,
+        library_fallback_tries=0,
+        library_no_audio_s=2.0,
+    )
+    _save_state(options, ZoneState(channel="2111"))
+    logs: list[str] = []
+    with serve_stations() as stations:
+        stations.late_s = 30.0  # the start's asking gives no audio within library.no_audio_s
+        _with_library(options, tmp_path, _rock(stations, "/late-mp3"))
+        async with _running(options, logs, ports=_library_ports()) as service:
+            await _both_wake(world)
+            await eventually(lambda: any("plays nothing for now" in line for line in logs), "the start heard nothing")
+            stations.late_s = 1.5  # the next asking hears it, 1.5 s after it asks
+            asked = stations.asked.count("/late-mp3")
+            await eventually(lambda: stations.asked.count("/late-mp3") > asked, "asked again", timeout=5.0)
+            await _dial(world, "1")
+            await eventually(lambda: _station_url(service) == world.station_url, "the dialled house channel plays")
+            await eventually(
+                lambda: any(line.endswith("the remembered number 2111: library 21111 Station 1") for line in logs),
+                "the control: the asking under way heard its station",
+            )
+            await asyncio.sleep(0.5)
+            assert _station_url(service) == world.station_url, "the station the asking heard was played over the dial"
+            now = (await service.page_status()).now
+            assert now.number == "1", f"the house reads as on {now.number}, the station the asking heard"
+    assert _state_of(options).channel == "1"
+
+
+async def test_a_shelf_station_with_no_address_the_house_can_play_is_said_and_passed_over(
+    world: World, tmp_path: Path
+) -> None:
+    """The walk along a shelf names every station it passes over, the one whose stored address the
+    house cannot play included, instead of counting it silently."""
+    options = replace(_options(world, tmp_path, dial_window_s=0.5), library_fallback_tries=2)
+    logs: list[str] = []
+    with serve_stations() as stations:
+        _with_library(options, tmp_path, _rock(stations, "/html", "/mp3", "/aac"))
+        # A stored address the channel rule refuses: the import's rule and the channel's agreeing is
+        # what keeps this out today, so the walk must not count on it.
+        with contextlib.closing(sqlite3.connect(options.database)) as raw, raw:
+            raw.execute("UPDATE station SET url = ? WHERE url = ?", ("ftp://radio.example/2", stations.url("/mp3")))
+        async with _running(options, logs, ports=_library_ports()) as service:
+            await _both_wake(world)
+            await _dial(world, "2111")
+            await eventually(lambda: _station_url(service) == stations.url("/aac"), "the third station plays")
+            assert any("library 21112 Station 2 has no address the house can play either" in line for line in logs)
+
+
 async def test_a_stop_during_the_restart_s_asking_does_not_wait_it_out(world: World, tmp_path: Path) -> None:
     options = replace(_options(world, tmp_path, dial_window_s=0.5), library_no_audio_s=20.0)
     _save_state(options, ZoneState(channel="2111"))
