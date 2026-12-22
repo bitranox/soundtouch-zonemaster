@@ -2287,7 +2287,17 @@ const UNCHANGED = {
   onItsOwn: { index: 1, press: () => tapTile(1), reports: [OWN, OWN, OWN, OWN] },
   joining: { index: 1, press: () => tapTile(1), reports: [AT_AUX, IN_ZONE, IN_ZONE, IN_ZONE] },
   offAgain: { index: 1, press: () => rowGroup(1), reports: [{}, {}, {}, {}] },
-  leaving: { index: 0, press: () => rowGroup(0), reports: [{}, {}, {}, OWN] },
+  leaving: { index: 0, press: () => rowGroup(0), reports: [{}, {}, OWN, OWN] },
+  // Pressed on and, before the house answered, off with the whole house: it comes on after all.
+  offWithTheHouse: {
+    index: 1,
+    press: async () => {
+      await tapTile(1);
+      passTime(1000);
+      regions.app.byClass("power")[0].click();
+    },
+    reports: [IN_ZONE],
+  },
   offAlready: { index: 0, press: () => tapTile(0), reports: [{ power: "standby", state: "not_in_multiroom", volume: null }] },
 };
 

@@ -265,5 +265,6 @@
   "step.stillAsking": "The next station has not answered yet. It plays as soon as it does.",
   "toast.notIntegrated": "Not integrated yet",
   "toast.sub": "This button works once the feature is built.",
+  "wish.unchanged": "{name}: the house had nothing to change. Shown is what it last reported.",
   "wish.undone": "{name}: that did not work. Shown is what the house last reported."
 }

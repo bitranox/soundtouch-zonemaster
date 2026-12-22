@@ -11,7 +11,7 @@ import { goingOn } from "../pausing.js";
 import { oncePerDoubleTap } from "../press.js";
 import { sayFailure } from "../toast.js";
 import { pressVolume, slideVolume, speakerLevel, turning, volumeKey } from "../turns.js";
-import { drop, granted, speakerKey, speakerWish, spins } from "../wishes.js";
+import { drop, granted, leftAsItIs, speakerKey, speakerWish, spins } from "../wishes.js";
 import { volumeSlider } from "../volume.js";
 
 const REPORTED_BY_MS = [600, 2500]; // a box says what it did a moment after the house answered
@@ -44,8 +44,8 @@ export function eachSpeaker(attrs, build, none = null) {
 async function ask(wanted, request) {
   if (wanted === null) return;
   try {
-    await request();
-    granted(wanted);
+    const { changed } = await request();
+    (changed ? granted : leftAsItIs)(wanted);
   } catch (error) {
     if (drop(wanted)) sayFailure(error);
   }

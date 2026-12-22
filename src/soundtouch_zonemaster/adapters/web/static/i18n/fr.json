@@ -265,5 +265,6 @@
   "step.stillAsking": "La station suivante ne répond pas encore. La lecture commencera dès sa réponse.",
   "toast.notIntegrated": "Pas encore disponible",
   "toast.sub": "Ce bouton fonctionnera une fois la fonction prête.",
+  "wish.unchanged": "{name} : la maison n'avait rien à changer. La page montre ce qu'elle a signalé en dernier.",
   "wish.undone": "{name} : cela n'a pas marché. La page montre ce que la maison a signalé en dernier."
 }

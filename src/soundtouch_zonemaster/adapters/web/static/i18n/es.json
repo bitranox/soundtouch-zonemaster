@@ -265,5 +265,6 @@
   "step.stillAsking": "La siguiente emisora aún no responde. Sonará en cuanto responda.",
   "toast.notIntegrated": "Aún no disponible",
   "toast.sub": "Este botón funcionará cuando la función esté lista.",
+  "wish.unchanged": "{name}: la casa no tenía nada que cambiar. Se muestra lo último que comunicó.",
   "wish.undone": "{name}: no ha funcionado. Se muestra lo último que comunicó la casa."
 }

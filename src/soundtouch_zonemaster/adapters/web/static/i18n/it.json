@@ -265,5 +265,6 @@
   "step.stillAsking": "La stazione successiva non risponde ancora. La riproduzione inizierà appena risponde.",
   "toast.notIntegrated": "Non ancora disponibile",
   "toast.sub": "Questo pulsante funzionerà quando la funzione sarà pronta.",
+  "wish.unchanged": "{name}: la casa non aveva nulla da cambiare. La pagina mostra l'ultimo stato che ha comunicato.",
   "wish.undone": "{name}: non ha funzionato. La pagina mostra l'ultimo stato comunicato dalla casa."
 }

@@ -11,7 +11,7 @@ import { endingPause, goingOn, HOUSE_WAIT_MS, isPaused, isPausing, openPause, wi
 import { spinning } from "../pressmode.js";
 import { oncePerDoubleTap } from "../press.js";
 import { say, sayFailure } from "../toast.js";
-import { drop, granted, openWish, speakerKey, speakerWish, spins, wish } from "../wishes.js";
+import { drop, granted, leftAsItIs, openWish, speakerKey, speakerWish, spins, wish } from "../wishes.js";
 
 const JOINED_BY_MS = 3000; // a speaker taken in for the play shows in the status about then
 const FOLLOWED_BY_MS = [1500, 4000]; // the speakers have taken a pause or a power off, then reported it
@@ -149,16 +149,17 @@ export const housePowerSpins = (status) => Boolean(status?.speakers.some(allGoin
 
 // Asks the house and settles what was wished: a refusal, and an answer that nothing was changed, take
 // it back. Of two taps only the newest one's answer is said; without words of its own, only a refusal,
-// and no answer once a later press has made it old news (``stands``).
+// and no answer once a later press has made it old news (``stands``). Without words, ``wanted`` is one
+// speaker's and is settled as a press on that speaker is.
 async function ask({ request, wanted, done = null, nothing = null, stands = () => true }) {
   const mine = {};
   if (done) newest = mine;
   let tell = () => {};
   try {
     const answer = await request();
-    const changed = !done || answer.changed;
+    const { changed } = answer;
     const news = stands();
-    for (const one of wanted) (changed ? granted : drop)(one);
+    for (const one of wanted) (changed ? granted : done ? drop : leftAsItIs)(one);
     if (done && news) tell = () => say(t(changed ? done : nothing));
   } catch (error) {
     const stood = wanted.filter((one) => drop(one)).length > 0;

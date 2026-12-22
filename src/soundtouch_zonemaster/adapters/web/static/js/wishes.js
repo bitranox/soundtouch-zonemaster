@@ -25,9 +25,9 @@ export const now = () => (moment += 1);
  * after each the status is read once more. ``name`` is who it is about, for the notice when nothing
  * came of it; null for a wish that then simply ends. ``by`` names the button.
  */
-export function wish(key, { show = (status) => status, agrees = () => true, near = () => false, patience = [], name = null, by = null, always = false, ...more }) {
+export function wish(key, { show = (status) => status, agrees = () => true, near = () => false, coming = () => false, patience = [], name = null, by = null, always = false, ...more }) {
   end(wishes.get(key));
-  const made = { key, show, agrees, near, patience, name, by, always, answeredAt: null, dueSince: null, waited: 0, timer: null, holds: 0, ...more };
+  const made = { key, show, agrees, near, coming, patience, name, by, always, unchanged: false, answeredAt: null, dueSince: null, waited: 0, timer: null, holds: 0, ...more };
   wishes.set(key, made);
   house.paint();
   return made;
@@ -57,6 +57,18 @@ export function granted(one) {
   one.answeredAt = now();
   runOut(one, 0);
   house.paint();
+}
+
+/**
+ * The house has answered that it changed nothing. Its next status decides: the wish ends there, met or
+ * not, unless what that reports is the way to it (``coming``): then a press before this one, on another
+ * page or at the speaker, is still being carried out, and the control does not go back and forth.
+ */
+export function leftAsItIs(one) {
+  if (!isOpen(one)) return;
+  one.unchanged = true;
+  one.patience = [ON_ITS_WAY_MS];
+  granted(one);
 }
 
 /** The wish is over; false when a later press had replaced it already, whose wish stands. */
@@ -107,10 +119,15 @@ export function settle(status, begun) {
   for (const one of [...wishes.values()]) {
     if (one.answeredAt === null || one.answeredAt >= begun) continue;
     if (one.agrees(status)) end(one);
-    else if (one.dueSince !== null && one.dueSince < begun && one.holds === 0 && !waitsOn(one, status)) failed.push(one);
+    else if (one.unchanged && !one.coming(status)) {
+      end(one);
+      failed.push(one);
+    } else if (one.dueSince !== null && one.dueSince < begun && one.holds === 0 && !waitsOn(one, status)) failed.push(one);
   }
-  const names = failed.map((one) => one.name).filter((name) => name !== null);
-  if (names.length > 0) say(t("wish.undone", { name: names.join(", ") }));
+  const names = (unchanged) => failed.filter((one) => one.unchanged === unchanged && one.name !== null).map((one) => one.name).join(", ");
+  // Nothing went wrong when the house had nothing to do, so that is what the page says then.
+  const notices = [["wish.unchanged", names(true)], ["wish.undone", names(false)]].filter(([, name]) => name !== "");
+  if (notices.length > 0) say(notices.map(([key, name]) => t(key, { name })).join(" "));
 }
 
 // A wish whose time is up and that ``status`` does not agree with: false when it has failed. One that
@@ -160,19 +177,24 @@ async function timeIsUp(one) {
 // WAKE_WINDOW_S (domain/membership.py): for so long the service still counts a speaker's switching on
 // as the reason to take it into the zone. One that is not in by then is not coming.
 const SPEAKER_WAIT_MS = 20000;
+// A speaker on its way in or out when the house was asked shows as there within about this time. One
+// that plays its own source looks the same in the status, so it is taken for that no longer.
+const ON_ITS_WAY_MS = 3000;
 
 export const speakerKey = (id) => `speaker/${id}`;
 
 const isIn = (one) => one.power === "on" && one.state === "in_multiroom";
 
 // ``on`` is into multiroom too: that is where a speaker switched on goes.
+// ``coming`` is what a speaker reports that the house is still taking there.
 const WANTS = {
-  on: { fields: () => ({ power: "on", state: "in_multiroom" }), agrees: isIn },
-  alone: { fields: () => ({ power: "on", state: "on_its_own" }), agrees: (one) => one.power === "on" && one.state === "on_its_own" },
+  on: { fields: () => ({ power: "on", state: "in_multiroom" }), agrees: isIn, coming: (one) => one.power === "on" && one.state === "not_in_multiroom" },
+  alone: { fields: () => ({ power: "on", state: "on_its_own" }), agrees: (one) => one.power === "on" && one.state === "on_its_own", coming: isIn },
   // A speaker taken out of multiroom stays on_its_own while it sleeps, so off asks only that it is out of the zone.
   off: {
     fields: (one) => ({ power: "standby", volume: null, state: one.state === "in_multiroom" ? "not_in_multiroom" : one.state }),
     agrees: (one) => one.power !== "on" && one.state !== "in_multiroom",
+    coming: (one) => one.power !== "on",
   },
 };
 
@@ -180,7 +202,7 @@ const WANTS = {
 export function speakerWish(speaker, want, by) {
   const key = speakerKey(speaker.id);
   if (openWish(key)?.want === want) return null;
-  const { fields, agrees } = WANTS[want];
+  const { fields, agrees, coming } = WANTS[want];
   const show = (status) => {
     const speakers = status.speakers.map((one) => (one.id === speaker.id ? { ...one, ...fields(one) } : one));
     const nobody = !speakers.some((one) => one.state === "in_multiroom");
@@ -192,6 +214,7 @@ export function speakerWish(speaker, want, by) {
     by,
     show,
     agrees: (status) => status.speakers.filter((one) => one.id === speaker.id).every(agrees),
+    coming: (status) => status.speakers.some((one) => one.id === speaker.id && coming(one)),
     patience: [SPEAKER_WAIT_MS],
     name: speaker.name,
   });

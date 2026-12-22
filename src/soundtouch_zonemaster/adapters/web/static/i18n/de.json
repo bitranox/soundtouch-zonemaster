@@ -265,5 +265,6 @@
   "step.stillAsking": "Der nächste Sender antwortet noch nicht. Er spielt, sobald er antwortet.",
   "toast.notIntegrated": "Noch nicht eingebaut",
   "toast.sub": "Dieser Knopf funktioniert, sobald die Funktion gebaut ist.",
+  "wish.unchanged": "{name}: Das Haus hatte nichts zu ändern. Angezeigt ist, was es zuletzt gemeldet hat.",
   "wish.undone": "{name}: Das hat nicht geklappt. Angezeigt ist, was das Haus zuletzt gemeldet hat."
 }

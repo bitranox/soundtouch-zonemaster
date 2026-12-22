@@ -11,6 +11,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
+lazy from collections.abc import Sequence
 
 import pytest
 
@@ -803,6 +804,7 @@ def test_each_speaker_layout_draws_its_own_places(tmp_path: Path) -> None:
 
 UNAVAILABLE = "The house is not answering right now."
 UNDONE = "{}: that did not work. Shown is what the house last reported.".format
+UNCHANGED = "{}: the house had nothing to change. Shown is what it last reported.".format
 OUT = {"tile": ["off", "false", False], "row": ["speaker-row state-not_in_multiroom", "false", False]}
 IN = {"tile": ["in_multiroom", "true", False], "row": ["speaker-row state-in_multiroom", "true", False]}
 ONE_IN = ["1 speaker in multiroom", "true"]
@@ -1076,7 +1078,8 @@ def test_a_press_that_changed_nothing_leaves_the_pause(tmp_path: Path, press: st
     """The house wakes nobody and switches nobody off then, so its pause goes on, and one that fails is said."""
     shown = _run(tmp_path, f"nothing/{press}/{mode}")
     assert shown["answered"] == _pause_under_way(mode)
-    assert shown["timeUp"][3] == UNDONE("Multiroom")
+    unmet = "" if press == "power" else f"{UNCHANGED('Room2')} "  # off, as far as the house has reported
+    assert shown["timeUp"][3] == f"{unmet}{UNDONE('Multiroom')}"
 
 
 @MODES
@@ -1126,3 +1129,57 @@ def test_a_status_begun_before_the_time_was_up_judges_no_press(tmp_path: Path, m
 @MODES
 def test_presses_that_ran_out_unseen_share_one_notice(tmp_path: Path, mode: str) -> None:
     assert _run(tmp_path, f"unreachable/two/{mode}") == UNDONE("Room2, Room3")
+
+
+ALONE = ["on_its_own", "true", False]
+AT_ITS_SOURCE = ["not_in_multiroom", "true", False]
+
+
+# What a press shows, what the house reports instead, and the look that has it: the first status (1), or
+# the one 3 s after the answer (3) for a speaker that may still be joining.
+NOT_MET: dict[str, tuple[Sequence[object], Sequence[object], int]] = {
+    "aux": (IN["tile"], AT_ITS_SOURCE, 3),
+    "onItsOwn": (IN["tile"], ALONE, 1),
+    "offAgain": (IN["tile"], OUT["tile"], 1),
+}
+
+
+@MODES
+@pytest.mark.parametrize("press", NOT_MET)
+def test_a_press_the_house_had_nothing_to_change_for_ends_at_what_it_reports(
+    tmp_path: Path, press: str, mode: str
+) -> None:
+    """At the next status, and said; one that may still be joining is waited for 3 s, not 20."""
+    wished, reported, ends_at = NOT_MET[press]
+    looks = _run(tmp_path, f"unchanged/{press}/{mode}")
+    assert looks[ends_at] == [reported, UNCHANGED("Room2")]
+    assert looks[ends_at + 1 :] == [[reported, ""]] * (4 - ends_at), "it stays so, and nothing failed"
+    if mode == "immediate":
+        assert [look for look, _ in looks[:ends_at]] == [wished] * ends_at
+    else:
+        assert all(look[2] for look, _ in looks[:ends_at]), "busy until then"
+
+
+def test_a_speaker_off_already_when_the_house_is_switched_off_may_still_come_on(tmp_path: Path) -> None:
+    """Shown at once, that is: the power button asks for it by itself then, and is told there was nothing to do."""
+    looks = _run(tmp_path, "unchanged/offWithTheHouse/immediate")
+    assert looks[0] == [OUT["tile"], NOTHING_TO_SWITCH_OFF]
+    assert looks[3:] == [[IN["tile"], UNCHANGED("Room2")], [IN["tile"], ""]]
+
+
+@MODES
+@pytest.mark.parametrize(
+    ("press", "wished"),
+    [("joining", IN["tile"]), ("leaving", ALONE), ("offAlready", OUT["tile"])],
+)
+def test_a_press_the_house_is_carrying_out_already_does_not_go_back_and_forth(
+    tmp_path: Path, press: str, wished: list[object], mode: str
+) -> None:
+    """Asked for a moment before on another page or at the speaker: shown until the house reports it."""
+    looks = _run(tmp_path, f"unchanged/{press}/{mode}")
+    assert [notice for _, notice in looks] == [""] * 5
+    assert looks[3:] == [[wished, ""]] * 2
+    if mode == "immediate":
+        assert [look for look, _ in looks] == [wished] * 5
+    else:
+        assert looks[0][0][2] is True
