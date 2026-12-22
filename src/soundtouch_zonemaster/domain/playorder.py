@@ -18,7 +18,6 @@ one ``add`` per file rather than adding the directory.
 
 import re
 import unicodedata
-from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -89,7 +88,8 @@ def is_video(path: str) -> bool:
     Only the LAST suffix of the file's own name counts: a name holding ``mp4`` elsewhere, or a
     directory named like a video, is no video.
     """
-    return PurePosixPath(path).suffix.casefold() in VIDEO_SUFFIXES
+    stem, _, suffix = path.rpartition("/")[2].rpartition(".")
+    return bool(stem) and f".{suffix}".casefold() in VIDEO_SUFFIXES
 
 
 def without_videos(files: Iterable[str]) -> tuple[str, ...]:
