@@ -32,6 +32,8 @@ from ..envelope import Envelope, has_stdout, report_failure, write_envelope
 from ..typed_click import argument, option
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
+
     from ....application.ports import HouseStore
     from ..context import Shared
 
@@ -76,10 +78,29 @@ def open_store_or_exit(ctx: click.Context, shared: Shared, *, exclusive: bool, c
     the real one - and run as root before the first start it would leave files the service cannot
     open.
     """
-    try:
+    store = _configured_store_or_exit(ctx, shared, command=command)
+    _open_or_exit(ctx, shared, store, exclusive=exclusive, command=command)
+    return store
+
+
+def _configured_store_or_exit(ctx: click.Context, shared: Shared, *, command: str) -> HouseStore:
+    """The store the settings name, NOT opened yet, or the refusal of a setting that names none."""
+    with _refused_or_exit(ctx, shared, command=command):
         choice = database_for(shared)
-        store = store_opener_of(ctx)(choice.setting, password=choice.password, log=log)
+        return store_opener_of(ctx)(choice.setting, password=choice.password, log=log)
+
+
+def _open_or_exit(ctx: click.Context, shared: Shared, store: HouseStore, *, exclusive: bool, command: str) -> None:
+    """Open ``store``, never creating it, or report why it cannot be opened and exit."""
+    with _refused_or_exit(ctx, shared, command=command):
         store.open(exclusive=exclusive, create=False)
+
+
+@contextlib.contextmanager
+def _refused_or_exit(ctx: click.Context, shared: Shared, *, command: str) -> Generator[None]:
+    """Report what the store refuses inside the block, and exit with that refusal's own code."""
+    try:
+        yield
     except ConfigInputError as exc:
         report_failure(exc, command=command, mode=shared.mode)
         ctx.exit(ExitCode.ERROR)
@@ -96,7 +117,6 @@ def open_store_or_exit(ctx: click.Context, shared: Shared, *, exclusive: bool, c
     except StoreError as exc:
         report_failure(exc, command=command, mode=shared.mode)
         ctx.exit(ExitCode.ERROR)
-    return store
 
 
 @click.command("switch", context_settings={"help_option_names": ["-h", "--help"]})
@@ -200,14 +220,16 @@ def cli_channels_import(ctx: click.Context, *, path: str) -> None:
     """Replace the channel list with a file's. Refused while the service runs; stop it first."""
     shared = shared_of(ctx)
     command = f"{service_command} channels import"
-    # Read before the store is opened: whoever writes the pipe (or the share the file is on) decides how
-    # long the read takes, and a service starting meanwhile would be refused the writer lock.
+    # The settings are checked before the read, so a wrong database setting is named even when the file
+    # is wrong too. The store is OPENED after it: whoever writes the pipe (or the share the file is on)
+    # decides how long the read takes, and a service starting meanwhile would be refused the writer lock.
+    store = _configured_store_or_exit(ctx, shared, command=command)
     try:
         source = read_channels_source(path)
     except (OptionsError, StoreError) as exc:
         report_failure(exc, command=command, mode=shared.mode)
         ctx.exit(ExitCode.ERROR)
-    store = open_store_or_exit(ctx, shared, exclusive=True, command=command)
+    _open_or_exit(ctx, shared, store, exclusive=True, command=command)
     try:
         count = len(store.import_channels(source).channels)
         where = store.where
