@@ -3,7 +3,8 @@
 The page answers whoever reaches its port, so everything it would log per request is something a
 host on the network decides the rate of. Both limits here hold what they keep to a fixed size: a
 refused address is named once and at most ``MAX_REFUSED_PEERS`` of them, and a failure is said
-at most once per code per ``window_s``, with the count of the ones held back.
+at most once per code per ``window_s``, with the count of the ones held back. A browser over the
+volume bound is such a code, at most ``MAX_REFUSED_PEERS`` of them within one window.
 """
 
 from typing import TYPE_CHECKING, Final
@@ -37,7 +38,11 @@ class RefusedPeers:
 
 
 class OncePer:
-    """At most one line per code per ``window_s`` seconds on ``clock``; the codes are a closed set."""
+    """At most one line per code per ``window_s`` seconds on ``clock``.
+
+    Every code said is kept, so the codes are a closed set; one a host on the network chooses, its
+    address say, goes through ``code_within`` first.
+    """
 
     def __init__(self, *, window_s: float, clock: Callable[[], float]) -> None:
         self._window_s = window_s
@@ -54,3 +59,16 @@ class OncePer:
             return None
         self._said_at[code] = now
         return self._held.pop(code, 0)
+
+    def code_within(self, code: str, *, most: int, others: str) -> str:
+        """``code``, or ``others`` in its place while ``most`` codes are kept: a bound on lines and on memory.
+
+        A code whose window is over is forgotten to make room, and what it held back goes uncounted.
+        """
+        if code in self._said_at or len(self._said_at) < most:
+            return code
+        now = self._clock()
+        for old in [kept for kept, said in self._said_at.items() if now - said >= self._window_s]:
+            del self._said_at[old]
+            self._held.pop(old, None)
+        return code if len(self._said_at) < most else others

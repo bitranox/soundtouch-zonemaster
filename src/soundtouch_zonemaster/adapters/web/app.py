@@ -21,9 +21,9 @@ from ...domain.browse import SpeakerRefusal, SpeakerRefusedError, query_or_refus
 from ...domain.favourites import FavouriteRefusal, FavouriteRefusedError
 from ...domain.library import ShelfKind
 from ...domain.preferences import PreferenceRefusedError
-from .budget import PeerBudgets
+from .budget import PeerBudgets, browser_of
 from .guard import PageGuard
-from .lines import OncePer
+from .lines import MAX_REFUSED_PEERS, OncePer
 from .models import (
     EmptyBody,
     ModeBody,
@@ -86,7 +86,7 @@ def build_app(
     *, house: HouseFace, access: AllowedSubnets, address: PageAddress, bundle: StaticBundle, log: LogFn
 ) -> PageGuard:
     """The page as one ASGI app: the guard around Starlette's routes."""
-    pages = _Routes(house=house, bundle=bundle, budget=PeerBudgets(clock=time.monotonic))
+    pages = _Routes(house=house, bundle=bundle, volume_bound=_VolumeBound(log=log))
     failures = _Failures(log=log, limit=OncePer(window_s=FAILURE_LINE_EVERY_S, clock=time.monotonic))
     routes = [
         Route("/", _answering(pages.index, failures=failures)),
@@ -131,13 +131,31 @@ class _Failures:
         self._log("page", f"page: {text}{more}")
 
 
+class _VolumeBound:
+    """The bound on volume steps, and the line that names a browser over it, once per window."""
+
+    def __init__(self, *, log: LogFn) -> None:
+        self._budget = PeerBudgets(clock=time.monotonic)
+        self._limit = OncePer(window_s=FAILURE_LINE_EVERY_S, clock=time.monotonic)
+        self._lines = _Failures(log=log, limit=self._limit)
+
+    def admits(self, peer: str, step: int) -> bool:
+        if self._budget.spend(peer, step):
+            return True
+        others = "other browsers"
+        who = self._limit.code_within(browser_of(peer), most=MAX_REFUSED_PEERS, others=others)
+        ask = "ask" if who == others else "asks"
+        self._lines.say(who, f"{who} {ask} for volume steps faster than the bound; answered busy")
+        return False
+
+
 class _Routes:
     """One handler per route, over one house and one bundle; one search at a time, volume steps per browser budget."""
 
-    def __init__(self, *, house: HouseFace, bundle: StaticBundle, budget: PeerBudgets) -> None:
+    def __init__(self, *, house: HouseFace, bundle: StaticBundle, volume_bound: _VolumeBound) -> None:
         self._house = house
         self._bundle = bundle
-        self._budget = budget
+        self._volume_bound = volume_bound
         self._languages = tuple(
             sorted(key.removeprefix("i18n/").removesuffix(".json") for key in bundle.files if key.startswith("i18n/"))
         )
@@ -220,8 +238,8 @@ class _Routes:
 
     async def volume(self, request: Request) -> Response:
         asked = body_or_refuse(VolumeBody, await request.body())
-        if not self._budget.spend(_peer(request), asked.step):
-            return _error(429, "busy")  # nothing failed, so nothing is logged
+        if not self._volume_bound.admits(_peer(request), asked.step):
+            return _error(429, "busy")
         if not self._house.turn(asked.step, asked_by=_peer(request)):
             return _error(409, "nobody")
         return Response(status_code=204, headers=_NO_STORE)
@@ -241,7 +259,7 @@ class _Routes:
     async def speaker_volume(self, request: Request) -> Response:
         device_id = device_id_or_refuse(str(request.path_params["id"]))
         asked = body_or_refuse(VolumeBody, await request.body())
-        if not self._budget.spend(_peer(request), asked.step):
+        if not self._volume_bound.admits(_peer(request), asked.step):
             return _error(429, "busy")
         self._house.speaker_turn(device_id, asked.step, asked_by=_peer(request))
         return Response(status_code=204, headers=_NO_STORE)

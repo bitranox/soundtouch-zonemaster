@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Final
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-__all__ = ["HOUSE_UP_BURST", "HOUSE_UP_PER_S", "MAX_PEERS", "VOLUME_BURST", "VOLUME_PER_S", "PeerBudgets"]
+__all__ = ["HOUSE_UP_BURST", "HOUSE_UP_PER_S", "MAX_PEERS", "VOLUME_BURST", "VOLUME_PER_S", "PeerBudgets", "browser_of"]
 
 VOLUME_PER_S: Final = 40.0
 """What comes back each second to one browser: above the page's own climb (about 33), below a whole room in one."""
@@ -84,7 +84,7 @@ class PeerBudgets:
         A step either bucket cannot pay for takes nothing from either and says False.
         """
         now = self._clock()
-        bucket = self._bucket_for(_browser(peer), now)
+        bucket = self._bucket_for(browser_of(peer), now)
         bucket.refill(now)
         cost = float(step) if step > 0 else 1.0
         if cost > bucket.left:
@@ -128,7 +128,7 @@ class PeerBudgets:
         return start
 
 
-def _browser(peer: str) -> str:
+def browser_of(peer: str) -> str:
     """The key of ``peer``'s bucket: an address in one spelling, a mapped IPv4 as its IPv4, anything else itself."""
     try:
         address = ipaddress.ip_address(peer)

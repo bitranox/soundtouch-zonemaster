@@ -814,6 +814,34 @@ async def test_one_browser_spending_its_volume_budget_leaves_another_browser_s_u
     assert answers == [204, 204], "the other browser has its whole burst, on either route"
 
 
+async def test_a_browser_over_the_volume_bound_is_named_once_a_window_on_both_routes_together() -> None:
+    """The page answers busy and the house hears nothing, so the log is the only place that says who asks too fast."""
+    logs: list[str] = []
+    app = _app(FakeHouse(), logs)
+    paths = ("/api/v1/volume", "/api/v1/speakers/AABBCC0000A1/volume")
+    for peer in ("192.0.2.5", "::ffff:192.0.2.5", "192.0.2.6"):
+        transport = httpx.ASGITransport(app=app, client=(peer, 50000))
+        async with httpx.AsyncClient(transport=transport, base_url="http://192.0.2.1:8400") as client:
+            codes = [(await client.post(paths[n % 2], json={"step": 10})).status_code for n in range(20)]
+        assert 429 in codes, f"{peer} went over the bound"
+    assert logs == [
+        "page: 192.0.2.5 asks for volume steps faster than the bound; answered busy",
+        "page: 192.0.2.6 asks for volume steps faster than the bound; answered busy",
+    ]
+
+
+async def test_a_host_with_many_addresses_cannot_fill_the_log_with_refused_volume_steps() -> None:
+    logs: list[str] = []
+    app = _app(FakeHouse(), logs)
+    for n in range(1, 101):
+        transport = httpx.ASGITransport(app=app, client=(f"192.0.2.{n}", 50000))
+        async with httpx.AsyncClient(transport=transport, base_url="http://192.0.2.1:8400") as client:
+            codes = [(await client.post("/api/v1/volume", json={"step": 10})).status_code for _ in range(8)]
+        assert 429 in codes, f"192.0.2.{n} went over the bound"
+    assert len(logs) == MAX_REFUSED_PEERS + 1
+    assert logs[-1] == "page: other browsers ask for volume steps faster than the bound; answered busy"
+
+
 async def test_each_speaker_control_reaches_the_house_with_the_id_and_who_asked() -> None:
     house = FakeHouse()
     speaker = "/api/v1/speakers/aabbcc0000a1"
@@ -1038,6 +1066,23 @@ def test_a_line_is_said_once_per_code_per_window_and_counts_what_it_held() -> No
     now[0] = 160.0
     assert limit.admit("busy") == 2
     assert limit.admit("busy") is None
+
+
+def test_codes_a_host_chooses_are_kept_up_to_a_most_and_forgotten_once_their_window_is_over() -> None:
+    now = [100.0]
+    limit = OncePer(window_s=60.0, clock=lambda: now[0])
+
+    def say(code: str) -> tuple[str, int | None]:
+        kept = limit.code_within(code, most=2, others="others")
+        return kept, limit.admit(kept)
+
+    assert [say("a"), say("b"), say("c"), say("d")] == [("a", 0), ("b", 0), ("others", 0), ("others", None)]
+    assert say("a") == ("a", None), "one already kept stays itself"
+    now[0] = 159.9
+    assert say("e") == ("others", None)
+    now[0] = 160.0
+    assert say("e") == ("e", 0), "the old ones are gone, so there is room again"
+    assert say("others") == ("others", 0), "their held counts are gone with them"
 
 
 def test_the_status_carries_the_switch_the_age_and_the_shelf_as_an_object() -> None:
