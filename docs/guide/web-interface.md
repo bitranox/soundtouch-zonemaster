@@ -235,7 +235,8 @@ it: the station still plays.
 
 **Every button answers at once, also when the house needs a moment.** A speaker switched on shows as
 on in the same instant, everywhere on the page, although it needs a second or more to join; the
-volume number goes with every press of - and +, never below 0 or above 100; a heart fills. A
+volume number goes with every press of - and +, never below 0 or above 100, and a press for the house
+moves the number of each speaker in multiroom as well; a heart fills. A
 second press acts on what the page shows: on, and right after it off. The page then goes by what the
 house reports, and takes the change back, with a notice, when it does not come:
 
@@ -245,8 +246,10 @@ house reports, and takes the change back, with a notice, when it does not come:
 - a volume has not moved at all after 8 seconds. One that moved less than you pressed is shown as it
   is: each speaker stops at its own end of the scale. The house's volume is the rounded mean of its
   speakers, so it can stay the same although one of them got quieter; that counts as moved. With
-  every speaker at 0 or at 100 already, the number stays and nothing is said;
-- the house's play or pause is not in its status after 5 seconds.
+  every speaker at 0 or at 100 already, the number stays and nothing is said. A speaker that joins
+  meanwhile changes the mean, but does not count as moved;
+- the house's play or pause is not in its status after 5 seconds. Switching a speaker on ends a pause
+  only once that speaker is in multiroom, so there the 5 seconds begin then.
 
 A speaker can be on, off, in multiroom or alone already when you press, because somebody was quicker
 at the speaker or on another phone. The house then changes nothing, and the page goes by its next
@@ -254,9 +257,11 @@ status. If that is not what you asked for, such as a speaker that is on but play
 page shows what is so and says that the house had nothing to change. A speaker that may still be on
 its way into or out of multiroom gets 3 seconds first.
 
-While the house cannot be reached, the page takes nothing back and does not say that something
-failed, because it cannot know. It keeps showing what you pressed, says that the house is not
-answering, and decides by the first status it gets again.
+A press made while the house cannot be reached is taken back at once, and the page says that the house
+is not answering. When the house took the press and cannot be asked afterwards, the page does not say
+that something failed, because it cannot know: it keeps showing what you pressed, says why the house
+tells it nothing, and decides by the first status it gets again. A volume that has not moved in that
+status gets 5 seconds more.
 
 Play says no more than it knows: the button of the station you pressed changes at once, the page
 says "Asking ...", and the station counts as playing once the house has answered. With no speaker on
