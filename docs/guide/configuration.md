@@ -118,16 +118,16 @@ soundtouch-zonemaster-service channels import channels.json
 
 The file is one JSON object holding a `channels` array, one object per channel:
 
-| Field           | Meaning                                                                                         |
-|-----------------|-------------------------------------------------------------------------------------------------|
-| `number`        | the number dialled on the preset keys: digits 1 to 6 only, at most three of them                |
-| `name`          | what the channel is called                                                                      |
-| `kind`          | `radio` (an internet stream) or `mpd` (a playlist or directory MPD plays)                       |
-| `url`           | where its sound comes from: the station's address, or MPD's `httpd` output for an `mpd` channel |
-| `mpd_entry`     | `mpd` only: a stored MPD playlist. An `mpd` channel names this or `mpd_directory`, exactly one  |
+| Field           | Meaning                                                                                            |
+|-----------------|----------------------------------------------------------------------------------------------------|
+| `number`        | the number dialled on the preset keys: digits 1 to 6 only, at most three of them                   |
+| `name`          | what the channel is called                                                                         |
+| `kind`          | `radio` (an internet stream) or `mpd` (a playlist or directory MPD plays)                          |
+| `url`           | where its sound comes from: the station's address, or MPD's `httpd` output for an `mpd` channel    |
+| `mpd_entry`     | `mpd` only: a stored MPD playlist. An `mpd` channel names this or `mpd_directory`, exactly one     |
 | `mpd_directory` | `mpd` only: a directory under MPD's music directory, played in its own order, video files left out |
-| `in_rotation`   | whether next and previous step onto it (default `true`); a held thumb changes it                |
-| `end`           | `mpd` only: `wrap` (default) starts again at the end, `stop` falls silent and forgets the place |
+| `in_rotation`   | whether next and previous step onto it (default `true`); a held thumb changes it                   |
+| `end`           | `mpd` only: `wrap` (default) starts again at the end, `stop` falls silent and forgets the place    |
 
 A number of four or more digits starting with 2 or 3 belongs to the station library, so the house
 list never holds one, and an import with one is refused.
@@ -161,10 +161,10 @@ MPD needs one, and every `mpd` channel's `url` is that output's address (for exa
 `http://192.0.2.10:8000`, the machine's LAN address, not `127.0.0.1`). The service reaches MPD's
 control port through `[mpd] host` and `[mpd] port` (`127.0.0.1:6600` by default). A channel names
 either a stored playlist (`mpd_entry`) or a directory (`mpd_directory`). A directory's video files
-(`.mp4`, `.m4v`, `.mkv`, `.avi`, `.mov`, `.webm`) are left out; a playlist plays what it names. A
-room that is out of multiroom cannot dial an `mpd` channel, because MPD has one output for the whole
-house. The house remembers the
-place in each channel, and `[mpd] rewind_s` is how far back it starts when the house returns to it.
+(`.mp4`, `.m4v`, `.mkv`, `.avi`, `.mov`, `.webm`) are left out, and the log says how many each time
+the channel is loaded; a playlist plays what it names. A room that is out of multiroom cannot dial
+an `mpd` channel, because MPD has one output for the whole house. The house remembers the place in
+each channel, and `[mpd] rewind_s` is how far back it starts when the house returns to it.
 
 ## The station library
 

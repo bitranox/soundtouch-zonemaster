@@ -5805,10 +5805,24 @@ async def test_a_directory_channel_queues_no_video_files(world: World, tmp_path:
     album = ["Album/02.mp3", "Album/clip.mp4", "Album/01.mp3", "Album/live.MKV"]
     async with _mpd(directories={"Album": album}) as fake:
         options = _radio_and_directory(world, tmp_path, fake, directory="Album")
-        async with _running(options, []) as service:
+        logs: list[str] = []
+        async with _running(options, logs) as service:
             await _on_the_mpd_channel(world, service)
             await eventually(lambda: "play 0" in fake.seen, "mpd was told to play")
             assert fake.queue == ["Album/01.mp3", "Album/02.mp3"]
+            said = [line for line in logs if "video files" in line]
+            assert len(said) == 1, logs
+            assert "channel 12: directory 'Album' holds video files (2), which are left out" in said[0]
+
+
+async def test_a_directory_without_videos_says_nothing_of_videos(world: World, tmp_path: Path) -> None:
+    async with _mpd(directories={"Album": ["Album/02.mp3", "Album/01.mp3"]}) as fake:
+        options = _radio_and_directory(world, tmp_path, fake, directory="Album")
+        logs: list[str] = []
+        async with _running(options, logs) as service:
+            await _on_the_mpd_channel(world, service)
+            await eventually(lambda: "play 0" in fake.seen, "mpd was told to play")
+            assert not [line for line in logs if "video files" in line]
 
 
 async def test_a_directory_of_videos_only_is_said_to_hold_only_videos(world: World, tmp_path: Path) -> None:

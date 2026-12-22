@@ -92,8 +92,9 @@ All notable changes to this project are documented here. The format follows
   tap (the earlier behaviour).
 - A directory channel leaves video files (`.mp4`, `.m4v`, `.mkv`, `.avi`, `.mov`, `.webm`) out. MPD
   plays a video's sound track, so a music video beside an album was played too, often as a second
-  copy of a song. A place remembered inside a video goes on with the file after it, and a directory
-  that holds only videos is named in the log. A stored playlist plays what it names.
+  copy of a song. A place remembered inside a video goes on with the file after it. The log says how
+  many files a channel left out, and names a directory that holds only videos. A stored playlist
+  plays what it names.
 - An MPD channel dialled at a speaker that is out of multiroom is refused, with one line in the log.
   The speaker used to get whatever MPD was playing for the house, under the dialled channel's name.
   The service changes nothing in that room, but the speaker itself still starts its own preset for a

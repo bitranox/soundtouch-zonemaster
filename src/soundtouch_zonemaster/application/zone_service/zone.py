@@ -815,6 +815,9 @@ class ZoneReconcile(VolumeGuard):
         if not files:
             holds = f"only video files ({len(listed)}), which are not played" if listed else "no files mpd can play"
             self.log("mpd", f"channel {channel.number}: {_what_it_plays(channel)} holds {holds}")
+        elif left_out := len(listed) - len(files):
+            holds = f"video files ({left_out}), which are left out"
+            self.log("mpd", f"channel {channel.number}: {_what_it_plays(channel)} holds {holds}")
         place = self._where_to_come_back_to(channel.number, files=files)
         await mpd.play_files(files, place=place, end=channel.end)
 
