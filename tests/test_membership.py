@@ -17,6 +17,8 @@ Nothing in here does anything. It returns the set that should be in the zone; `Z
 still the only thing that changes one.
 """
 
+import pytest
+
 from soundtouch_zonemaster.domain.enums import ProductCode, SourceName
 from soundtouch_zonemaster.domain.events import SpeakerEvent
 from soundtouch_zonemaster.domain.membership import UNREACHABLE_TIMEOUT_S, WAKE_WINDOW_S, Membership
@@ -161,6 +163,54 @@ def test_a_box_playing_our_stream_that_says_it_has_no_source_stays_a_member() ->
 
     policy.observe(playing("AUX", SPEAKER_ID, at=clock.t))
     assert policy.target_members([speaker()]) == frozenset(), "a source it does name still takes it out"
+
+
+@pytest.mark.parametrize("named_its_own_station", [False, True])
+def test_no_source_does_not_end_a_wake_and_the_wake_still_ends(named_its_own_station: bool) -> None:
+    """A woken box says it before it plays our stream. It names no source, so it says nothing about where it goes."""
+    clock = FakeClock()
+    policy = _policy(clock)
+    policy.observe(playing(SourceName.STANDBY, SPEAKER_ID, at=clock.t))
+    if named_its_own_station:
+        policy.observe(playing(SourceName.LOCAL_INTERNET_RADIO, SPEAKER_ID, at=clock.t))
+    else:
+        policy.woke(SPEAKER_ID, at=clock.t)
+
+    clock.advance(1.0)
+    policy.observe(playing(SourceName.INVALID_SOURCE, SPEAKER_ID, at=clock.t))
+    assert policy.target_members([speaker()]) == {SPEAKER_ID}
+
+    clock.advance(WAKE_WINDOW_S)
+    assert policy.target_members([speaker()]) == frozenset(), "it lengthens no wake either"
+    policy.observe(playing(SourceName.INVALID_SOURCE, SPEAKER_ID, at=clock.t))
+    assert policy.last_source(SPEAKER_ID) == SourceName.INVALID_SOURCE, "after the wake it counts as before"
+
+
+def test_a_woken_box_that_says_it_has_no_source_and_then_names_aux_is_let_go() -> None:
+    clock = FakeClock()
+    policy = _policy(clock)
+    policy.observe(playing(SourceName.STANDBY, SPEAKER_ID, at=clock.t))
+    policy.observe(playing(SourceName.LOCAL_INTERNET_RADIO, SPEAKER_ID, at=clock.t))
+    policy.observe(playing(SourceName.INVALID_SOURCE, SPEAKER_ID, at=clock.t))
+
+    policy.observe(playing("AUX", SPEAKER_ID, at=clock.t))
+
+    assert policy.target_members([speaker()]) == frozenset()
+
+
+def test_no_source_does_not_end_a_hand_over() -> None:
+    clock = FakeClock()
+    policy = _policy(clock)
+    policy.observe(playing(SourceName.STANDBY, SPEAKER_ID, at=clock.t))
+    policy.handed_a_station(SPEAKER_ID, at=clock.t)
+
+    policy.observe(playing(SourceName.INVALID_SOURCE, SPEAKER_ID, at=clock.t))
+    assert policy.is_waking(SPEAKER_ID)
+    assert policy.target_members([speaker()]) == frozenset(), "a box handed the channel alone is still no member"
+
+    clock.advance(WAKE_WINDOW_S + 1.0)
+    policy.observe(playing(SourceName.INVALID_SOURCE, SPEAKER_ID, at=clock.t))
+    assert policy.last_source(SPEAKER_ID) == SourceName.INVALID_SOURCE, "after the hand-over it counts as before"
 
 
 def test_a_box_not_on_our_stream_that_says_it_has_no_source_is_no_member() -> None:

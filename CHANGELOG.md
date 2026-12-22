@@ -133,12 +133,12 @@ All notable changes to this project are documented here. The format follows
   by 73 and the one speaker playing then turned down again on its own used to bring another speaker on
   at 78 instead of 14. The same holds for steps down. The speaker that kept the most decides, one that
   joined in between included, and a step cut off at 0 or 100 counts whole. Steps that were taken back no
-  longer cancel later ones in the other direction. A speaker that heard them and
-  cannot be heard any more counts with the last level known of it; where nothing can be compared, the
-  steps count in full and the log says so.
-- A speaker that reports it has no source (`INVALID_SOURCE`) while it plays the house's stream stays in
-  the zone. It was let go, and when it was the last one the station was stopped under it, although it
-  had played on without a break.
+  longer cancel later ones in the other direction. A speaker that heard them and cannot be heard any
+  more counts with the last level known of it; where nothing can be compared, the steps count in full
+  and the log says so.
+- A speaker that reports it has no source (`INVALID_SOURCE`) while it plays the house's stream, or while
+  it is still coming on, stays in the zone. It was let go, and when it was the last one the station was
+  stopped under it, although it had played on without a break.
 - A number asked for again while the house is still changing to another one is no longer answered
   "already playing". Play on channel 3 and then on 2 again, before 3 had started, left the house on 3
   with 2 remembered; it now ends on 2, from the web page and from a preset key.

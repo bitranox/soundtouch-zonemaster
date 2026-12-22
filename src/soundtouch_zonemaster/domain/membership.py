@@ -26,14 +26,17 @@ somebody is there seconds before the box says anything itself - measured 2026-09
 (:meth:`Membership.woke`) and the wake counts for :data:`WAKE_WINDOW_S`. What a box reports between
 leaving standby and settling on a source is still uncaptured, so the window is bounded by the
 sources themselves: it begins on standby-to-internet-radio, survives further internet radio (the
-box's OWN station, which is what it names first), and is ended at once by anything else. A box
+box's OWN station, which is what it names first), and is ended at once by any other source. A box
 woken directly onto AUX is therefore never taken, where it used to be a member for one frame.
 
-**INVALID_SOURCE names no source, so it takes no box out of our stream.** Measured in the house's
+**INVALID_SOURCE names no source, so it takes no box out of our stream, and it ends no wake and no
+hand-over of a station either.** Measured in the house's
 log of 2026-12-21 and 22: three times a box in the zone reported it while it played our stream, and
 each time its transport went on reporting PLAYING, in one case for 13 minutes, until the house
 stopped the stream. Read as "gone elsewhere" it let that box go, and with the last box went the
 station. A box that did go elsewhere names where: another source, a stream of its own, or standby.
+Between its join and its first word of our stream a box is held by its wake alone, so a wake it
+ended would let the box go the same way. Of any other box it is taken as the source it is on.
 
 Nothing here acts. It answers which speakers should be in the zone; ``ZoneMaster.add_slave`` and
 ``slave_left`` remain the only things that change one.
@@ -86,7 +89,8 @@ class _Heard:
 
     Set by the standby-to-something transition and by :meth:`Membership.woke`, which is a press a
     person made at a sleeping box. Cleared by any source that is not internet radio - so the box's
-    OWN station, which is what a woken box names first, does not end its own wake.
+    OWN station, which is what a woken box names first, does not end its own wake. INVALID_SOURCE
+    names none.
     """
     remembered: bool = False
     """Set only by :meth:`Membership.restore`, and cleared by the first source the box names."""
@@ -136,7 +140,7 @@ class Membership:
             heard = _Heard(last_seen=event.received_at)
             self._heard[event.device_id] = heard
         heard.last_seen = event.received_at
-        if event.source is None or (event.source == SourceName.INVALID_SOURCE and self._plays_our_stream(heard)):
+        if event.source is None or (event.source == SourceName.INVALID_SOURCE and self._is_ours_or_on_its_way(heard)):
             return
         heard.pressed_off_at = None
         heard.handed_at = None
@@ -220,8 +224,7 @@ class Membership:
         heard = self._heard.get(device_id)
         if heard is None or heard.source != SourceName.STANDBY:
             return False
-        handed = heard.handed_at is not None and self.now() - heard.handed_at <= self.wake_window_s
-        return handed or self._still_waking(heard)
+        return self._is_being_handed_a_station(heard) or self._still_waking(heard)
 
     def is_going_off(self, device_id: str) -> bool:
         """Whether this box names a source other than STANDBY while the house's press to switch it off is recent."""
@@ -343,6 +346,14 @@ class Membership:
     def _still_waking(self, heard: _Heard) -> bool:
         """Whether this box's wake is recent enough to still count as a reason to be in."""
         return heard.woke_at is not None and self.now() - heard.woke_at <= self.wake_window_s
+
+    def _is_being_handed_a_station(self, heard: _Heard) -> bool:
+        """Whether the house handed this box a station so recently that it may not have said so yet."""
+        return heard.handed_at is not None and self.now() - heard.handed_at <= self.wake_window_s
+
+    def _is_ours_or_on_its_way(self, heard: _Heard) -> bool:
+        """Whether this box plays our stream, or is still coming on: the times "no source" says nothing new."""
+        return self._plays_our_stream(heard) or self._still_waking(heard) or self._is_being_handed_a_station(heard)
 
     def _plays_our_stream(self, heard: _Heard) -> bool:
         """Our stream, not merely internet radio. The owner is the whole difference."""
