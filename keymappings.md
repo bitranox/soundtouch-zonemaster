@@ -273,7 +273,9 @@ keys are that room's own again.
   house database, and takes it when it next joins: the join turns it down and fades it back up to its
   own level plus what it missed. A box owed below zero joins at zero. It takes no more of the missed
   steps than the boxes that heard them have kept: turn the house up by 20 and then the one box playing
-  down by 14 on its own, and a box that was off comes on 6 louder. When several boxes heard the steps,
+  down by 14 on its own, and a box that was off comes on 6 louder. A step taken back does not cancel a
+  later one the other way: up by 20, that box alone back by 20, and the house down by 20, and the box
+  comes on 20 quieter. When several boxes heard the steps,
   the one that kept the most decides, and a box that joined in between counts from its join. A step cut
   off at 0 or 100 counts whole, because nobody took it back. A box the service cannot hear any more
   counts with the last level known of it. Where nothing is known to compare with, the steps count in

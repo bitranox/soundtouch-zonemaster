@@ -17,7 +17,6 @@ from soundtouch_zonemaster.domain.housevolume import (
     RENEW_S,
     HouseVolume,
     MissedSteps,
-    kept_of,
     mean_level,
     owe,
     stepped,
@@ -268,7 +267,12 @@ def test_a_report_of_the_same_level_is_no_step() -> None:
 def test_a_box_takes_no_more_of_what_it_missed_than_the_others_kept(
     owed: int, then: dict[str, int], now: dict[str, int], kept: int
 ) -> None:
-    assert kept_of(owed, then=then, now=now) == kept
+    missed = MissedSteps()
+    missed.stepped(
+        owed, missed_by=[ROOM1], owed={}, before=then, after={box: level + owed for box, level in then.items()}
+    )
+
+    assert missed.kept(ROOM1, owed={ROOM1: owed}, levels=now) == kept
 
 
 @pytest.mark.parametrize(
@@ -350,6 +354,166 @@ def test_two_boxes_that_heard_each_other_s_steps_are_not_asked_in_a_circle() -> 
     missed.stepped(+5, missed_by=[ROOM1], owed={ROOM2: 5}, before={ROOM1: 35, ROOM2: 20}, after={ROOM2: 25})
 
     assert missed.kept(ROOM2, owed={ROOM1: 5, ROOM2: 5}, levels={ROOM1: 35, ROOM2: 25}) == 5
+
+
+class _House:
+    """A house of boxes, moved the way the service moves them: room 2 is the one that is off at first."""
+
+    def __init__(self, **levels: int) -> None:
+        self.levels = {ROOM1: 30, ROOM4: 50, ROOM2: 40} | levels
+        self.on = {ROOM1}
+        self.owed: dict[str, int] = {}
+        self.missed = MissedSteps()
+
+    def house(self, step: int) -> None:
+        """A step from the page: every box that is on moves, and the others are owed it."""
+        before = dict(self.levels)
+        for box in self.on:
+            self.levels[box] = stepped(self.levels[box], step)
+        after = {box: self.levels[box] for box in self.on}
+        off = [box for box in self.levels if box not in self.on]
+        self.missed.stepped(step, missed_by=off, owed=self.owed, before=before, after=after)
+        self.owed = owe(self.owed, off, step)
+
+    def alone(self, step: int, box: str = ROOM1) -> None:
+        self.levels[box] = stepped(self.levels[box], step)
+
+    def joins(self, box: str) -> int:
+        kept = self.missed.kept(box, owed=self.owed, levels=self.levels)
+        level = stepped(self.levels[box], kept)
+        self.missed.joined(box, level, owed=self.owed, levels=self.levels)
+        self.owed.pop(box, None)
+        self.levels[box] = level
+        self.on.add(box)
+        return level
+
+    def goes_off(self, box: str) -> None:
+        self.on.discard(box)
+
+    def starts_again(self) -> None:
+        """What the boxes that heard the steps kept of them is not in the saved state."""
+        self.missed = MissedSteps()
+
+
+@pytest.mark.parametrize(
+    ("moves", "joins_at"),
+    [
+        # The first step was taken back by hand; the one the other way, after it, was not.
+        (("house +20", "alone -20", "house -20"), 20),
+        (("house +20", "alone -20", "house -30"), 10),
+        (("house +20", "alone -20", "house -10"), 30),
+        (("house -20", "alone +20", "house +20"), 60),
+        (("house -20", "alone +20", "house +30"), 70),
+        (("house -20", "alone +20", "house +10"), 50),
+        (("house +20", "alone -20", "house +5"), 45),
+        (("house +20", "alone -20", "house -20", "alone +20"), 40),  # and then that one was, too
+        (("house +20", "alone -10", "house -20"), 30),  # half of the first one was
+        # The house took its own step back, so nothing is left for a hand to take.
+        (("house +20", "house -20"), 40),
+        (("house +20", "house -20", "alone +20"), 40),
+        (("house +20", "house -5", "alone +50"), 55),
+        # A hand that goes further than the steps is that room's own.
+        (("house +10", "alone +30", "house -10"), 40),
+        (("house +10", "alone +30", "house +10", "alone -30"), 60),
+        (("house +10", "alone +30", "house +10", "alone -35"), 55),
+        (("house -10", "alone +30", "house -20"), 20),
+        (("house +10", "alone +30", "house -10", "house +10", "alone -10"), 40),  # nothing left: a fresh start
+        # A hand that turned a step back can turn it up again.
+        (("house +10", "alone -5", "house +2", "alone +5"), 52),
+    ],
+)
+def test_steps_in_both_directions_are_kept_or_taken_back_each_on_its_own(moves: tuple[str, ...], joins_at: int) -> None:
+    house = _House()
+    for who, step in (move.split() for move in moves):
+        (house.house if who == "house" else house.alone)(int(step))
+
+    assert house.joins(ROOM2) == joins_at
+
+
+@pytest.mark.parametrize(
+    ("stands", "moves", "joins_at"),
+    [
+        ({ROOM1: 95}, (("house", +10), ("alone", -10), ("house", -20)), 20),
+        ({ROOM1: 5}, (("house", -10), ("alone", +10), ("house", +20)), 60),
+        ({ROOM1: 95}, (("house", +10), ("house", -10)), 40),
+        ({ROOM1: 95}, (("house", +10), ("house", -10), ("alone", +5)), 40),
+        ({ROOM1: 10}, (("house", +20), ("alone", -20), ("house", -20)), 20),
+        ({ROOM2: 95}, (("house", +20), ("alone", -20), ("house", -20)), 75),
+        ({ROOM2: 10}, (("house", +20), ("alone", -20), ("house", -20)), 0),
+    ],
+)
+def test_the_end_of_the_scale_changes_no_step_that_turns_round(
+    stands: dict[str, int], moves: tuple[tuple[str, int], ...], joins_at: int
+) -> None:
+    house = _House(**stands)
+    for who, step in moves:
+        (house.house if who == "house" else house.alone)(step)
+
+    assert house.joins(ROOM2) == joins_at
+
+
+@pytest.mark.parametrize(("both", "joins_at"), [(False, 40), (True, 20)])
+def test_a_step_one_box_kept_cancels_the_one_back_and_one_nobody_kept_does_not(both: bool, joins_at: int) -> None:
+    house = _House()
+    house.on.add(ROOM4)
+    house.house(+20)
+    house.alone(-20)
+    if both:
+        house.alone(-20, ROOM4)
+    house.house(-20)
+
+    assert house.joins(ROOM2) == joins_at
+
+
+def test_a_box_that_heard_only_the_first_steps_hands_what_became_of_them_to_the_next() -> None:
+    """Room 1 took its twenty back, room 4 came in and heard the twenty down, and room 1 is off by then."""
+    house = _House()
+    house.house(+20)
+    house.alone(-20)
+    assert house.joins(ROOM4) == 50
+    house.goes_off(ROOM1)
+    house.house(-20)
+
+    assert house.joins(ROOM2) == 20
+
+
+def test_after_a_restart_the_steps_before_it_count_in_full_against_the_ones_after() -> None:
+    house = _House()
+    house.house(+20)
+    house.alone(-20)
+    house.starts_again()
+    house.house(-20)
+    assert house.joins(ROOM2) == 40
+
+
+def test_steps_a_box_took_as_it_joined_are_not_taken_again() -> None:
+    """What it is owed adds up to nothing, so nothing in the saved state says it has taken them."""
+    house = _House()
+    house.house(+20)
+    house.alone(-20)
+    house.house(-20)
+    assert house.joins(ROOM2) == 20
+    house.goes_off(ROOM2)
+    assert house.joins(ROOM2) == 20
+
+
+@pytest.mark.parametrize(("stepped_since", "joins_at"), [(False, 20), (True, 45)])
+def test_a_join_that_could_not_turn_the_box_down_leaves_the_steps_to_the_next(
+    stepped_since: bool, joins_at: int
+) -> None:
+    """After another step nobody can say what those steps came to, and they count as what is owed."""
+    house = _House()
+    house.house(+20)
+    house.alone(-20)
+    house.house(-20)
+    house.missed.joined(ROOM2, 20, owed=house.owed, levels=house.levels)
+    if stepped_since:
+        house.missed.stepped(+5, missed_by=[ROOM2], owed={}, before={ROOM1: 10}, after={ROOM1: 15})
+        house.owed = {ROOM2: 5}
+        house.levels[ROOM1] = 15
+    house.missed.not_taken(ROOM2)
+
+    assert house.joins(ROOM2) == joins_at
 
 
 def test_a_box_that_is_off_is_owed_every_step_it_missed() -> None:

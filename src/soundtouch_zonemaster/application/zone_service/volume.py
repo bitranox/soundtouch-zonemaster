@@ -140,14 +140,20 @@ class VolumeGuard(SpeakerBook):
         target = stepped(level, kept)
         compared = self._missed_steps.can_compare(speaker.device_id, levels=levels)
         self._missed_steps.joined(speaker.device_id, target, owed=self._owed_volume, levels=levels)
-        if not owed:
+        if not owed and not kept:
             return level
+        if not compared:
+            what_became_of_it = ", counted in full because it is not known what the others kept of it"
+        elif kept == owed:
+            what_became_of_it = ""
+        elif min(owed, 0) <= kept <= max(owed, 0):
+            what_became_of_it = f", of which the others kept {kept:+d}"
+        else:
+            # Up, taken back by hand, and down: what was kept is no part of what the steps add up to.
+            what_became_of_it = f", and the others kept {kept:+d} of its steps"
         self.log(
             "zone",
-            f"{speaker.name} missed {owed:+d} of house volume while it was off"
-            + ("" if compared else ", counted in full because it is not known what the others kept of it")
-            + (f", of which the others kept {kept:+d}" if kept != owed else "")
-            + f": {level} to {target}",
+            f"{speaker.name} missed {owed:+d} of house volume while it was off{what_became_of_it}: {level} to {target}",
         )
         return target
 
@@ -171,6 +177,7 @@ class VolumeGuard(SpeakerBook):
 
     async def _owe_again(self, speaker: Speaker, owed: int) -> None:
         """Put back steps a join took and then could not apply, so the next join takes them."""
+        self._missed_steps.not_taken(speaker.device_id)
         if owed:
             self._owed_volume = owe(self._owed_volume, [speaker.device_id], owed)
         await self._save_the_state()

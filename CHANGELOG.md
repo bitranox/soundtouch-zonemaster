@@ -132,7 +132,8 @@ All notable changes to this project are documented here. The format follows
   volume steps it missed only as far as the speakers that heard them have kept them: the house turned up
   by 73 and the one speaker playing then turned down again on its own used to bring another speaker on
   at 78 instead of 14. The same holds for steps down. The speaker that kept the most decides, one that
-  joined in between included, and a step cut off at 0 or 100 counts whole. A speaker that heard them and
+  joined in between included, and a step cut off at 0 or 100 counts whole. Steps that were taken back no
+  longer cancel later ones in the other direction. A speaker that heard them and
   cannot be heard any more counts with the last level known of it; where nothing can be compared, the
   steps count in full and the log says so.
 - A speaker that reports it has no source (`INVALID_SOURCE`) while it plays the house's stream stays in

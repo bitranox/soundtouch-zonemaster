@@ -3831,6 +3831,56 @@ async def test_a_step_never_starts_from_a_level_from_before_the_channel_was_lost
         assert world.studio.volume == 60
 
 
+async def _up_back_alone_and_down(service: ZoneService, box: FakeSpeaker, device_id: str) -> None:
+    """The house up by twenty, this box alone down again by as much, and the house down by twenty."""
+    stood = box.volume
+    assert service.turn(20, asked_by=PEER)
+    await eventually(lambda: box.volume == stood + 20, "the house is up")
+    service.speaker_turn(device_id, -20, asked_by=PEER)
+    await eventually(lambda: box.volume == stood, "the box alone is back")
+    assert service.turn(-20, asked_by=PEER)
+    await eventually(lambda: box.volume == stood - 20, "the house is down")
+
+
+@pytest.mark.parametrize("unheard", [False, True], ids=["heard", "channel lost"])
+async def test_a_step_taken_back_by_hand_does_not_cancel_the_next_one_the_other_way(
+    world: World, tmp_path: Path, unheard: bool
+) -> None:
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    world.hallway.volume = 40
+    async with _running_counted(options, logs) as service:
+        assert await _comes_in(options, world.studio, STUDIO_ID) == 30
+        await _up_back_alone_and_down(service, world.studio, STUDIO_ID)
+        if unheard:
+            await world.studio.cut_the_channel()
+            await eventually(lambda: not service.can_hear(STUDIO_ID), "nobody hears the studio")
+
+        assert await _comes_in(options, world.hallway, HALLWAY_ID) == 20
+    assert _said(logs, "missed +0 of house volume while it was off, and the others kept -20 of its steps: 40 to 20")
+
+
+async def test_a_box_that_could_not_be_turned_down_takes_the_steps_at_its_next_join(
+    world: World, tmp_path: Path
+) -> None:
+    """They add up to nothing, so what is owed does not say that there are any."""
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    world.hallway.volume = 40
+    world.hallway.refuse = frozenset({"POST /volume"})
+    async with _running(options, logs) as service:
+        assert await _comes_in(options, world.studio, STUDIO_ID) == 30
+        await _up_back_alone_and_down(service, world.studio, STUDIO_ID)
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
+        await eventually(lambda: _said(logs, "Bose Hallway: could not be turned down"), "the mute failed")
+        await eventually(lambda: set(_slaves(service)) == {STUDIO_IP, HALLWAY_IP}, "and it joined as it is")
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=SourceName.STANDBY))
+        await eventually(lambda: _slaves(service) == (STUDIO_IP,), "the hallway is off again")
+        world.hallway.refuse = frozenset()
+
+        assert await _comes_in(options, world.hallway, HALLWAY_ID) == 20
+
+
 async def test_steps_nobody_can_compare_count_in_full_and_the_log_says_so(world: World, tmp_path: Path) -> None:
     options = _options(world, tmp_path)
     logs: list[str] = []

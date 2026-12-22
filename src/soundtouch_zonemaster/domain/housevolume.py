@@ -36,7 +36,6 @@ __all__ = [
     "RENEW_S",
     "HouseVolume",
     "MissedSteps",
-    "kept_of",
     "mean_level",
     "owe",
     "stepped",
@@ -110,34 +109,49 @@ def owe(owed: Mapping[str, int], device_ids: Iterable[str], step: int) -> dict[s
     return after
 
 
-def kept_of(owed: int, *, then: Mapping[str, int], now: Mapping[str, int]) -> int:
-    """How much of ``owed`` the boxes that took those steps have kept: the rest was taken back.
+@dataclass(frozen=True, slots=True)
+class _Heard:
+    """What one box has kept of the steps another box missed, as of where it stood when last looked at."""
 
-    ``then`` is where each would stand with none of the steps, ``now`` where it stands. The house
-    turned up by 73 at the one box playing, and that box turned down again on its own by 71, leaves
-    a box that was off owing 73 that nobody hears any more. So it takes no more of the steps than
-    the box that kept the most. A box whose level is not known, then or now, says nothing, and with
-    none left to say anything the whole of it is taken.
-    """
-    moved = [now[device_id] - level for device_id, level in then.items() if device_id in now]
-    if not moved:
-        return owed
-    return max(0, min(owed, max(moved))) if owed > 0 else min(0, max(owed, min(moved)))
+    kept: int
+    own: int
+    """How far a hand has turned it beyond those steps: that is its own room, and no step."""
+    stands: int
+
+    def turned_to(self, stands: int, *, owed: int) -> _Heard:
+        """The same box standing at ``stands`` now: whatever is between the two, a hand did.
+
+        A hand first gives back what it had turned the box beyond the steps. After that it takes
+        steps back, as far as nothing kept, or turns up again what was taken back, as far as
+        ``owed``, which is what is left of the steps when nobody turns anything.
+        """
+        by_hand = stands - self.stands
+        reaches = by_hand
+        if self.own * by_hand < 0:
+            reaches = by_hand + self.own if abs(by_hand) > abs(self.own) else 0
+        kept = max(min(0, self.kept, owed), min(max(0, self.kept, owed), self.kept + reaches))
+        return _Heard(kept=kept, own=self.own + by_hand - (kept - self.kept), stands=stands)
 
 
 class MissedSteps:
     """Which boxes heard the steps another box is owed, and how much of those steps they have kept.
 
-    Per box that is owed steps, and per box that heard any of them: the level the second would stand
-    at if it had taken none. How far it stands from that is what it kept. The level is moved by
-    whatever the end of the scale cut off a step, because nobody took that part back.
+    The house turned up by 73 at the one box playing, and that box turned down again on its own by
+    71, leaves a box that was off owing 73 that nobody hears any more: it takes two. So what a box
+    kept is followed from step to step. A hand takes back only steps made before it, and one taken
+    back does not cancel a later one the other way: up 20, back 20 alone, down 20 is a house that
+    went down by 20, although what is owed adds up to nothing. A step cut off at the end of the
+    scale is kept whole, because nobody took it back.
 
     Not in the saved state: after a restart nobody can say what became of the steps before it. A box
     takes those in full, and the ones after it are compared as always.
     """
 
     def __init__(self) -> None:
-        self._without: dict[str, dict[str, int]] = {}
+        self._heard: dict[str, dict[str, _Heard]] = {}
+        """Per box that missed steps, and per box that heard any of them."""
+        self._taken: dict[str, dict[str, _Heard]] = {}
+        """What a box took as it joined, for as long as the join may still turn out not to have moved it."""
 
     def kept(
         self,
@@ -147,30 +161,54 @@ class MissedSteps:
         levels: Mapping[str, int],
         asked_for: frozenset[str] = frozenset(),
     ) -> int:
-        """How much of what this box is owed it takes, were it to join now (:func:`kept_of`).
+        """How much of what this box missed it takes, were it to join now.
 
-        A box that heard some of the steps and is off itself by now is owed the later ones. It stands
-        where it would once it had joined, or its level would say that those were taken back.
-        ``asked_for`` holds the boxes this is being worked out for, so two boxes never ask each other.
+        That of the box that comes nearest to all of it, so one box turned back on its own takes
+        nothing from the others. A box whose level is not known says nothing, and with none left to
+        say anything the whole of it is taken. ``asked_for`` holds the boxes this is being worked
+        out for, so two boxes never ask each other.
         """
-        without = self._without.get(device_id, {})
+        whole = owed.get(device_id, 0)
+        heard = self._as_of_now(device_id, owed=owed, levels=levels, asked_for=asked_for)
+        said = [heard[box].kept for box in heard if box in levels and box not in asked_for]
+        return min(said, key=lambda kept: (abs(kept - whole), kept), default=whole)
+
+    def _as_of_now(
+        self,
+        device_id: str,
+        *,
+        owed: Mapping[str, int],
+        levels: Mapping[str, int],
+        asked_for: frozenset[str] = frozenset(),
+    ) -> dict[str, _Heard]:
+        """Every box that heard steps this one missed, with what hands did since taken in where its level is known."""
         asking = asked_for | {device_id}
-        now = {
-            box: levels[box] + self.kept(box, owed=owed, levels=levels, asked_for=asking)
-            for box in without
+        whole = owed.get(device_id, 0)
+        return {
+            box: heard.turned_to(self._stands(box, owed=owed, levels=levels, asked_for=asking), owed=whole)
             if box in levels and box not in asking
+            else heard
+            for box, heard in self._heard.get(device_id, {}).items()
         }
-        return kept_of(owed.get(device_id, 0), then=without, now=now)
+
+    def _stands(
+        self, box: str, *, owed: Mapping[str, int], levels: Mapping[str, int], asked_for: frozenset[str]
+    ) -> int:
+        """Where a box stands, one that is off itself where it would once it had joined.
+
+        Else its level would say that the steps it is owed were taken back.
+        """
+        return levels[box] + self.kept(box, owed=owed, levels=levels, asked_for=asked_for)
 
     def can_compare(self, device_id: str, *, levels: Mapping[str, int]) -> bool:
         """Whether any box that heard this one's missed steps says what became of them. If not, they count in full."""
-        return any(box in levels for box in self._without.get(device_id, {}))
+        return any(box in levels for box in self._heard.get(device_id, {}))
 
     def stepped(
         self,
         step: int,
         *,
-        missed_by: Iterable[str],
+        missed_by: Collection[str],
         owed: Mapping[str, int],
         before: Mapping[str, int],
         after: Mapping[str, int],
@@ -181,34 +219,45 @@ class MissedSteps:
         hears its first step for a box already owed some counts as having kept what was kept so far:
         it took them at its own join, or the service was started again since.
         """
-        without: dict[str, dict[str, int]] = {}
-        for device_id in {*owed, *missed_by}:
-            known = self._without.get(device_id, {}) if device_id in owed else {}
-            kept = self.kept(device_id, owed=owed, levels=before) if device_id in owed else 0
-            without[device_id] = dict(known)
-            for box, level in after.items():
-                if box != device_id and box in before:
-                    cut_off = step - (level - before[box])
-                    without[device_id][box] = known.get(box, before[box] - kept) - cut_off
-        self._without = without
+        moved = {box: level - before[box] for box, level in after.items() if box in before}
+        moved |= dict.fromkeys(missed_by, step)
+        heard: dict[str, dict[str, _Heard]] = {}
+        for device_id in {*self._heard, *owed, *missed_by}:
+            mine = step if device_id in missed_by else 0
+            kept = self.kept(device_id, owed=owed, levels=before) + mine
+            boxes = {
+                box: _Heard(kept=was.kept + mine, own=was.own, stands=was.stands + moved[box]) if box in moved else was
+                for box, was in self._as_of_now(device_id, owed=owed, levels=before).items()
+            }
+            for box in after:
+                if box != device_id and box in before and box not in boxes:
+                    stood = self._stands(box, owed=owed, levels=before, asked_for=frozenset({device_id}))
+                    boxes[box] = _Heard(kept=kept, own=0, stands=stood + moved[box])
+            if owed.get(device_id, 0) + mine or any(was.kept for was in boxes.values()):
+                heard[device_id] = boxes
+        self._heard = heard
+        self._taken.clear()
 
     def joined(self, device_id: str, level: int, *, owed: Mapping[str, int], levels: Mapping[str, int]) -> None:
-        """A box is put at ``level`` as it joins, with what it was owed. Asked BEFORE that leaves ``owed``.
+        """A box is put at ``level`` as it joins, with what it missed. Asked BEFORE that leaves ``owed``.
 
-        From here on it is one of the boxes that heard what every other box is still owed.
+        From here on it is one of the boxes that heard what every other box still misses.
         """
-        without: dict[str, dict[str, int]] = {}
-        for other in owed:
-            known = self._without.get(other, {})
-            without[other] = dict(known)
-            if other == device_id:
-                continue
-            if device_id in known:
-                cut_off = levels[device_id] + self.kept(device_id, owed=owed, levels=levels) - level
-                without[other][device_id] = known[device_id] - cut_off
-            else:
-                without[other][device_id] = level - self.kept(other, owed=owed, levels=levels)
-        self._without = without
+        heard: dict[str, dict[str, _Heard]] = {}
+        for other in {*self._heard, *owed} - {device_id}:
+            boxes = self._as_of_now(other, owed=owed, levels=levels)
+            was = boxes.get(device_id) or _Heard(kept=self.kept(other, owed=owed, levels=levels), own=0, stands=level)
+            heard[other] = boxes | {device_id: _Heard(kept=was.kept, own=was.own, stands=level)}
+        self._taken = {device_id: self._heard.get(device_id, {})}
+        self._heard = heard
+
+    def not_taken(self, device_id: str) -> None:
+        """The box could not be moved as it joined, so it still misses the steps :meth:`joined` gave it.
+
+        Unless the house has stepped since: then nobody can say any more what those steps came to.
+        """
+        if taken := self._taken.pop(device_id, None):
+            self._heard[device_id] = taken
 
 
 class HouseVolume:
