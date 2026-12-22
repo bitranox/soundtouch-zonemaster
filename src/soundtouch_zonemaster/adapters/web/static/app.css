@@ -607,9 +607,12 @@ body:not(.zone-plays) .play-stop .icon-pause {
   color: var(--amber);
 }
 
+/* Space between: with the bar hidden ("buttons only") - stays at the start and + at the end, where
+   they sit with the bar between them; a shown bar fills the row and changes nothing. */
 .volume-row {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
 }
 
