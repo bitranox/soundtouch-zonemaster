@@ -271,7 +271,8 @@ re-runs the three analysis instruments and requires their recorded output byte f
 Format-independent: `--json`/`--json-bare` change the bytes, not the code. A click USAGE error
 (a missing or bad option) exits 2 as well, and with either flag on argv it is the refusal envelope
 on stdout; without one it is click's prose on stderr. A closed stdout or stderr (`>&-`, `2>&-`) does
-not change the code either; a refusal that has no stdout for its envelope is said on stderr.
+not change the code either, except for `channels export --output -`, which is refused without a stdout
+to write to; a refusal that has no stdout for its envelope is said on stderr.
 
 ---
 
