@@ -1211,3 +1211,32 @@ def test_a_house_volume_with_every_room_at_the_end_stays_there_without_a_word(
     """No room can go further, so nothing failed: the number is already what the press asks for."""
     looks = _run(tmp_path, f"turned/{press}/{mode}")
     assert looks == [[level, mode == "spinner", ""]] + [[level, False, ""]] * 3
+
+
+@MODES
+@pytest.mark.parametrize("order", ["playFirst", "playThenStep", "stepThenPlay"])
+def test_a_play_a_step_has_overtaken_promises_its_number_no_more(tmp_path: Path, order: str, mode: str) -> None:
+    """12, then Previous, back to 11: both worked, in whatever order the house's answers come."""
+    plays = ["pause", False, "Now playing", "1 speaker in multiroom"]
+    shown = _run(tmp_path, f"steppedBack/{order}/{mode}")
+    assert shown == {"answered": [plays, "Playing Eleven"], "reported": plays, "timeUp": [plays, ""]}
+
+
+@MODES
+@pytest.mark.parametrize("order", ["playFirst", "playThenStep", "stepThenPlay"])
+def test_what_an_overtaken_play_did_to_the_house_still_shows(tmp_path: Path, order: str, mode: str) -> None:
+    """It switched the house on and ended its pause, which the step's answer says nothing of."""
+    plays = ["pause", False, "Now playing", "1 speaker in multiroom"]
+    off = ["play", False, "Stopped", "The house is off"]
+    shown = _run(tmp_path, f"steppedBack/{order}/fromOff/{mode}")
+    assert shown["answered"] == [plays if mode == "immediate" else off, "Playing Eleven"]
+    assert (shown["reported"], shown["timeUp"]) == (plays, [plays, ""])
+
+
+@MODES
+def test_an_answered_play_is_not_said_to_have_failed_while_a_step_is_out(tmp_path: Path, mode: str) -> None:
+    """The step may be why no status names its number; one that moved nothing leaves the number asked for."""
+    shown = _run(tmp_path / "slow", f"steppedBack/slow/{mode}")
+    assert shown == {"waiting": "", "answered": ["Now playing", "Playing Radio"], "timeUp": ""}
+    label = "One moment ..." if mode == "immediate" else "Now playing"
+    assert _run(tmp_path / "nowhere", f"steppedBack/nowhere/{mode}") == label

@@ -2447,8 +2447,7 @@ for (const mode of ["immediate", "spinner"]) {
     await eleventh();
     if (order === "stepThenPlay") await twelve();
     const answered = [look(), said()];
-    answers["/api/v1/status"] = statusOf({ ...zone, house_on: true, paused: false }, eleven);
-    await later.pass(0);
+    await read({ ...zone, house_on: true, paused: false }, eleven);
     const reported = look();
     await later.pass(5000);
     return { answered, reported, timeUp: [look(), said()] };
@@ -2457,6 +2456,23 @@ for (const mode of ["immediate", "spinner"]) {
     scenarios[`steppedBack/${order}/${mode}`] = steppedBack(order);
     scenarios[`steppedBack/${order}/fromOff/${mode}`] = steppedBack(order, { ...roomsZone(), house_on: false, paused: true }, { switched_on: true });
   }
+  // The house is back on its number long before it answers the step that took it there.
+  scenarios[`steppedBack/slow/${mode}`] = async () => {
+    const later = await begin(roomsZone());
+    const held = heldAnswers();
+    play("12", "Twelve");
+    await held.next(played("playing", { number: "12", name: "Twelve" }));
+    regions.app.byClass("step")[0].click();
+    await settled();
+    await read(roomsZone(), RADIO);
+    said();
+    await later.pass(5000);
+    const waiting = said();
+    await held.next(played("playing", { number: "6", name: "Radio" }));
+    const answered = [houseLook().label, said()];
+    await later.pass(5000);
+    return { waiting, answered, timeUp: said() };
+  };
   // The step after a play finds nothing to move: the number the play was answered with stays asked for.
   scenarios[`steppedBack/nowhere/${mode}`] = async () => {
     await begin(roomsZone());
