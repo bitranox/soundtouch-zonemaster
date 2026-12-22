@@ -2,7 +2,7 @@
 // sees while the steps are on their way. Quick presses add up in it, and it ends at what the house
 // reports, which may be less: each speaker stops at its own end of the scale.
 import { api } from "./api.js";
-import { lastStatus, lookAgain } from "./house.js";
+import { houseSaid, lastStatus, lookAgain } from "./house.js";
 import { t } from "./i18n.js";
 import { spinning } from "./pressmode.js";
 import { sayFailure } from "./toast.js";
@@ -18,9 +18,12 @@ export const volumeKey = (id) => `volume/${id}`;
 
 const within = (level) => Math.max(0, Math.min(100, level));
 
-/** The house's volume as ``turn`` takes it. */
+const levelsIn = (status) => new Map(status.speakers.filter((one) => one.state === "in_multiroom").map((one) => [one.id, one.volume ?? null]));
+
+/** The house's volume as ``turn`` takes it. ``parts`` are the levels it is the rounded mean of. */
 export const houseLevel = () => ({
   key: HOUSE_VOLUME,
+  parts: levelsIn,
   name: t("main.houseVolume"),
   of: (status) => status.volume ?? null,
   shown: (status, volume) => ({ ...status, volume }),
@@ -79,8 +82,12 @@ async function turn(level, status, step, { by = null, slid = false }) {
   }
 }
 
-function levelWish({ key, name, of, shown }, from) {
+function levelWish({ key, name, of, shown, parts = () => new Map() }, from) {
   const steps = [];
+  const before = parts(houseSaid());
+  // One quiet room of several hardly moves their mean, and rounded it may not move at all: what moved
+  // is then seen at the speakers alone. One that joined or left since says nothing about the press.
+  const aPartMoved = (status) => [...parts(status)].some(([id, level]) => level !== null && (before.get(id) ?? level) !== level);
   const target = () => steps.reduce((level, step) => within(level + step), from);
   return wish(key, {
     from,
@@ -91,6 +98,6 @@ function levelWish({ key, name, of, shown }, from) {
     // A speaker switched off meanwhile has no level to show.
     show: (status) => (from === null || of(status) === null ? status : shown(status, target())),
     agrees: (status) => of(status) === null || of(status) === target(),
-    near: (status) => of(status) !== from,
+    near: (status) => of(status) !== from || aPartMoved(status),
   });
 }

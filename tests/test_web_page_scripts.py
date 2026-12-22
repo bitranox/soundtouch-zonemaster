@@ -1183,3 +1183,31 @@ def test_a_press_the_house_is_carrying_out_already_does_not_go_back_and_forth(
         assert [look for look, _ in looks] == [wished] * 5
     else:
         assert looks[0][0][2] is True
+
+
+@MODES
+@pytest.mark.parametrize(
+    ("press", "level", "asked"), [("oneMoved", "3", "1"), ("partOfTheWay", "3", "1"), ("twoRooms", "15", "14")]
+)
+def test_a_house_volume_that_moved_a_room_but_not_the_mean_is_no_failure(
+    tmp_path: Path, press: str, level: str, asked: str, mode: str
+) -> None:
+    """The house's number is the rounded mean, so one quiet room of several may leave it as it was."""
+    pressed = [asked, False, ""] if mode == "immediate" else [level, True, ""]
+    assert _run(tmp_path, f"turned/{press}/{mode}") == [pressed, pressed, [level, False, ""], [level, False, ""]]
+
+
+@MODES
+def test_a_house_volume_that_moved_no_room_is_said_to_have_failed(tmp_path: Path, mode: str) -> None:
+    pressed = ["1", False, ""] if mode == "immediate" else ["3", True, ""]
+    assert _run(tmp_path, f"turned/noneMoved/{mode}") == [pressed] * 3 + [["3", False, UNDONE("House volume")]]
+
+
+@MODES
+@pytest.mark.parametrize(("press", "level"), [("allAtNothing", "0"), ("allAtFull", "100")])
+def test_a_house_volume_with_every_room_at_the_end_stays_there_without_a_word(
+    tmp_path: Path, press: str, level: str, mode: str
+) -> None:
+    """No room can go further, so nothing failed: the number is already what the press asks for."""
+    looks = _run(tmp_path, f"turned/{press}/{mode}")
+    assert looks == [[level, mode == "spinner", ""]] + [[level, False, ""]] * 3
