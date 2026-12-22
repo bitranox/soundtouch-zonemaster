@@ -188,6 +188,7 @@ def test_the_volume_bar_is_moved_only_the_way_this_browser_chose(tmp_path: Path)
     assert drag["dragFromHandle"] == {"shown": "20%", "back": "20", "asked": ["volume -10"]}
     assert drag["keys"] == {"shown": "25%", "back": "25", "asked": ["volume -5"]}, "the keyboard always moves it"
     assert tap["tapAway"] == {"shown": "10%", "back": "10", "asked": ["volume -10", "volume -10"]}, "as before"
+    assert tap["dragFromHandle"] == {"shown": "25%", "back": "25", "asked": ["volume -5"]}, "it follows the finger"
     assert tap["speakerTapAway"]["asked"] == ["speakers/AABBCC0000A1/volume -10"] * 2
     assert [shown[mode]["kept"] for mode in ("buttons", "drag", "tap")] == ["buttons", "drag", "tap"]
 
@@ -198,7 +199,43 @@ def test_a_finger_on_the_handle_drawn_during_a_climb_has_grabbed_it(tmp_path: Pa
     assert shown["first"] == {"shown": "70%", "asked": [10], "back": "70"}, "a release at 70 sends +10, climbs on"
     assert shown["pending"] == 1, "the climb waits for its next step: the drags below land during it"
     assert shown["tapAway"] == {"shown": "70%", "asked": [], "back": "70"}, "put back under the drawn handle"
+    assert shown["pressedOnly"] == {"shown": "70%", "asked": [], "back": "70"}, "a press alone asks for nothing"
+    assert shown["stillPending"] == 1, "and the climb goes on"
     assert shown["onTheDrawnHandle"] == {"shown": "80%", "asked": [10], "back": "80"}, "the drag from x 140 is taken"
+    assert shown["backToTheSent"] == {"shown": "50%", "asked": [], "back": "50"}
+    assert shown["afterIt"] == [], "a release at the level just sent ends the climb, as any release does"
+
+
+def test_a_bar_dragged_by_its_handle_moves_as_far_as_the_finger_moves_and_never_by_a_press(tmp_path: Path) -> None:
+    """A tap, a scroll or a second finger beside the handle sets nothing, and no gesture leaves the number frozen."""
+    done = _run(tmp_path, "sliderDrag")
+    kept: dict[str, object] = {"asked": [], "end": ["30%", "30"]}
+    follows = {"then": "22%"}
+    assert done["tapBeside"] == {"shown": ["30%"], **kept, **follows}, "20 px beside its middle, still the handle"
+    assert done["wobble"] == {"shown": ["30%"], **kept, **follows}, "a finger's wobble is no move"
+    assert done["relative"] == {"shown": ["20%"], "asked": [-10], "end": ["20%", "20"], **follows}, "20 px of 200"
+    assert done["thereAndBack"] == {"shown": ["10%"], **kept, **follows}
+    assert done["pastTheEnd"] == {"shown": ["0%"], "asked": [-10, -10, -10], "end": ["0%", "0"], **follows}
+    assert done["scroll"] == {"shown": ["25%"], **kept, **follows}, "the browser took it for a scroll"
+    assert done["captureLost"] == {"shown": ["20%"], **kept, **follows}
+    assert done["secondFinger"] == {
+        "shown": ["20%", "20%", "20%", "15%"],
+        "asked": [-10, -5],
+        "end": ["15%", "15"],
+        **follows,
+    }, "the drag is the first finger's until it lifts"
+    assert done["statusDuring"] == {"shown": ["20%"], "asked": [-10], "end": ["20%", "20"], **follows}
+    assert done["otherButton"] == {"shown": ["30%"], **kept, **follows}
+    assert done["setByAReader"] == {"shown": ["25%"], "asked": [-5], "end": ["25%", "25"], **follows}
+    assert done["rightToLeft"] == {"shown": ["20%"], "asked": [-10], "end": ["20%", "20"], **follows}
+
+
+def test_the_stylesheet_gives_a_dragged_bar_the_finger_and_leaves_the_scroll_to_the_browser() -> None:
+    """What the scenario above takes as given: the browser's own slider gets no press, the bar sideways moves only."""
+    css = (STATIC_ROOT / "app.css").read_text(encoding="utf-8")
+    rules = {selector.strip(): body for selector, body in re.findall(r"(?m)^([^{}@/]+)\{([^{}]*)\}", css)}
+    assert "pointer-events: none;" in rules[".volume-track.is-drag .volume-slider"]
+    assert "touch-action: pan-y;" in rules[".volume-track.is-drag,\n.volume-track.is-drag::before"]
 
 
 def test_the_settings_page_offers_the_three_volume_bars_and_keeps_the_choice(tmp_path: Path) -> None:
@@ -426,6 +463,7 @@ def test_a_swipe_goes_round_the_three_tabs_and_nothing_else_is_a_swipe(tmp_path:
         "rightEdge": "#/",
         "twoFingers": "#/",
         "slider": "#/",
+        "bar": "#/",
         "tablet": "#/",
     }, "a tap's wobble, a scroll, a resting finger, the phone's own edge strokes, a slider, a pinch and a tablet"
     assert shown["onTile"] == {"hash": "#/browse", "asked": []}, "a stroke over a tile neither holds nor taps it"

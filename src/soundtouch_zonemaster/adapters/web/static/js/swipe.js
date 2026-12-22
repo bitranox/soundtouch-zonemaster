@@ -11,11 +11,13 @@ const SWIPE_MS = 700; // a stroke, not a finger that rested on the screen while 
 const EDGE_PX = 24; // the phone's own back and forward strokes start at the screen's edges
 const QUIET_MS = 400; // a click a browser may still send at the stroke's end is the stroke's
 
-// A finger on one of these moves the control under it, so the stroke is the control's.
+// A finger on one of these moves the control under it, so the stroke is the control's. So does one on
+// a volume bar, which takes the finger itself where it is dragged by its handle (volume.js).
 const OWN_STROKES = new Set(["INPUT", "SELECT", "TEXTAREA"]);
+const ownsStrokes = (node) => OWN_STROKES.has(node.tagName) || node.classList.contains("volume-track");
 
 function strokeOwnedBy(node, area) {
-  for (; node && node !== area; node = node.parentNode) if (OWN_STROKES.has(node.tagName)) return true;
+  for (; node && node !== area; node = node.parentNode) if (ownsStrokes(node)) return true;
   return false;
 }
 

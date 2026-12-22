@@ -161,6 +161,8 @@ export class FakeNode {
 
   setSelectionRange() {}
 
+  setPointerCapture() {}
+
   // Where the element is drawn; a scenario that needs it sets ``box`` ({left, right, width}), and an
   // element nobody placed has no size, the way a browser answers for one that is not shown.
   getBoundingClientRect() {

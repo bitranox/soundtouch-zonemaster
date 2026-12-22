@@ -61,6 +61,32 @@ function statusOf(zone, now = {}) {
 const played = (outcome, more = {}) => ({ outcome, number: "31211", name: "Wahl", instead: false, switched_on: false, ...more });
 const pressed = (node) => node.getAttribute("aria-pressed");
 const nowOn = (station, number, name) => ({ number, name, station, shelf: { kind: "style", key: "11" } });
+
+// A finger or the mouse on the volume bar of ``slider``, as a browser delivers it: a bar that is
+// dragged by its handle takes the presses itself (its stylesheet hides the browser's own slider from
+// them), any other leaves them to that slider, which jumps to the finger at once.
+function fingerOn(slider, pointerId = 1) {
+  const track = slider.parentNode;
+  const fire = (type, clientX, more = {}) => {
+    const dragged = track.classList.contains("is-drag");
+    (dragged ? track : slider).fire(type, { pointerId, button: 0, clientX, ...more });
+    if (dragged || !["pointerdown", "pointermove"].includes(type)) return;
+    slider.value = String(Math.round((100 * clientX) / slider.box.width));
+    slider.fire("input");
+  };
+  return {
+    down: (x, more) => fire("pointerdown", x, more),
+    move: (x) => fire("pointermove", x),
+    up: (x) => {
+      fire("pointerup", x);
+      if (!track.classList.contains("is-drag")) slider.fire("change");
+    },
+    cancel: (x) => fire("pointercancel", x), // the browser took the gesture for a scroll
+    lose: (x) => fire("lostpointercapture", x),
+  };
+}
+const placeBar = (slider, box = { left: 0, right: 200, width: 200 }) => (slider.box = slider.parentNode.box = box);
+const barLevel = (slider) => slider.parentNode.byClass("volume-level")[0].properties.get("--level");
 const heartOf = (node) => [node.getAttribute("aria-label"), pressed(node), node.getAttribute("aria-busy")];
 
 // Holds back every timer of half a second or more: ``delays()`` are the ones still to come, in the
@@ -705,6 +731,8 @@ const scenarios = {
     };
     lift(regions.app.byClass("volume-slider")[0], ...left);
     none.slider = location.hash;
+    lift(regions.app.byClass("volume-track")[0], ...left); // what a finger lands on where the bar is dragged
+    none.bar = location.hash;
     regions.tabs.style.display = "none";
     none.tablet = (await stroke(...left))[0];
     delete regions.tabs.style.display;
@@ -799,14 +827,19 @@ const scenarios = {
       asked.length = 0;
       answers["/api/v1/status"] = status;
       await refreshStatus();
-      slider.box = { left: 0, right: 200, width: 200 };
-      if (keys) slider.fire("keydown", { key: "ArrowLeft" });
-      else slider.fire("pointerdown", { clientX: from });
-      slider.value = String(to);
-      slider.fire("input");
-      const shown = slider.parentNode.byClass("volume-level")[0].properties.get("--level");
-      slider.value = String(to); // the browser's own slider is where the finger was lifted
-      slider.fire("change");
+      placeBar(slider);
+      const finger = fingerOn(slider);
+      if (keys) {
+        slider.fire("keydown", { key: "ArrowLeft" });
+        slider.value = String(to);
+        slider.fire("input");
+      } else {
+        finger.down(from);
+        finger.move(to);
+      }
+      const shown = barLevel(slider);
+      if (keys) slider.fire("change");
+      else finger.up(to);
       await settled();
       return { shown, back: slider.value, asked: asked.map(([, path, , body]) => `${path.replace("/api/v1/", "")} ${body.step}`) };
     };
@@ -818,12 +851,12 @@ const scenarios = {
       await open("#/");
       const one = { main: hidden(regions.app), column: hidden(regions.aside) };
       const [slider] = regions.app.byClass("volume-slider");
-      one.tapAway = await gesture(slider, 20, 10);
+      one.tapAway = await gesture(slider, 20, 20);
       one.keys = await gesture(slider, 0, 25, true); // right after a refused tap: the keys still move it
-      one.dragFromHandle = await gesture(slider, 70, 20);
+      one.dragFromHandle = await gesture(slider, 70, 50);
       await open("#/speakers");
       one.speakers = hidden(regions.app);
-      one.speakerTapAway = await gesture(regions.app.byClass("volume-slider")[0], 20, 10);
+      one.speakerTapAway = await gesture(regions.app.byClass("volume-slider")[0], 20, 20);
       one.kept = localStorage.getItem("zonemaster.volumeSlider");
       result[mode] = one;
     }
@@ -841,28 +874,154 @@ const scenarios = {
     await startPage(statusOf({ house_on: true, volume: 30, volume_step: 2, speakers: [speaker] }), "#/");
     house = () => ({ changed: true });
     const [slider] = regions.app.byClass("volume-slider");
-    slider.box = { left: 0, right: 200, width: 200 };
-    const level = () => slider.parentNode.byClass("volume-level")[0].properties.get("--level");
+    placeBar(slider);
     const sent = () => {
       const steps = asked.filter(([, path]) => path.includes("volume")).map(([, , , body]) => body.step);
       asked.length = 0;
       return steps;
     };
     const drag = async (from, to) => {
-      slider.fire("pointerdown", { clientX: from });
-      slider.value = String(to);
-      slider.fire("input");
-      const shown = level();
-      slider.fire("change");
+      const finger = fingerOn(slider);
+      finger.down(from);
+      finger.move(to);
+      const shown = barLevel(slider);
+      finger.up(to);
       await settled();
       return { shown, asked: sent(), back: slider.value };
     };
-    const first = await drag(60, 70);
+    const first = await drag(60, 140);
     const pending = later.delays().filter((ms) => ms === 300).length;
-    const tapAway = await drag(20, 10); // refused: the browser's own slider goes back under the drawn handle
-    const onTheDrawnHandle = await drag(140, 80);
+    const tapAway = await drag(20, 10);
+    const pressedOnly = await drag(140, 140);
+    const stillPending = later.delays().filter((ms) => ms === 300).length;
+    const onTheDrawnHandle = await drag(140, 160);
+    const backToTheSent = await drag(160, 100); // 50, the level the climb has reached
+    await later.pass(300);
+    const afterIt = sent();
     later.forget();
-    return { first, pending, tapAway, onTheDrawnHandle };
+    return { first, pending, tapAway, pressedOnly, stillPending, onTheDrawnHandle, backToTheSent, afterIt };
+  },
+  // Drag mode, gesture by gesture, each from a house at 30 on a bar 200 px wide (the handle at x 60;
+  // at 140 where the page reads right to left). ``then`` is what the bar shows after the next status,
+  // which says 22: a bar that no longer follows it is frozen.
+  async sliderDrag() {
+    heldTimers();
+    const { useSliderMode } = await page("slidermode.js");
+    useSliderMode("drag");
+    const at = (volume) =>
+      statusOf({ house_on: true, volume, volume_step: 2, speakers: [{ id: "AABBCC0000A1", name: "Room1", protected: false, state: "in_multiroom", power: "on", volume }] });
+    await startPage(at(30), "#/");
+    house = () => ({ changed: true });
+    const [slider] = regions.app.byClass("volume-slider");
+    placeBar(slider);
+    const one = fingerOn(slider, 1);
+    const two = fingerOn(slider, 2);
+    const lateStatus = async (volume) => {
+      answers["/api/v1/status"] = at(volume);
+      await refreshStatus();
+    };
+    const gesture = async (moves) => {
+      await lateStatus(30);
+      asked.length = 0;
+      const shown = [];
+      await moves(() => shown.push(barLevel(slider)));
+      await settled();
+      const steps = asked.filter(([, path]) => path.includes("volume")).map(([, , , body]) => body.step);
+      const end = [barLevel(slider), slider.value];
+      await lateStatus(22);
+      return { shown, asked: steps, end, then: barLevel(slider) };
+    };
+    const result = {
+      tapBeside: await gesture((look) => {
+        one.down(80);
+        look();
+        one.up(80);
+      }),
+      wobble: await gesture((look) => {
+        one.down(60);
+        one.move(62);
+        look();
+        one.up(62);
+      }),
+      relative: await gesture((look) => {
+        one.down(80);
+        one.move(60);
+        look();
+        one.up(60);
+      }),
+      thereAndBack: await gesture((look) => {
+        one.down(60);
+        one.move(20);
+        look();
+        one.move(60);
+        one.up(60);
+      }),
+      pastTheEnd: await gesture((look) => {
+        one.down(60);
+        one.move(-90);
+        look();
+        one.up(-90);
+      }),
+      scroll: await gesture((look) => {
+        one.down(70);
+        one.move(60);
+        look();
+        one.cancel(60);
+      }),
+      captureLost: await gesture((look) => {
+        one.down(60);
+        one.move(40);
+        look();
+        one.lose(40);
+      }),
+      secondFinger: await gesture((look) => {
+        one.down(60);
+        one.move(40);
+        look();
+        two.down(190);
+        two.move(150);
+        look();
+        two.cancel(150);
+        look();
+        one.move(30);
+        look();
+        two.down(31); // beside the handle as it stands now
+        two.up(31);
+        one.up(30);
+      }),
+      statusDuring: await gesture(async (look) => {
+        one.down(60);
+        one.move(40);
+        slider.fire("blur");
+        await lateStatus(50);
+        look();
+        one.up(40);
+      }),
+      otherButton: await gesture((look) => {
+        one.down(60, { button: 2 });
+        one.move(40);
+        look();
+        one.up(40);
+      }),
+      // A screen reader sets the value with no press and no key, after a press the bar refused.
+      setByAReader: await gesture((look) => {
+        one.down(150);
+        one.up(150);
+        slider.value = "25";
+        slider.fire("input");
+        look();
+        slider.fire("change");
+      }),
+    };
+    document.documentElement.dir = "rtl";
+    result.rightToLeft = await gesture((look) => {
+      one.down(140);
+      one.move(160);
+      look();
+      one.up(160);
+    });
+    delete document.documentElement.dir;
+    return result;
   },
   // The settings page offers the three, marks the one in use, and keeps the one chosen.
   async sliderChoice() {

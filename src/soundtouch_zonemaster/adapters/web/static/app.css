@@ -647,6 +647,30 @@ body:not(.zone-plays) .play-stop .icon-pause {
   cursor: pointer;
 }
 
+/* Dragged by its handle, the bar takes the finger itself (volume.js), over the same height as the
+   slider, which only the keys and a screen reader still move. Sideways is the bar's; up and down
+   stays the page's scroll, and the browser then cancels the drag. */
+.volume-track.is-drag,
+.volume-track.is-drag::before {
+  touch-action: pan-y;
+}
+
+.volume-track.is-drag {
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.volume-track.is-drag::before {
+  content: "";
+  position: absolute;
+  inset: -14px 0;
+}
+
+.volume-track.is-drag .volume-slider {
+  pointer-events: none;
+}
+
 .volume-level {
   position: relative;
 }
