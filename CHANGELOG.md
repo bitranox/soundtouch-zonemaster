@@ -61,9 +61,10 @@ All notable changes to this project are documented here. The format follows
   numbers were only in the service's log before.
 - The settings page of the web page shows the version of the service that answers it, and
   `GET /api/v1/settings` carries it as `version`.
-- A play or a step from the web page that nobody hears yet says why: no speaker is on, or another
-  program holds a port the zone needs, so switching a speaker on would not help. The JSON answer
-  carries it as `waiting_for` (`no_speaker` or `zone_port_held`), null for every other outcome.
+- A play or a step from the web page that nobody hears yet says why: no speaker is on, the speakers
+  that are on are not in multiroom, or another program holds a port the zone needs, so nothing done
+  to a speaker helps yet. The JSON answer carries it as `waiting_for` (`no_speaker`,
+  `not_in_multiroom` or `zone_port_held`), null for every other outcome.
 - The web page's play, step, pause and house volume lines in the service log name the browser's
   address ("<address> on the page"), as the speaker, settings and power lines already did, so a log
   tells which device made the house play, go quiet or louder.
@@ -84,8 +85,9 @@ All notable changes to this project are documented here. The format follows
 - The web page's volume bars are hidden by default; the - and + buttons stay and keep the - at the
   start and the + at the end of their row. A tap on a bar set the volume to where it landed, which
   happened by accident while scrolling or swiping. The settings page offers three ways for this
-  browser: buttons only (the default), buttons and a slider you drag (it moves only when the gesture
-  starts on its handle), and buttons and a slider you tap (the earlier behaviour).
+  browser: buttons only (the default), buttons and a slider you drag (its handle moves as far as the
+  finger does; a tap or a scroll that starts on it changes nothing), and buttons and a slider you
+  tap (the earlier behaviour).
 
 ### Fixed
 
@@ -155,7 +157,8 @@ All notable changes to this project are documented here. The format follows
   burst of 40, a step up costing its size and a step down 1; steps up from all browsers together
   may raise the house by 120 a second with a burst of 60, which no number of addresses gets past.
   A step over the bound is answered 429 `busy` before the house sees it. The page's own bar never
-  meets it, and a step down is never refused by the house-wide bound.
+  meets it, and a step down is never refused by the house-wide bound. The service log names a
+  browser over the bound, one line a minute however often it asks.
 
 ## [0.7.2] - 2026-12-16
 

@@ -259,10 +259,11 @@ the left. A change holds in the house at once and after a restart, because it is
   and whether a Lifestyle console plays with the house. "Set everything here back to its
   default" puts back what somebody set, on the page, with `prefs set` or by a calibration.
 - **Each speaker** has a page of its own. The one of a console holds the same switch.
-- **Volume control on this page**: buttons only (the default; the volume bars are hidden and the
-  - and + buttons stay), buttons and a slider you drag (the bar moves only when a finger or the
-  mouse starts on its handle), or buttons and a slider you tap (a tap anywhere on the bar sets the
-  volume there). For this browser only, like the language.
+- **Volume control on this page**: buttons only (the default; the volume bars are hidden, and - and +
+  stay), buttons and a slider you drag (take the handle with a finger or the mouse and move it
+  sideways; a tap changes nothing, and neither does a scroll that starts there), or buttons and a
+  slider you tap (a tap anywhere on the bar sets the volume there). For this browser only, like the
+  language.
 - **Language**: English, German or Russian, for this browser only.
 
 The foot of the settings page names the version of the service that answers it.
@@ -316,13 +317,15 @@ names it, because it follows the library settings), with
 `instead` is true when another station of the shelf plays than the one asked for, `switched_on` when
 the play switched the house on. `waiting_for` says why nobody hears a `waiting` answer yet, and is
 null for every other outcome: `no_speaker` (no speaker is on, or every one is on its way out; it
-plays as soon as one is switched on) or `zone_port_held` (another program holds a port the zone
-needs, so switching a speaker on does not help). The outcomes:
+plays as soon as one is switched on), `not_in_multiroom` (a speaker is on, and none is in multiroom:
+one plays alone or on another input; it plays as soon as one is brought into multiroom) or
+`zone_port_held` (another program holds a port the zone needs, so nothing done to a speaker helps
+until that program lets go of it; the speakers may be off as well). The outcomes:
 
 | Outcome        | What happened                                                                        |
 |----------------|--------------------------------------------------------------------------------------|
 | `playing`      | the house is on the number and a speaker is on to play it                            |
-| `waiting`      | the house is on the number; it plays once a speaker is on and the zone's ports free  |
+| `waiting`      | the house is on the number, and nobody hears it yet; `waiting_for` says why          |
 | `stepped`      | a step moved to another track of the same music channel                              |
 | `no_audio`     | neither the station nor its shelf's next ones gave any sound; nothing was changed    |
 | `overtaken`    | another station was chosen before the house had moved to this one                    |
@@ -349,4 +352,5 @@ The two volume routes share one bound, so a script or a stuck page cannot turn t
 than a person does. Each browser (one IP address) may step 40 a second, with a burst of 40: a step
 up costs its size, a step down costs 1. Steps up from all browsers together may also raise the
 house by 120 a second, with a burst of 60. The page's own bar climbs 10 every 300 ms, so three
-pages climbing at once stay inside it. A step down never counts against the house's bound.
+pages climbing at once stay inside it. A step down never counts against the house's bound. The
+service log names a browser over the bound, one line a minute however often it asks.
