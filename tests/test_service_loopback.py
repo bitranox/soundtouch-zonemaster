@@ -76,6 +76,7 @@ from soundtouch_zonemaster.adapters.soundtouch.zone_master import FIRST_BYTES_TI
 from soundtouch_zonemaster.adapters.web import open_page_server
 from soundtouch_zonemaster.application.errors import DialsBusyError, DialsStoppedError, PageServerError, StoreError
 from soundtouch_zonemaster.application.options import ChannelPolicy, ServiceOptions
+from soundtouch_zonemaster.application.ports import ProbeVerdict
 from soundtouch_zonemaster.application.zone_service.constants import (
     JOIN_RETRY_S,
     MUTE_HOLD_S,
@@ -129,6 +130,7 @@ if TYPE_CHECKING:
         HouseFace,
         HouseStore,
         PageServer,
+        ProbeStation,
         ServiceStore,
         SpeakerWatch,
         ZoneMasterPort,
@@ -6811,6 +6813,61 @@ async def test_a_box_switched_out_is_handed_no_library_station_that_gives_no_aud
             said = [line for line in logs if "gives no audio now" in line]
             assert len(said) == 1
             assert "library 21111 Station 1 gives no audio now (no_audio)" in said[0]
+
+
+class _BreakingProbe:
+    """A station probe that answers from ``answers`` in order, and raises once they are used up.
+
+    The port promises never to raise, so this is the defect no rule of the probe foresees, which is
+    what the background tasks' own error lines are for.
+    """
+
+    def __init__(self, *answers: ProbeVerdict) -> None:
+        self._answers = list(answers)
+
+    def __call__(self, *, log: LogFn) -> ProbeStation:
+        """The ``open_probe`` port: the service opens one probe and keeps it."""
+        return self._ask
+
+    async def _ask(self, url: str, *, deadline_s: float) -> ProbeVerdict:
+        if not self._answers:
+            raise RuntimeError(f"broke on {url}")
+        return self._answers.pop(0)
+
+
+def _failures(logs: list[str], error: str) -> set[str]:
+    """What each line reporting ``error`` says failed, without the clock and the kind ahead of it."""
+    return {line.rpartition(f": {error}")[0].split(maxsplit=1)[-1] for line in logs if error in line}
+
+
+async def test_an_asking_again_that_breaks_is_logged_as_what_it_was(world: World, tmp_path: Path) -> None:
+    """The start's asking gets no audio, the one after ``library.ask_again_s`` breaks: no channel start failed."""
+    options = replace(_options(world, tmp_path, dial_window_s=0.5), library_ask_again_s=1.0, library_fallback_tries=0)
+    _save_state(options, ZoneState(channel="2111"))
+    logs: list[str] = []
+    with serve_stations() as stations:
+        _with_library(options, tmp_path, _rock(stations, "/mp3"))
+        ports = replace(_library_ports(), open_probe=_BreakingProbe(ProbeVerdict.NO_AUDIO))
+        async with _running(options, logs, ports=ports):
+            await _both_wake(world)
+            await eventually(lambda: _failures(logs, "RuntimeError: broke on") != set(), "the failure was logged")
+    assert _failures(logs, "RuntimeError: broke on") == {"asking the remembered library number again"}
+
+
+async def test_a_hand_over_that_breaks_is_logged_as_what_it_was(world: World, tmp_path: Path) -> None:
+    """The dial's asking hears the station, the one before the hand-over breaks: no channel start failed."""
+    options = _options(world, tmp_path, dial_window_s=0.5)
+    logs: list[str] = []
+    with serve_stations() as stations:
+        _with_library(options, tmp_path, _rock(stations, "/mp3"))
+        ports = replace(_library_ports(), open_probe=_BreakingProbe(ProbeVerdict.AUDIO))
+        async with _running(options, logs, ports=ports) as service:
+            await _both_wake(world)
+            await _dial(world, "2111")
+            await eventually(lambda: _station_url(service) == stations.url("/mp3"), "the zone plays 2111")
+            await _double_tap_key(STUDIO_IP, KeyName.THUMBS_DOWN)
+            await eventually(lambda: _failures(logs, "RuntimeError: broke on") != set(), "the failure was logged")
+    assert _failures(logs, "RuntimeError: broke on") == {"handing a library station to a box out of multiroom"}
 
 
 async def test_a_house_dial_does_not_wait_for_the_hand_over_s_asking(world: World, tmp_path: Path) -> None:
