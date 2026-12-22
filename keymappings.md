@@ -270,7 +270,10 @@ keys are that room's own again.
   an unpublished measurement), so the thumb has to come first.
 - **A box that is off, or on another input, is not written.** It is owed the step instead, in the
   house database, and takes it when it next joins: the join turns it down and fades it back up to its
-  own level plus what it missed. A box owed below zero joins at zero.
+  own level plus what it missed. A box owed below zero joins at zero. It takes no more of the missed
+  steps than the boxes that heard them have kept: turn the house up by 20 and then the one box playing
+  down by 14 on its own, and a box that was off comes on 6 louder. After a restart of the service the
+  steps missed before it count in full, because nobody knows any more what became of them.
 - **A box out of multiroom takes nothing.** It left the house on purpose.
 - **A box still fading in when you turn the house** ends its fade at the moved level.
 

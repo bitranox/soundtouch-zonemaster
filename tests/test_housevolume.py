@@ -16,6 +16,7 @@ from soundtouch_zonemaster.domain.housevolume import (
     OWN_REPORT_S,
     RENEW_S,
     HouseVolume,
+    kept_of,
     mean_level,
     owe,
     stepped,
@@ -244,6 +245,29 @@ def test_a_report_of_the_same_level_is_no_step() -> None:
     house.open(ROOM1, at=10.0)
 
     assert house.reported(ROOM1, 11, at=10.5) is None
+
+
+@pytest.mark.parametrize(
+    ("owed", "then", "now", "kept"),
+    [
+        (64, {ROOM4: 24}, {ROOM4: 17}, 0),  # the night of 2026-12-22: up with the house, down again alone
+        (10, {ROOM4: 20}, {ROOM4: 30}, 10),
+        (10, {ROOM4: 20}, {ROOM4: 25}, 5),
+        (10, {ROOM4: 20}, {ROOM4: 60}, 10),  # turned further up alone: that is its own room
+        (-10, {ROOM4: 20}, {ROOM4: 10}, -10),
+        (-10, {ROOM4: 20}, {ROOM4: 16}, -4),
+        (-10, {ROOM4: 20}, {ROOM4: 28}, 0),
+        (10, {ROOM4: 20, ROOM2: 30}, {ROOM4: 15, ROOM2: 38}, 8),  # the one that kept the most decides
+        (-10, {ROOM4: 20, ROOM2: 30}, {ROOM4: 25, ROOM2: 23}, -7),
+        (10, {ROOM4: 20, ROOM2: 30}, {ROOM2: 33}, 3),  # one nobody can hear any more says nothing
+        (10, {ROOM4: 20}, {}, 10),
+        (10, {}, {}, 10),
+    ],
+)
+def test_a_box_takes_no_more_of_what_it_missed_than_the_others_kept(
+    owed: int, then: dict[str, int], now: dict[str, int], kept: int
+) -> None:
+    assert kept_of(owed, then=then, now=now) == kept
 
 
 def test_a_box_that_is_off_is_owed_every_step_it_missed() -> None:

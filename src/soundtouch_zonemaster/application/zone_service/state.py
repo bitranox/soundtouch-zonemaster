@@ -493,6 +493,12 @@ class ServiceState:
 
         Mirrored into the saved state: the house can be turned up hours before a box is switched on,
         and a restart in between must not forget Room1 is owed it."""
+        self._levels_before_it_missed: dict[str, dict[str, int]] = {}
+        """Where the boxes that took the owed steps stood before the first of them, per box that owes.
+
+        Compared at the join with where they stand by then (``kept_of``). Not in the saved state:
+        after a restart nobody can say what became of the steps before it, and a box takes those in
+        full."""
         self._house_steps: dict[str, int] = {}
         """Steps a box in the zone is to be moved by and has not been written yet, per device id.
 

@@ -3578,6 +3578,77 @@ async def test_a_box_that_was_off_takes_the_step_it_missed_when_it_joins(world: 
         assert owed_volume(options) == {}, "and owes nothing any more"
 
 
+async def test_a_box_that_was_off_takes_only_what_the_others_kept_of_the_steps(world: World, tmp_path: Path) -> None:
+    """Backlog rank 319: the house up by 20 at the one box playing, then that box alone down by 14.
+
+    The hallway missed 20 and joined 20 louder than before, at a level nobody had left the house at.
+    """
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    world.hallway.volume = 14
+    async with _running(options, logs) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(
+            lambda: _faded_back(world.studio, 30) and _box_is_quiet(options, world.studio), "joined and quiet"
+        )
+        for level in (40, 50):
+            assert service.turn(10, asked_by=PEER)
+            await eventually(lambda level=level: world.studio.volume == level, f"the house at {level}")
+        for level in (43, 36):
+            service.speaker_turn(STUDIO_ID, -7, asked_by=PEER)
+            await eventually(lambda level=level: world.studio.volume == level, f"the studio alone at {level}")
+        await eventually(lambda: owed_volume(options) == {HALLWAY_ID: 20}, "what it missed is kept as it was")
+
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
+        await eventually(lambda: _faded_back(world.hallway, 20), "the six the studio kept")
+        assert _said(logs, "missed +20 of house volume while it was off, of which the others kept +6: 14 to 20"), logs
+        assert max(world.hallway.volumes) == 20, "and never louder on the way"
+
+
+async def test_a_box_that_was_off_counts_the_step_the_turned_box_made_itself(world: World, tmp_path: Path) -> None:
+    """The step came from the studio's own knob, so the studio stands five up when the step is booked."""
+    options = _options(world, tmp_path)
+    world.hallway.volume = 20
+    async with _running(options, []) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(
+            lambda: _faded_back(world.studio, 30) and _box_is_quiet(options, world.studio), "joined and quiet"
+        )
+        await _tap_key(STUDIO_IP, KeyName.THUMBS_UP)
+        await world.studio.turn_the_knob(35)
+        await eventually(lambda: owed_volume(options) == {HALLWAY_ID: 5}, "the hallway is owed the step")
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
+        await eventually(lambda: _faded_back(world.hallway, 25), "all five of it")
+        assert STUDIO_IP in _slaves(service)
+
+
+async def test_a_step_missed_after_a_box_took_its_others_is_measured_afresh(world: World, tmp_path: Path) -> None:
+    """Owed again after a join, the hallway is compared with where the studio stood before THIS step."""
+    options = _options(world, tmp_path)
+    world.hallway.volume = 14
+    async with _running(options, []) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(
+            lambda: _faded_back(world.studio, 30) and _box_is_quiet(options, world.studio), "joined and quiet"
+        )
+        assert service.turn(10, asked_by=PEER)
+        await eventually(lambda: world.studio.volume == 40, "the house is up")
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
+        await eventually(
+            lambda: _faded_back(world.hallway, 24) and _box_is_quiet(options, world.hallway), "and the hallway with it"
+        )
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=SourceName.STANDBY))
+        await eventually(lambda: _slaves(service) == (STUDIO_IP,), "the hallway is off")
+        for level in (33, 26):
+            service.speaker_turn(STUDIO_ID, -7, asked_by=PEER)
+            await eventually(lambda level=level: world.studio.volume == level, f"the studio alone at {level}")
+
+        assert service.turn(10, asked_by=PEER)
+        await eventually(lambda: world.studio.volume == 36, "up again")
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
+        await eventually(lambda: _faded_back(world.hallway, 34), "the studio kept all of this one")
+
+
 async def test_a_box_owed_below_zero_joins_silent_and_is_not_faded(world: World, tmp_path: Path) -> None:
     """The house was turned right down while this box was off. It joins at zero, where the house is,
     rather than at a level it could not have been stepped to."""

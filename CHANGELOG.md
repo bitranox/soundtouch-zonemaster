@@ -110,6 +110,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A speaker that was off while the house was turned up no longer comes on far too loud. It takes the
+  volume steps it missed only as far as the speakers that heard them have kept them: the house turned up
+  by 73 and the one speaker playing then turned down again on its own used to bring another speaker on
+  at 78 instead of 14. The same holds for steps down.
 - A speaker that reports it has no source (`INVALID_SOURCE`) while it plays the house's stream stays in
   the zone. It was let go, and when it was the last one the station was stopped under it, although it
   had played on without a break.

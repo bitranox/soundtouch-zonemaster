@@ -35,6 +35,7 @@ __all__ = [
     "PAGE_STEP",
     "RENEW_S",
     "HouseVolume",
+    "kept_of",
     "mean_level",
     "owe",
     "stepped",
@@ -106,6 +107,21 @@ def owe(owed: Mapping[str, int], device_ids: Iterable[str], step: int) -> dict[s
         if after[device_id] == 0:
             del after[device_id]
     return after
+
+
+def kept_of(owed: int, *, then: Mapping[str, int], now: Mapping[str, int]) -> int:
+    """How much of ``owed`` the boxes that took those steps have kept: the rest was taken back.
+
+    ``then`` is where they stood before the first of the steps, ``now`` where they stand. The house
+    turned up by 73 at the one box playing, and that box turned down again on its own by 71, leaves
+    a box that was off owing 73 that nobody hears any more. So it takes no more of the steps than
+    the box that kept the most. A box whose level is not known, then or now, says nothing, and with
+    none left to say anything the whole of it is taken.
+    """
+    moved = [now[device_id] - level for device_id, level in then.items() if device_id in now]
+    if not moved:
+        return owed
+    return max(0, min(owed, max(moved))) if owed > 0 else min(0, max(owed, min(moved)))
 
 
 class HouseVolume:
