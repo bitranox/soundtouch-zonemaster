@@ -7310,7 +7310,7 @@ async def test_the_page_s_previous_onto_a_silent_station_falls_back_backwards_to
             await _both_wake(world)
             await _dial(world, "2113")
             await eventually(lambda: _station_url(service) == stations.url("/aac"), "the shelf's #3 plays")
-            answer = await service.step(-1)
+            answer = await service.step(-1, asked_by=PEER)
             assert answer.instead, answer
             await eventually(lambda: _station_url(service) == stations.url("/mp3"), "previous passed #2 to #1")
 
@@ -11764,7 +11764,7 @@ async def test_a_file_step_queued_behind_a_play_never_steps_the_channel_being_le
             gate = store.gates["save_state"] = threading.Event()
             saves = len(store.named("save_state"))
             try:
-                playing = asyncio.create_task(service.play("3"))
+                playing = asyncio.create_task(service.play("3", asked_by=PEER))
                 await eventually(lambda: len(store.named("save_state")) > saves, "the play is saving its number")
                 await _next()
                 await eventually(lambda: _said(logs, "stepped +1 file inside 3"), "the step waits behind the play")
@@ -11825,7 +11825,7 @@ async def _a_play_waits(
         await _press_preset(world.studio, STUDIO_ID, 2)
         await eventually(lambda: _station_name(service) == "Hoerbuecher", "the house is on the first book")
         async with _while_a_box_is_taken_in(world, service):
-            play = asyncio.create_task(service.play(number))
+            play = asyncio.create_task(service.play(number, asked_by=PEER))
             await eventually(lambda: _said(logs, f"the page dialled {number}"), "the play is on its way to the booking")
             assert not play.done(), "the control: the zone is still busy"
             yield service, store, play
@@ -11834,7 +11834,7 @@ async def _a_play_waits(
 async def _a_page_step_waits(service: ZoneService, store: SlowStore) -> asyncio.Task[PlayAnswer]:
     """The page's Next, past its read of the switch row and so waiting for the busy zone."""
     reads = len(store.named("is_on"))
-    step = asyncio.create_task(service.step(1))
+    step = asyncio.create_task(service.step(1, asked_by=PEER))
     await eventually(lambda: len(store.named("is_on")) > reads, "the step is on its way")
     await asyncio.sleep(0.1)
     assert not step.done(), "the control: the zone is still busy"
@@ -11908,9 +11908,9 @@ async def test_a_step_that_finds_its_start_loading_waits_for_it_and_steps_in_the
             await eventually(lambda: _station_name(service) == "Hoerbuecher", "the house is on the first book")
             loading = fake.held['load "kids"'] = asyncio.Event()
             mark = len(fake.seen)
-            await service.play("3")
+            await service.play("3", asked_by=PEER)
             await eventually(lambda: 'load "kids"' in fake.seen[mark:], "mpd is loading the second book")
-            step = asyncio.create_task(service.step(1))
+            step = asyncio.create_task(service.step(1, asked_by=PEER))
             await eventually(lambda: _said(logs, "stepped +1 file inside 3"), "the step waits for mpd")
             loading.set()
             assert (await step).outcome is PlayOutcome.STEPPED
@@ -11926,7 +11926,7 @@ async def test_a_key_whose_play_is_overtaken_moves_nothing_in_the_book_being_lef
             mark = len(fake.seen)
             await _next()
             await eventually(lambda: _said(logs, "file inside 3: Kindermusik"), "the key was read")
-            later = asyncio.create_task(service.play("1"))
+            later = asyncio.create_task(service.play("1", asked_by=PEER))
             answer = await play
             assert answer is not None and answer.outcome is PlayOutcome.OVERTAKEN
             assert not later.done(), "the control: the zone is still busy"
@@ -12042,7 +12042,7 @@ async def test_a_page_step_behind_a_hung_mpd_is_answered_not_ready_soon(world: W
             released = await _hang_mpd_in_a_channel_start(world, service, fake)
             try:
                 began = time.monotonic()
-                answers = await asyncio.gather(*(service.step(1) for _ in range(3)))
+                answers = await asyncio.gather(*(service.step(1, asked_by=PEER) for _ in range(3)))
                 took = time.monotonic() - began
             finally:
                 released.set()
@@ -12080,13 +12080,13 @@ async def test_a_pause_behind_a_hung_mpd_is_quick_and_pauses_mpd_once_it_is_free
         async with _running(options, logs) as service:
             released = await _hang_mpd_in_a_channel_start(world, service, fake)
             began = time.monotonic()
-            assert await service.pause()
+            assert await service.pause(asked_by=PEER)
             took = time.monotonic() - began
             assert took < 3.5, f"the pause took {took:.1f} s"
             assert "pause 1" not in fake.seen
             released.set()
             await eventually(lambda: "pause 1" in fake.seen, "mpd was paused once it was free")
-            assert await service.pause() is False, "the control: the house is paused"
+            assert await service.pause(asked_by=PEER) is False, "the control: the house is paused"
 
 
 async def test_a_pause_over_before_mpd_is_free_never_pauses_mpd(world: World, tmp_path: Path) -> None:
@@ -12095,7 +12095,7 @@ async def test_a_pause_over_before_mpd_is_free_never_pauses_mpd(world: World, tm
         logs: list[str] = []
         async with _running(options, logs) as service:
             released = await _hang_mpd_in_a_channel_start(world, service, fake)
-            assert await service.pause()
+            assert await service.pause(asked_by=PEER)
             await world.studio.notify(volume_frame(device_id=STUDIO_ID, level=6))  # no channel start
             await eventually(lambda: _said(logs, "the pause is over"), "a hand ended the pause")
             released.set()
@@ -12111,7 +12111,7 @@ async def test_a_pause_over_while_mpd_is_being_paused_has_mpd_play_on(world: Wor
         logs: list[str] = []
         async with _running(options, logs) as service:
             released = await _hang_mpd_in_a_channel_start(world, service, fake)
-            assert await service.pause()
+            assert await service.pause(asked_by=PEER)
             fake.held["pause 1"] = asyncio.Event()
             released.set()
             await eventually(lambda: "pause 1" in fake.seen, "mpd was asked to pause once it was free")
