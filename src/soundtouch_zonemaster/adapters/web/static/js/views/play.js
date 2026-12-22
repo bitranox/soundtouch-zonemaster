@@ -74,13 +74,15 @@ export async function pauseHouse() {
   const mine = ++changes;
   const tap = ++taps;
   repaint();
+  let tell;
   try {
     const { changed } = await api.pause();
     if (changed && mine === changes && tap === taps) houseAnswered({ paused: true }); // of two taps the later one holds
-    say(t(changed ? "pause.done" : "pause.nothing"));
+    tell = () => say(t(changed ? "pause.done" : "pause.nothing"));
   } catch (error) {
-    sayFailure(error);
+    tell = () => sayFailure(error);
   }
+  if (tap === taps) tell(); // an answer that comes back after a later tap's would say the older news last
   lookAgain(...FOLLOWED_BY_MS);
 }
 
@@ -89,14 +91,16 @@ export async function pauseHouse() {
 export async function allOff() {
   newest = null;
   changes += 1;
-  taps += 1;
+  const tap = ++taps;
   repaint();
+  let tell;
   try {
     const { changed } = await api.allOff();
-    say(t(changed ? "off.done" : "off.nothing"));
+    tell = () => say(t(changed ? "off.done" : "off.nothing"));
   } catch (error) {
-    sayFailure(error);
+    tell = () => sayFailure(error);
   }
+  if (tap === taps) tell(); // as for a pause: only the newest tap's answer is said
   lookAgain(...FOLLOWED_BY_MS);
 }
 

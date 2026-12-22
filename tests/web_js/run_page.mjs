@@ -252,6 +252,31 @@ const scenarios = {
     said.push(toast());
     return { on, off, asked: askedFor(), said, looks };
   },
+  // Two quick taps on the power button, then on the main button's pause, whose answers come back the
+  // other way round: the later tap's answer is said, and the older one, which comes last, is not.
+  async lateAnswers() {
+    await startPage(statusOf(PLAYING), "#/");
+    const said = {};
+    for (const [name, region, cls] of [["off", regions.app, "power"], ["pause", regions.app, "play-stop"]]) {
+      const held = [];
+      house = () => new Promise((resolve) => held.push(resolve));
+      region.byClass(cls)[0].click();
+      await settled();
+      passTime(1000);
+      if (name === "pause") answers["/api/v1/status"] = statusOf(PLAYING); // the house plays: the button pauses again
+      await refreshStatus();
+      region.byClass(cls)[0].click();
+      await settled();
+      held[1]({ changed: false }); // the later tap: nothing was left to switch off or pause
+      await settled();
+      const newest = toast();
+      held[0]({ changed: true });
+      await settled();
+      said[name] = { newest, last: toast(), asked: held.length };
+      passTime(1000);
+    }
+    return said;
+  },
   // Every button that stops: the main one, a playing row's and the one under it; then the main
   // button of a house that is on no number yet and plays nothing, which asks for nothing.
   async stop() {

@@ -190,6 +190,15 @@ def test_the_power_buttons_switch_every_speaker_in_multiroom_off_and_never_the_h
     }, "pressed while a speaker is in multiroom; the notice stays 5 s, the status is read twice after"
 
 
+def test_an_answer_that_comes_back_after_a_later_tap_s_is_not_said(tmp_path: Path) -> None:
+    """Backlog [266]: the buttons follow the later tap, so the words must too, not the older answer that came last."""
+    nothing_to_pause = "No speaker is in multiroom. Nothing was paused."
+    assert _run(tmp_path, "lateAnswers") == {
+        "off": {"newest": NOTHING_TO_SWITCH_OFF, "last": NOTHING_TO_SWITCH_OFF, "asked": 2},
+        "pause": {"newest": nothing_to_pause, "last": nothing_to_pause, "asked": 2},
+    }
+
+
 def test_every_button_of_what_plays_pauses_the_house(tmp_path: Path) -> None:
     shown = _run(tmp_path, "stop")
     assert shown["label"] == "Wahl is playing. Pause the house"
