@@ -21,11 +21,11 @@ from typing import TYPE_CHECKING
 from sqlalchemy.exc import SQLAlchemyError
 
 from ...application.errors import StoreError
-from ...application.options import ChannelsExport, ChannelsText
+from ...application.options import ChannelsExport
 from ...domain.database_url import masked
 from ...domain.state import ZoneState
 from .atomicfile import write_atomic
-from .channel_file import ChannelFileError, channels_json, load_channels, parse_channels
+from .channel_file import ChannelFileError, channels_json, parse_channels
 from .house_alarms import delete_alarm, read_alarm_book, write_alarm, write_alarm_day, write_alarm_pause
 from .house_browse import ShelfWindow, library_shelves, search_library
 from .house_browse import shelf_page as browse_shelf_page
@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from datetime import date
     from pathlib import Path
 
+    from ...application.options import ChannelsText
     from ...domain.alarm import Alarm, AlarmBook, AlarmDay
     from ...domain.browse import SearchHit, ShelfFilter, ShelfPage, ShelfSummary
     from ...domain.channellist import ChannelList
@@ -139,14 +140,11 @@ class SqlHouseStore:
             write_atomic(path, text)
         return ChannelsExport(text=text, count=len(channels.channels))
 
-    def import_channels(self, source: Path | ChannelsText) -> ChannelList:
-        """Replace the list with a file's or a stream's, under the writer lock, or refuse naming what is wrong."""
+    def import_channels(self, source: ChannelsText) -> ChannelList:
+        """Replace the list with a document's, under the writer lock, or refuse naming what is wrong."""
         self._require_exclusive(what="an import")
         try:
-            if isinstance(source, ChannelsText):
-                channels = parse_channels(source.data, origin=source.origin, log=self.log)
-            else:
-                channels = load_channels(source, log=self.log)
+            channels = parse_channels(source.data, origin=source.origin, log=self.log)
         except ChannelFileError as exc:
             raise StoreError(str(exc)) from exc
         self.save_channels(channels)

@@ -11,6 +11,7 @@ next change.
 writer (it would rename a file over the device link), so ``-`` is the way to a pipe.
 """
 
+import contextlib
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -34,7 +35,15 @@ if TYPE_CHECKING:
     from ....application.ports import HouseStore
     from ..context import Shared
 
-__all__ = ["STANDARD_STREAM", "ChannelsReport", "SwitchReport", "cli_channels", "cli_switch", "open_store_or_exit"]
+__all__ = [
+    "STANDARD_STREAM",
+    "ChannelsReport",
+    "SwitchReport",
+    "cli_channels",
+    "cli_switch",
+    "open_store_or_exit",
+    "read_channels_source",
+]
 
 STANDARD_STREAM = "-"
 """The path that names stdout for an export and stdin for an import."""
@@ -191,17 +200,18 @@ def cli_channels_import(ctx: click.Context, *, path: str) -> None:
     """Replace the channel list with a file's. Refused while the service runs; stop it first."""
     shared = shared_of(ctx)
     command = f"{service_command} channels import"
-    # Read before the store is opened: whoever writes the pipe decides how long the read takes, and a
-    # service starting meanwhile would be refused the writer lock.
-    source = _standard_input_or_exit(ctx, shared, command=command) if path == STANDARD_STREAM else Path(path)
+    # Read before the store is opened: whoever writes the pipe (or the share the file is on) decides how
+    # long the read takes, and a service starting meanwhile would be refused the writer lock.
+    try:
+        source = read_channels_source(path)
+    except (OptionsError, StoreError) as exc:
+        report_failure(exc, command=command, mode=shared.mode)
+        ctx.exit(ExitCode.ERROR)
     store = open_store_or_exit(ctx, shared, exclusive=True, command=command)
     try:
         count = len(store.import_channels(source).channels)
         where = store.where
     except StoreError as exc:
-        report_failure(exc, command=command, mode=shared.mode)
-        ctx.exit(ExitCode.ERROR)
-    except OSError as exc:
         report_failure(exc, command=command, mode=shared.mode)
         ctx.exit(ExitCode.ERROR)
     finally:
@@ -211,19 +221,26 @@ def cli_channels_import(ctx: click.Context, *, path: str) -> None:
     )
 
 
-def _standard_input_or_exit(ctx: click.Context, shared: Shared, *, command: str) -> ChannelsText:
-    """The document standard input holds, or the refusal reported and the context exited."""
+def read_channels_source(path: str) -> ChannelsText:
+    """The document ``path`` names, ``-`` being standard input, read to its end or to ``MAX_CHANNELS_BYTES``.
+
+    One reading rule for a file, a FIFO and standard input. Raises :class:`StoreError` naming the
+    source when it cannot be read or is too large, and :class:`OptionsError` for a closed stdin.
+    """
+    from_stdin = path == STANDARD_STREAM
+    if from_stdin and sys.stdin is None:  # started with <&-
+        message = "channels import - reads standard input, which is closed; name a file instead"
+        raise OptionsError(message, exit_code=ExitCode.ERROR)
+    origin = STDIN_ORIGIN if from_stdin else str(Path(path))
     try:
-        if sys.stdin is None:  # started with <&-
-            raise OptionsError(
-                "channels import - reads standard input, which is closed; name a file instead",
-                exit_code=ExitCode.ERROR,
-            )
-        data = read_bounded(sys.stdin.buffer, limit=MAX_CHANNELS_BYTES, origin=STDIN_ORIGIN)
-    except (OptionsError, DocumentTooLargeError, OSError) as exc:
-        report_failure(exc, command=command, mode=shared.mode)
-        ctx.exit(ExitCode.ERROR)
-    return ChannelsText(data=data, origin=STDIN_ORIGIN)
+        with contextlib.nullcontext(sys.stdin.buffer) if from_stdin else Path(path).open("rb") as stream:
+            data = read_bounded(stream, limit=MAX_CHANNELS_BYTES, origin=origin)
+    except OSError as exc:
+        message = f"{origin}: could not be read ({type(exc).__name__})"
+        raise StoreError(message) from exc
+    except DocumentTooLargeError as exc:
+        raise StoreError(str(exc)) from exc
+    return ChannelsText(data=data, origin=origin)
 
 
 def _report_channels(

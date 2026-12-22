@@ -92,7 +92,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
   - `static/`  -  `index.html`, `app.css`, the ES modules under `js/` (one per view under `js/views/`; `api.js` over `fetch.js` is the only way to the service and every request there ends in a bounded time; `house.js` holds the last status, with an answered Off or On standing in for at most 5 s until a status agrees, and the followers that repaint from it: buttons are built once and repainted; `settings.js` holds the house's settings as last said, shows a change at once and sends one request at a time; `press.js` makes one press of a double tap on a button that reverses its meaning), the catalogs `i18n/<code>.json` (en, de, ru; one file per language), and the self-hosted fonts with their OFL licences
 - `src/soundtouch_zonemaster/adapters/http_client.py`  -  Every httpx client, built with no timeout of its own: each call's deadline is asyncio's, because an anyio deadline can swallow a stop
 - `src/soundtouch_zonemaster/adapters/netguard.py`  -  Where a fetch of a library station may connect: public addresses only, checked per request, per redirect and on every resolved address (a top-level adapter in no family, like `http_client.py`; the curator's stream check uses it too)
-- `src/soundtouch_zonemaster/adapters/bounded_read.py`  -  A document whose size somebody else decides, read in 64 KiB chunks up to a cap and refused past it (in no family: `files` reads a channel-list file through it, `cli` standard input)
+- `src/soundtouch_zonemaster/adapters/bounded_read.py`  -  A document whose size somebody else decides, read in 64 KiB chunks up to a cap and refused past it (in no family: `cli` reads the document of a `channels import` through it)
 - `src/soundtouch_zonemaster/adapters/aftertouch/registry.py`  -  Who the speakers are, read from AfterTouch's own device list
 - `src/soundtouch_zonemaster/adapters/mpd/client.py`  -  MPD's line protocol on 6600: connect, quote, command, refusal (the control side only)
 - `src/soundtouch_zonemaster/adapters/stations/fetch.py`  -  The station library's data repo on GitHub: which commit is newest, and its archive
@@ -380,8 +380,9 @@ target that is not a regular file (`/dev/stdout`, a FIFO, a link to a device) is
 `NotARegularFileError`, exit 2, and left as it was.
 
 **channels import** `PATH` or `-`: replace the channel list with a file's, or with the document on
-stdin. Opens WITH the writer lock, so it is refused (exit 1) while the service holds it. Stdin is
-read to its end before the store is opened, so a slow pipe never holds the lock. A document larger
+stdin. Opens WITH the writer lock, so it is refused (exit 1) while the service holds it. The document,
+whether a file, a FIFO or stdin, is read to its end before the store is opened, so a slow one never
+holds the lock. A document larger
 than `MAX_CHANNELS_BYTES` (4 MiB) is refused after that much of it was read, and `-` with stdin
 closed (`<&-`) is refused, both with exit 2 and the list unchanged. The same goes for a path that
 cannot be read, a missing file included, and for a document with no `channels` key, which is

@@ -147,8 +147,9 @@ class HouseStore(Protocol):
         """The list as its document; written atomically to ``path``, or nowhere when it is None."""
         ...
 
-    def import_channels(self, source: Path | ChannelsText) -> ChannelList:
-        """Replace the list with a file's, or with a document handed over as bytes (stdin)."""
+    def import_channels(self, source: ChannelsText) -> ChannelList:
+        """Replace the list with a document's. Bytes and never a path, so nothing waits for a slow
+        reader of a file or a pipe while the writer lock is held."""
         ...
 
     def is_on(self) -> bool: ...

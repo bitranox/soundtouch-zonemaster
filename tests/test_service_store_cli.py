@@ -19,6 +19,7 @@ from soundtouch_zonemaster.adapters.files import house_store
 from soundtouch_zonemaster.adapters.files.atomicfile import TEMP_SUFFIX
 from soundtouch_zonemaster.adapters.files.channel_file import save_channels
 from soundtouch_zonemaster.adapters.files.house_store import SqlHouseStore
+from soundtouch_zonemaster.application.errors import StoreError
 from soundtouch_zonemaster.application.options import MAX_CHANNELS_BYTES
 from soundtouch_zonemaster.domain.channellist import Channel, ChannelList
 from soundtouch_zonemaster.domain.database_url import masked
@@ -475,6 +476,40 @@ def test_an_import_from_a_fifo_reads_what_the_writer_sends(
     assert rc == 0
     assert _envelope(capsys)["data"] == {"database": str(database), "channels": 1, "path": str(fifo)}
     assert stat.S_ISFIFO(fifo.stat().st_mode)
+
+
+@pytest.mark.os_posix
+def test_an_import_from_a_fifo_reads_it_before_it_takes_the_writer_lock(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """The same rule as for standard input: a slow writer behind a path must not keep a starting
+    service out. The writer's open returns once the import has opened its end, and the lock is asked
+    for before a byte is written, so the import is waiting in its read when it is taken."""
+    database = created_by_the_service(tmp_path / "db.sqlite")
+    source = tmp_path / "edited.json"
+    save_channels(source, LIST)
+    fifo = tmp_path / "pipe"
+    os.mkfifo(fifo)
+    refused: list[Exception] = []
+
+    def _write() -> None:
+        with fifo.open("wb") as handle:
+            service = SqlHouseStore(str(database), log=lambda _k, _t: None)
+            try:
+                service.open(exclusive=True)
+            except StoreError as exc:
+                refused.append(exc)
+            finally:
+                service.close()
+            handle.write(source.read_bytes())
+
+    writer = threading.Thread(target=_write, daemon=True)
+    writer.start()
+    rc = _run(monkeypatch, "--json", "--database", str(database), "channels", "import", str(fifo))
+    writer.join(timeout=10)
+    assert not writer.is_alive()
+    assert refused == [], "a service starting while the import waits gets the lock"
+    assert (rc, _envelope(capsys)["ok"]) == (0, True)
 
 
 def test_an_export_to_a_missing_directory_is_could_not_run_and_names_the_path(

@@ -4841,7 +4841,7 @@ class _StoreThatCanFail:
     def export_channels(self, path: Path | None) -> ChannelsExport:
         return self._real.export_channels(path)
 
-    def import_channels(self, source: Path | ChannelsText) -> ChannelList:
+    def import_channels(self, source: ChannelsText) -> ChannelList:
         return self._real.import_channels(source)
 
     def is_on(self) -> bool:

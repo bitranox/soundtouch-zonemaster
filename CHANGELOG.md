@@ -111,6 +111,9 @@ All notable changes to this project are documented here. The format follows
   another command's JSON output) and a file that is not there, with exit 2 and the list unchanged. Each
   of them used to replace the house's channels with nothing and exit 0. `{"channels": []}` still
   empties the list.
+- `channels import` reads its document before it takes the database's writer lock, also when it is
+  given a path. A FIFO or a file on a slow share held the lock while it was read, and a service
+  starting meanwhile was refused.
 - A library station passed over because its stored address cannot be played is named in the log like
   the ones that gave no audio.
 - A failure while the remembered library number is asked again, or while a library station is handed

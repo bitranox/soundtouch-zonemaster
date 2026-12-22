@@ -124,7 +124,7 @@ class SlowStore:
         self._called("export_channels")
         return self._real.export_channels(path)
 
-    def import_channels(self, source: Path | ChannelsText) -> ChannelList:
+    def import_channels(self, source: ChannelsText) -> ChannelList:
         self._called("import_channels")
         return self._real.import_channels(source)
 

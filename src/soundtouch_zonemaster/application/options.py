@@ -409,10 +409,10 @@ class ChannelsExport:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ChannelsText:
-    """A channel-list document that arrives as bytes rather than as a file: ``channels import -``.
+    """A channel-list document as ``channels import`` read it, from a file or from standard input.
 
-    The bytes, not decoded text, so the stream is read by the same rule as a file (a leading byte
-    order mark belongs to the encoding); ``origin`` is what a refusal names in place of a path.
+    The bytes, not decoded text: how they are decoded is the document's own rule (a leading byte
+    order mark belongs to the encoding). ``origin`` is what a refusal names, the path or the stream.
     """
 
     data: bytes

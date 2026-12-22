@@ -1,7 +1,7 @@
 """Reading a document whose size somebody else decides, up to a cap.
 
-Outside the adapter families because two of them read the same document: ``files`` reads a channel
-list from a path and ``cli`` reads one from standard input, and neither may import the other.
+In no adapter family, because it knows nothing of what it reads. ``channels import`` reads its document
+through it, whether that comes from a file, a FIFO or standard input.
 """
 
 from typing import Final, Protocol

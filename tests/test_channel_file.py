@@ -17,13 +17,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from channel_source import load_channels
 
 from soundtouch_zonemaster.adapters.files.atomicfile import write_atomic
 from soundtouch_zonemaster.adapters.files.channel_file import (
     ChannelFileError,
-    load_channels,
     save_channels,
 )
+from soundtouch_zonemaster.application.errors import StoreError
 from soundtouch_zonemaster.domain.channellist import Channel, ChannelList
 from soundtouch_zonemaster.domain.enums import ChannelEnd, ChannelKind
 
@@ -48,7 +49,7 @@ class TestLoading:
     def test_a_missing_file_is_refused_by_name(self, tmp_path: Path) -> None:
         """Read as an empty list, a mistyped path would replace the house's channels with nothing."""
         path = tmp_path / "none.json"
-        with pytest.raises(ChannelFileError) as caught:
+        with pytest.raises(StoreError) as caught:
             load_channels(path, log=_log_to([]))
         assert str(caught.value) == f"{path}: could not be read (FileNotFoundError)"
 
@@ -250,8 +251,9 @@ class TestLoading:
         """A directory where the file should be is the readable case of "it is not a file"."""
         path = tmp_path / "channels.json"
         path.mkdir()
-        with pytest.raises(ChannelFileError):
+        with pytest.raises(StoreError) as caught:
             load_channels(path, log=_log_to([]))
+        assert str(caught.value) == f"{path}: could not be read (IsADirectoryError)"
 
     def test_bytes_that_are_not_utf_8_refuse_by_name_rather_than_by_traceback(self, tmp_path: Path) -> None:
         """Refusing is already right here; refusing WITHOUT naming the file is not.

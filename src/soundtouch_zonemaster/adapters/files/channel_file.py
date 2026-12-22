@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator, model_validator
 
-from ...application.options import MAX_CHANNELS_BYTES
 from ...domain.channellist import (
     Channel,
     ChannelList,
@@ -33,7 +32,6 @@ from ...domain.channellist import (
 # annotations when the model is built, so a type it cannot see leaves ChannelDocument undefined
 # and every construction raises PydanticUserError rather than anything to do with the document.
 from ...domain.enums import ChannelEnd, ChannelKind
-from ..bounded_read import DocumentTooLargeError, read_bounded
 from .atomicfile import write_atomic
 
 if TYPE_CHECKING:
@@ -46,7 +44,6 @@ __all__ = [
     "ChannelFileError",
     "ChannelListDocument",
     "channels_json",
-    "load_channels",
     "parse_channels",
     "save_channels",
 ]
@@ -117,7 +114,7 @@ class ChannelListDocument(BaseModel):
 
 
 class ChannelFileError(RuntimeError):
-    """The channel file exists and could not be read, in any of the ways that can happen.
+    """The document is not a channel list, in any of the ways that can happen.
 
     One error for all of them, for the reason :class:`~soundtouch_zonemaster.application.errors.RegistryError`
     gives:
@@ -126,39 +123,22 @@ class ChannelFileError(RuntimeError):
     """
 
 
-def load_channels(path: Path, *, log: LogFn) -> ChannelList:
-    """Read the channel list, or REFUSE; a file that is not there is refused like an unreadable one.
+def parse_channels(data: bytes, *, origin: str, log: LogFn) -> ChannelList:
+    """Read a channel-list document from its bytes, or REFUSE naming ``origin``.
 
     The channel list is the only copy of something a person built, and reading an unusable one as
-    empty would let the very next save overwrite it with nothing.
+    empty would let the very next save overwrite it with nothing. An import that refuses is one
+    somebody fixes. One that silently empties the house's channels is one nobody notices until a
+    room goes quiet.
 
-    An import that refuses is one somebody fixes. One that silently empties the house's channels
-    is one nobody notices until a room goes quiet.
+    It takes bytes, never a path: whoever is at the other end of a file or a pipe decides how long
+    reading it takes, so the command line has read it (bounded) before the store is opened.
 
     The bytes are decoded as ``utf-8-sig`` rather than ``utf-8``, which is the same codec plus one
     rule: a leading byte order mark belongs to the encoding and not to the document. Windows writes
     that mark when it saves "UTF-8 with BOM", and this is the file most likely to have been edited
     by hand from there, because it is the only copy of something a person built - so without the
     rule three invisible bytes refuse a list that is in fact perfectly good.
-
-    A file larger than ``MAX_CHANNELS_BYTES`` is refused, read no further than the cap.
-    """
-    try:
-        with path.open("rb") as handle:
-            data = read_bounded(handle, limit=MAX_CHANNELS_BYTES, origin=str(path))
-    except OSError as exc:
-        raise ChannelFileError(f"{path}: could not be read ({type(exc).__name__})") from exc
-    except DocumentTooLargeError as exc:
-        raise ChannelFileError(str(exc)) from exc
-    return parse_channels(data, origin=str(path), log=log)
-
-
-def parse_channels(data: bytes, *, origin: str, log: LogFn) -> ChannelList:
-    """Read a channel-list document from its bytes, or REFUSE naming ``origin``.
-
-    What :func:`load_channels` does once it has the file's bytes, and what ``channels import -``
-    does with standard input's: one decoding rule and one refusal for both, so a document piped in
-    is held to exactly the file's rules.
     """
     try:
         written = data.decode("utf-8-sig")

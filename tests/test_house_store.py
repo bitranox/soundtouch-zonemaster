@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy.exc import OperationalError
 from switch_race import InThread, a_person_writing, wait_until_a_writer_waits
 
+from soundtouch_zonemaster.adapters.cli.service.store_cmd import read_channels_source
 from soundtouch_zonemaster.adapters.files.channel_file import save_channels
 from soundtouch_zonemaster.adapters.files.house_store import SqlHouseStore
 from soundtouch_zonemaster.adapters.files.house_switch import write_switch
@@ -99,11 +100,11 @@ def test_an_import_of_channels_needs_the_writer_lock(house_database: str, tmp_pa
     reader = _store(house_database)
     reader.open(exclusive=False)
     with pytest.raises(StoreError, match="exclusive"):
-        reader.import_channels(source)
+        reader.import_channels(read_channels_source(str(source)))
     reader.close()
     writer = _store(house_database)
     writer.open(exclusive=True)
-    assert writer.import_channels(source) == LIST
+    assert writer.import_channels(read_channels_source(str(source))) == LIST
     assert writer.load_channels() == LIST
     writer.close()
 
@@ -130,7 +131,7 @@ def test_an_import_naming_up_to_three_digits_starting_with_2_or_3_is_taken(house
     save_channels(source, wanted)
     store = _store(house_database)
     store.open(exclusive=True)
-    assert store.import_channels(source) == wanted
+    assert store.import_channels(read_channels_source(str(source))) == wanted
     assert store.load_channels() == wanted
     store.close()
 
@@ -157,7 +158,7 @@ def test_an_import_naming_a_library_number_is_refused(house_database: str, tmp_p
     store = _store(house_database)
     store.open(exclusive=True)
     with pytest.raises(StoreError, match=r"belongs to the station library \(2111\)$"):
-        store.import_channels(source)
+        store.import_channels(read_channels_source(str(source)))
     assert store.load_channels() == ChannelList()
     store.close()
 
@@ -170,7 +171,7 @@ def test_the_export_is_what_the_import_reads(house_database: str, tmp_path: Path
     report = store.export_channels(exported)
     assert report.count == len(LIST.channels)
     store.save_channels(ChannelList())
-    assert store.import_channels(exported) == LIST
+    assert store.import_channels(read_channels_source(str(exported))) == LIST
     store.close()
 
 

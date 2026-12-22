@@ -86,6 +86,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+from channel_source import load_channels
 from pydantic import BaseModel, ValidationError
 from registry_double import FakeRegistry
 from speaker_double import RecordingMaster
@@ -99,14 +100,14 @@ from soundtouch_zonemaster.adapters.config.errors import ConfigInputError
 from soundtouch_zonemaster.adapters.config.loader import ENV_PREFIX, clear_config_cache, get_config
 from soundtouch_zonemaster.adapters.config.overrides import apply_set_overrides
 from soundtouch_zonemaster.adapters.config.settings_map import service_settings, unknown_settings
-from soundtouch_zonemaster.adapters.files.channel_file import ChannelFileError, load_channels, save_channels
+from soundtouch_zonemaster.adapters.files.channel_file import ChannelFileError, save_channels
 from soundtouch_zonemaster.adapters.files.store_worker import StoreWorker
 from soundtouch_zonemaster.adapters.soundtouch.http_api import HttpApi, Request, key_press, parse_request
 from soundtouch_zonemaster.adapters.soundtouch.observer import parse_frame, parse_now_playing
 from soundtouch_zonemaster.adapters.soundtouch.orion import OrionBase
 from soundtouch_zonemaster.adapters.soundtouch.wire import encryption_type
 from soundtouch_zonemaster.adapters.web import is_a_stop
-from soundtouch_zonemaster.application.errors import PageServerError, RegistryError
+from soundtouch_zonemaster.application.errors import PageServerError, RegistryError, StoreError
 from soundtouch_zonemaster.application.options import (
     DEFAULT_BASE_URL,
     ChannelsExport,
@@ -531,13 +532,15 @@ def test_the_channel_file_behaves_as_the_old_one_did(case: dict[str, Any], tmp_p
         # DELTA 16, a REPAIR: the recorded answer is an empty list, asserted first so the case still
         # proves which document is meant, and it is no longer given.
         assert expect["value"] == canonical(ChannelList())
-        with pytest.raises(ChannelFileError) as caught:
+        with pytest.raises((ChannelFileError, StoreError)) as caught:
             load_channels(path, log=logged(lines))
         assert str(caught.value) == f"{path}: {NO_CHANNEL_LIST[case['name']]}"
         assert lines == []
     elif "raises" in expect:
         recorded = cast("dict[str, Any]", expect["raises"])
-        with pytest.raises(ChannelFileError) as caught:
+        # A file that cannot be read is refused where it is read now, by the command line, as the
+        # StoreError its caller always saw; the words are the recorded ones.
+        with pytest.raises((ChannelFileError, StoreError)) as caught:
             load_channels(path, log=logged(lines))
         if recorded["type"] == "UnicodeDecodeError":
             # DELTA 11, a REPAIR: deliberate, not an equivalence. Refusing was always right here -
@@ -970,7 +973,7 @@ class FakeStore:
     def export_channels(self, path: Path | None) -> ChannelsExport:
         return ChannelsExport(text="", count=0)
 
-    def import_channels(self, source: Path | ChannelsText) -> ChannelList:
+    def import_channels(self, source: ChannelsText) -> ChannelList:
         return ChannelList()
 
     def is_on(self) -> bool:
