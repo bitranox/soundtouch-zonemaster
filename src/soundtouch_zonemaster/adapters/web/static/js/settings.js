@@ -44,6 +44,11 @@ export function settingsKnown() {
   return said !== null;
 }
 
+/** The release the service runs, as the house said it; null until it has. */
+export function runningVersion() {
+  return said?.version ?? null;
+}
+
 /** The consoles as [{id, name}], whether or not they may play with the house. */
 export function consoles() {
   return said?.consoles ?? [];

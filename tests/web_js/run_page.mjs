@@ -839,8 +839,14 @@ const scenarios = {
     house = () => ({});
     const rows = () => regions.app.byClass("settings-row").map((node) => [node.getAttribute("href"), node.byClass("row-name")[0].textContent, node.byClass("row-meta")[0].textContent]);
     const shown = rows();
+    const release = () => regions.app.byClass("settings-version")[0].textContent;
+    const version = release();
     await open("#/settings/constructor");
-    return { shown, unknown: rows().length };
+    const unknown = rows().length;
+    // A house from before the version was said: the line stays empty rather than guessing one.
+    answers["/api/v1/settings"] = { ...answers["/api/v1/settings"], version: undefined };
+    await open("#/settings");
+    return { shown, unknown, version, unread: release() };
   },
   // The steppers: what each shows, two quick taps while the house has not answered, a stroke past
   // either end, a value between two steps, and one a house refuses.

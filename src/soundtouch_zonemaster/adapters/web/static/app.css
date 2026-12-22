@@ -1964,3 +1964,10 @@ button.speaker-tile:hover {
     bottom: 24px;
   }
 }
+
+/* the release the house runs: one quiet line under the settings, for whoever asks which one it is */
+.settings-version {
+  margin-top: 8px;
+  font-size: 13px;
+  text-align: center;
+}

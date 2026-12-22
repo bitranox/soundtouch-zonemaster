@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Annotated, Final
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
+from ...__init__conf__ import version
 from ...domain.browse import MAX_AFTER, ShelfFilter, SpeakerMode, SpeakerRefusal, SpeakerRefusedError
 from ...domain.device_id import normalized_device_id
 from ...domain.favourites import Favourite
@@ -234,6 +235,8 @@ def settings_json(settings: HouseSettings) -> dict[str, object]:
         "consoles": [
             {"id": console.device_id, "name": console.name, "allowed": console.allowed} for console in settings.consoles
         ],
+        # The program's own release, so a person on the settings page can say which one runs.
+        "version": version,
     }
 
 

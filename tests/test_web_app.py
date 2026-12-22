@@ -1,6 +1,7 @@
 """The page's HTTP face: who may ask, what each route answers, and what it refuses."""
 
 import asyncio
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
@@ -9,6 +10,7 @@ import httpx
 import pytest
 from lib_cli_exit_tools import SigIntInterrupt, SigTermInterrupt
 
+from soundtouch_zonemaster import __init__conf__
 from soundtouch_zonemaster.adapters.web.app import build_app
 from soundtouch_zonemaster.adapters.web.budget import VOLUME_BURST, VOLUME_PER_S, StepBudget
 from soundtouch_zonemaster.adapters.web.guard import MAX_BODY_BYTES
@@ -494,7 +496,16 @@ SETTINGS = {
         "membership.consoles_allowed": {"value": [ROOM5_ID], "default": [], "set_by": None},
     },
     "consoles": [{"id": ROOM5_ID, "name": "Room5", "allowed": True}],
+    "version": __init__conf__.version,
 }
+
+
+async def test_the_settings_answer_names_the_release_that_runs() -> None:
+    """Backlog [316]: the settings page shows which version the house runs, read from the package itself."""
+    async with _client(FakeHouse()) as client:
+        said = (await client.get("/api/v1/settings")).json().get("version")
+    assert said == __init__conf__.version
+    assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", str(said)), said
 
 
 async def test_the_settings_are_read_set_and_put_back_and_each_answer_carries_them_all() -> None:

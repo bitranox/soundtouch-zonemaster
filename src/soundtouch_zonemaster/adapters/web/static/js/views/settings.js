@@ -7,7 +7,7 @@ import { decimal, language, languageName, offeredLanguages, t, use } from "../i1
 import { icon } from "../icons.js";
 import { lastStatus, loadStatus } from "../house.js";
 import { oncePerDoubleTap } from "../press.js";
-import { consolePlays, consoles, letConsolePlay, loadSettings, putAllBack, settingsKnown, shownValue, stepped, STEPPERS, stepSetting, watchSettings } from "../settings.js";
+import { consolePlays, consoles, letConsolePlay, loadSettings, putAllBack, runningVersion, settingsKnown, shownValue, stepped, STEPPERS, stepSetting, watchSettings } from "../settings.js";
 import { say, sayFailure } from "../toast.js";
 import { soon } from "./overlay.js";
 import { eachSpeaker } from "./speakers.js";
@@ -51,6 +51,7 @@ async function readSettings({ alive, line }) {
 async function overviewPage() {
   const page = frame(t("settings.title"), t("settings.intro"), ["#/", t("nav.playing")]);
   const house = el("span", { class: "row-meta" });
+  const release = el("p", { class: "settings-note settings-version" });
   const languages = languageGroup();
   const speakers = new Map(); // by id: paints the speaker's line from the settings
   const speakerRow = (speaker) => {
@@ -68,11 +69,14 @@ async function overviewPage() {
     group(t("settings.eachSpeaker"), eachSpeaker({ class: "settings-rows" }, speakerRow), planned("group")),
     group(t("settings.sources"), el("div", { class: "settings-later" }, el("p", {}, t("settings.sources.later")), badge())),
     languages.node,
+    release,
     page.line,
   );
   returnToLanguage(languages.current);
   watchSettings(() => {
     house.textContent = houseLine();
+    const running = runningVersion();
+    release.textContent = running === null ? "" : t("settings.version", { version: running });
     for (const paint of speakers.values()) paint();
   });
   await readSettings(page);

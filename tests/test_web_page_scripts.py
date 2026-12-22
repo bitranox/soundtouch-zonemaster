@@ -50,6 +50,7 @@ SETTINGS: dict[str, object] = {
         }.items()
     },
     "consoles": [{"id": "AABBCC0000A5", "name": "Room5", "allowed": False}],
+    "version": "9.8.7",
 }
 ANSWERS: dict[str, object] = {
     "/api/v1/settings": SETTINGS,
@@ -573,6 +574,8 @@ def test_the_settings_overview_names_every_page_and_every_speaker(tmp_path: Path
         ["#/settings/group", "Combine speakers", NOT_BUILT],
     ]
     assert shown["unknown"] == len(shown["shown"]), "an address nobody has shows the overview"
+    assert shown["version"] == "Version 9.8.7", "the release the house said, as one line under the groups"
+    assert shown["unread"] == "", "a house that says no version gets none guessed for it"
 
 
 def test_a_stepper_shows_every_tap_at_once_and_sends_one_request_at_a_time(tmp_path: Path) -> None:

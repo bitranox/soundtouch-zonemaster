@@ -204,6 +204,7 @@
   "settings.stereo": "Stereo",
   "settings.surround": "5.1",
   "settings.title": "Settings",
+  "settings.version": "Version {version}",
   "settings.wake": "Waking up",
   "settings.wholeHouse": "Whole house",
   "settings.window": "Time between digits",
