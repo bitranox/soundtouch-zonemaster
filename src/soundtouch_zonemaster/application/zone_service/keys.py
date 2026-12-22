@@ -113,8 +113,12 @@ class KeyReading(Dialling):
         if event.kind == FrameKind.PRESETS_UPDATED:
             # A held preset stored the playing station and the box sent its whole list. Said,
             # because the house's channel list is seeded from presets and the hold may also have
-            # emptied another slot (rank 174); never a press.
-            self.log("dial", f"{self._name(event.device_id)} stored a preset: its preset list changed, not a press")
+            # emptied another slot; never a press.
+            self.log(
+                "dial",
+                f"{self._name(event.device_id)}: the speaker's own preset list changed (a preset key held down "
+                "stores what is playing); no number was dialled",
+            )
             return
         if event.preset_id is None and event.kind != FrameKind.USER_ACTIVITY_UPDATE:
             return

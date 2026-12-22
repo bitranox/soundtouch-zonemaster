@@ -2421,7 +2421,7 @@ async def test_a_stored_preset_list_is_no_selection_and_never_becomes_a_digit(wo
         await _press_preset(world.studio, STUDIO_ID, 2)
 
         await eventually(lambda: any("dialled 2: no such channel" in line for line in logs), "the press was read as 2")
-        assert any("stored a preset" in line for line in logs), "the stored list is said once"
+        assert sum("preset list changed" in line for line in logs) == 1, "the stored list is said once"
         assert _playing(service).endswith("?c=1"), "and the zone never moved to the 12 the list would have made"
 
 
@@ -2989,6 +2989,34 @@ async def test_an_mpd_channel_dialled_at_a_box_out_of_multiroom_is_refused(world
             assert len(world.studio.bodies_for("/select")) == selects, "nothing was sent to the box"
             assert not [line for line in fake.seen if line.startswith("load ")], "and mpd was not loaded"
             assert _playing(service).endswith("?c=1"), "and the house stayed where it was"
+
+
+async def test_an_mpd_number_refused_at_a_box_out_of_multiroom_leaves_its_pending_station_be(
+    world: World, tmp_path: Path
+) -> None:
+    """Refused is no wish: one line, and the library station the box is still asking for plays."""
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _radio_and_mpd(world, tmp_path, fake)
+        logs: list[str] = []
+        with serve_stations() as stations:
+            stations.late_s = 4.0
+            _with_library(options, tmp_path, _rock(stations, "/late-mp3"))
+            async with _running(options, logs, ports=_library_ports()) as service:
+                await _both_wake(world)
+                await _studio_out_of_multiroom(world, service)
+                for digit in "2111":
+                    await _press_preset(world.studio, STUDIO_ID, int(digit))
+                    await asyncio.sleep(0.1)
+                await eventually(lambda: "/late-mp3" in stations.asked, "the studio's library station is being asked")
+                mark = len(logs)
+                for digit in "12":
+                    await _press_preset(world.studio, STUDIO_ID, int(digit))
+                    await asyncio.sleep(0.1)
+                await eventually(lambda: _said(logs, "an MPD channel plays for the whole house"), "the refusal")
+                assert not _said(logs[mark:], "on its own"), "the control: the station was still being asked"
+                assert len([line for line in logs[mark:] if "Hoerbuecher" in line]) == 1, logs[mark:]
+                await eventually(lambda: _said(logs[mark:], "playing Station 1 on its own"), "2111 plays on the box")
+                assert not _said(logs, "a later number came first")
 
 
 async def test_a_box_that_was_switched_out_is_still_out_after_a_restart(world: World, tmp_path: Path) -> None:

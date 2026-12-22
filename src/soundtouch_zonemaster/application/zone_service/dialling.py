@@ -416,7 +416,25 @@ class Dialling(HousePause):
         if channel is None:
             self.log("dial", f"{self._name(device_id)} dialled {number}: no such channel, doing nothing")
             return
+        if self._refused_on_its_own(device_id, channel):
+            # Before the number is a wish: a library station the box is still asking for stays its latest.
+            return
         await self._dialled_house_number(dial, channel)
+
+    def _refused_on_its_own(self, device_id: str, channel: Channel) -> bool:
+        """Whether ``channel`` cannot be played on that box because it is out of multiroom; said when so.
+
+        MPD has ONE output, which every MPD channel names: the box would get whatever the house
+        hears under this channel's name, and loading this channel would move the whole house.
+        """
+        if channel.kind is not ChannelKind.MPD or device_id not in self._out_of_multiroom:
+            return False
+        self.log(
+            "dial",
+            f"{self._name(device_id)} is out of multiroom: channel {channel.number} {channel.name} is not played "
+            "on it, because an MPD channel plays for the whole house",
+        )
+        return True
 
     def _a_dial(self, device_id: str | None, number: str, *, asked_by: str | None = None) -> Dial:
         """The next number to complete, with the ticket that orders it among the others."""
@@ -923,17 +941,8 @@ class Dialling(HousePause):
         handed what the house hears, under another channel's name.
         """
         speaker = self._speakers.get(device_id)
-        if speaker is None:
-            return
-        if channel.kind is ChannelKind.MPD:
-            # MPD has ONE output, which every MPD channel names: the box would get whatever the
-            # house hears under this channel's name, and loading this channel would move the whole
-            # house. Refused and said (decision for backlog rank 183); the box is left as it is.
-            self.log(
-                "dial",
-                f"{speaker.name} is out of multiroom: channel {channel.number} {channel.name} is not played on it, "
-                "because an MPD channel plays for the whole house",
-            )
+        # Asked again under the lock: the box can have been switched out since it dialled.
+        if speaker is None or self._refused_on_its_own(device_id, channel):
             return
         try:
             await self._select_on_its_own(device_id, speaker.ip, channel)
