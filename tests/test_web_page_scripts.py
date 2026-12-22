@@ -1240,3 +1240,21 @@ def test_an_answered_play_is_not_said_to_have_failed_while_a_step_is_out(tmp_pat
     assert shown == {"waiting": "", "answered": ["Now playing", "Playing Radio"], "timeUp": ""}
     label = "One moment ..." if mode == "immediate" else "Now playing"
     assert _run(tmp_path / "nowhere", f"steppedBack/nowhere/{mode}") == label
+
+
+BUSY = "The house is busy. Try again in a moment."
+
+
+@MODES
+def test_a_house_too_busy_to_judge_a_press_is_said_to_be_busy(tmp_path: Path, mode: str) -> None:
+    """The notice and the line under the page name the same reason."""
+    assert _run(tmp_path, f"busyWhenDue/{mode}") == [BUSY, BUSY]
+
+
+@MODES
+@pytest.mark.parametrize(("end", "own"), [("came", [IN["tile"], ""]), ("failed", [OUT["tile"], UNDONE("Room3")])])
+def test_a_press_due_while_the_house_is_being_asked_gets_a_read_of_its_own(
+    tmp_path: Path, end: str, own: list[object], mode: str
+) -> None:
+    """The read under way tells of a moment before that press's time was up."""
+    assert _run(tmp_path, f"dueWhileLooking/{end}/{mode}") == {"older": "", "reads": 2, "own": own}

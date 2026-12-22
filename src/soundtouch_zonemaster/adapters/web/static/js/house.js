@@ -13,7 +13,7 @@ let shown = 0; // the moment the read of ``status`` began
 let shelves = null;
 const favourites = new Set();
 const followers = new Set(); // each {node, paint}, until its node has left the page
-let refresh = async () => {}; // reads the status and says when that fails; given once, by main.js
+let refresh = async () => null; // reads the status, says when that fails and gives the error, else null; given once, by main.js
 let looks = []; // the timers of the status reads still to come
 
 export function favouriteKey(station, shelf) {

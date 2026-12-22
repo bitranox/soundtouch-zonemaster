@@ -8,8 +8,8 @@ import { say, sayFailure } from "./toast.js";
 
 const wishes = new Map(); // key -> wish, in the order of the presses: a later one is laid over an earlier one
 let moment = 0; // counts status reads begun and answers taken, to tell which of two came first
-let house = { read: async () => {}, paint: () => {} }; // given once, by house.js
-let lastLook = null; // the read under way for wishes whose time has run out, one for all: {since, done}
+let house = { read: async () => null, paint: () => {} }; // given once, by house.js; ``read`` gives why it failed, or null
+let looking = false; // whether the house is being asked for wishes whose time has run out
 
 export function wireWishes(given) {
   house = given;
@@ -158,19 +158,27 @@ function runOut(one, wait) {
 
 // The house may have done it since the last look, so it is asked once more before anything is taken
 // back: ``settle`` judges by what that read says. Wishes that run out together (every speaker at
-// once) share it. When the house cannot be asked nobody knows what came of the wish: it stands, the
-// page says why it can tell no more, and the first read that succeeds judges it.
+// once) share it, and one whose time is up while it is out gets the next. When the house cannot be
+// asked nobody knows what came of the wish: it stands, the page says why it can tell no more, and
+// the first read that succeeds judges it.
 async function timeIsUp(one) {
-  const mine = lastLook === null;
-  if (mine) {
-    const since = now();
-    lastLook = { since, done: house.read().finally(() => (lastLook = null)) };
+  one.dueSince = now();
+  if (looking) return;
+  looking = true;
+  try {
+    await new Promise((resolve) => setTimeout(resolve, 0)); // the timers of the same moment fire first
+    let since = 0;
+    while (someDue((dueSince) => dueSince > since)) {
+      since = now();
+      const failure = await house.read();
+      if (failure && someDue((dueSince) => dueSince < since)) sayFailure(failure);
+    }
+  } finally {
+    looking = false;
   }
-  const look = lastLook;
-  one.dueSince = look.since;
-  await look.done;
-  if (mine && [...wishes.values()].some((open) => open.dueSince === look.since && open.holds === 0)) sayFailure(null);
 }
+
+const someDue = (when) => [...wishes.values()].some((one) => one.dueSince !== null && one.holds === 0 && when(one.dueSince));
 
 // ---- a speaker switched on or off, into multiroom, or alone ----
 

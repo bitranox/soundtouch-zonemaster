@@ -112,6 +112,13 @@ function heldTimers(from = 500) {
       }
       await settled();
     },
+    // Only the one of ``ms`` that was set first.
+    async passOne(ms) {
+      const [timer, one] = [...held].find(([, waiting]) => waiting.ms === ms);
+      held.delete(timer);
+      one.run();
+      await settled();
+    },
   };
 }
 
@@ -177,12 +184,16 @@ function heldReads() {
   const answering = globalThis.fetch;
   globalThis.fetch = (path, options) => (path === "/api/v1/status" ? new Promise((resolve) => open.push(resolve)) : answering(path, options));
   return {
+    begun: () => open.length,
     async answer(index, status) {
       open[index]({ ok: true, status: 200, json: async () => status });
       await settled();
     },
   };
 }
+
+// The one speaker in multiroom at ``level``, which is then the house's too.
+const roomAt = (level) => ({ ...roomsZone({ volume: level }), volume: level });
 
 async function read(zone, now) {
   answers["/api/v1/status"] = statusOf(zone, now);
@@ -1780,6 +1791,7 @@ const scenarios = {
     const looks = { pressed: [roomLook(0), roomLook(1)] };
     const askedOff = askedFor();
     await held.last({ changed: false });
+    await held.at(1, { changed: false }); // the speaker's own: it was off already
     looks.nothing = [roomLook(0), toast()];
     house = () => new Refusal(503, "unavailable");
     passTime(1000);
@@ -1834,7 +1846,7 @@ const scenarios = {
     const after = number();
     // The house's own level, which its speakers' limits may keep from moving as far as was asked.
     house = () => ({});
-    await read({ ...roomsZone(), volume: 1 });
+    await read(roomAt(1));
     await open("#/");
     const houseNumber = () => regions.app.byClass("volume-value")[0].textContent;
     const [quieter, louder] = regions.app.byClass("volume-step");
@@ -1844,8 +1856,8 @@ const scenarios = {
       await settled();
       bottom.push(houseNumber());
     }
-    await read({ ...roomsZone(), volume: 0 });
-    await read({ ...roomsZone(), volume: 97 });
+    await read(roomAt(0));
+    await read(roomAt(97));
     const top = [];
     for (let press = 0; press < 3; press += 1) {
       louder.click();
@@ -1853,7 +1865,7 @@ const scenarios = {
       top.push(houseNumber());
     }
     regions.toast.click();
-    answers["/api/v1/status"] = statusOf({ ...roomsZone(), volume: 98 });
+    answers["/api/v1/status"] = statusOf(roomAt(98));
     await later.pass(3000);
     const clipped = [houseNumber(), toast()];
     louder.click();
@@ -1867,7 +1879,7 @@ const scenarios = {
   async slideSpins() {
     heldTimers(300);
     keepPressMode("spinner");
-    await startPage(statusOf({ ...roomsZone(), volume: 30 }), "#/");
+    await startPage(statusOf(roomAt(30)), "#/");
     const held = heldAnswers();
     const [slider] = regions.app.byClass("volume-slider");
     slider.value = "24";
@@ -1877,17 +1889,17 @@ const scenarios = {
     const shown = () => [slider.value, regions.app.byClass("volume-value")[0].textContent];
     const seen = [shown()];
     await held.next({});
-    await read({ ...roomsZone(), volume: 30 });
+    await read(roomAt(30));
     seen.push(shown());
-    await read({ ...roomsZone(), volume: 24 });
-    await read({ ...roomsZone(), volume: 31 });
+    await read(roomAt(24));
+    await read(roomAt(31));
     return [...seen, shown()];
   },
   // - and + in the spinner's mode: the number waits for the house and the pressed button is busy.
   async volumeSpins() {
     heldTimers();
     keepPressMode("spinner");
-    await startPage(statusOf({ ...roomsZone(), volume: 20 }), "#/");
+    await startPage(statusOf(roomAt(20)), "#/");
     const held = heldAnswers();
     const [down, up] = regions.app.byClass("volume-step");
     const look = () => [regions.app.byClass("volume-value")[0].textContent, down.getAttribute("aria-busy"), up.getAttribute("aria-busy")];
@@ -1897,9 +1909,9 @@ const scenarios = {
     const pressed_ = look();
     await held.next({});
     await held.next({});
-    await read({ ...roomsZone(), volume: 22 });
+    await read(roomAt(22));
     const half = look();
-    await read({ ...roomsZone(), volume: 24 });
+    await read(roomAt(24));
     return { pressed: pressed_, half, agreed: look(), asked: asked.length };
   },
   // Play in a row, with a speaker in multiroom: what the row, the main button and the now card show
@@ -2484,6 +2496,37 @@ for (const mode of ["immediate", "spinner"]) {
     await held.next(played("nowhere", { number: "12", name: null }));
     return houseLook().label;
   };
+
+  // ---- the look at the house once a press's time is up ----
+
+  scenarios[`busyWhenDue/${mode}`] = async () => {
+    const later = await begin(roomsZone());
+    house = () => ({ changed: true });
+    await tapTile(1);
+    said();
+    answers["/api/v1/status"] = new Refusal(503, "busy");
+    await later.pass(20000);
+    return [said(), regions.app.byClass("status-line")[0].textContent];
+  };
+  // Room3's time is up while the read for Room2's is still out, which tells of the moment before.
+  for (const [name, room3] of Object.entries({ came: IN_ZONE, failed: {} })) {
+    scenarios[`dueWhileLooking/${name}/${mode}`] = async () => {
+      const later = await begin(roomsZone());
+      house = () => ({ changed: true });
+      await tapTile(1);
+      await tapTile(2);
+      said();
+      const reads = heldReads();
+      await later.passOne(20000);
+      await later.passOne(20000);
+      await reads.answer(0, statusOf(roomsZone({}, IN_ZONE), RADIO));
+      const older = said();
+      if (reads.begun() < 2) return { older, reads: reads.begun() };
+      await reads.answer(1, statusOf(roomsZone({}, IN_ZONE, room3), RADIO));
+      return { older, reads: reads.begun(), own: [roomLook(2).tile, said()] };
+    };
+  }
+
 }
 
 // Scenarios that start the language themselves.

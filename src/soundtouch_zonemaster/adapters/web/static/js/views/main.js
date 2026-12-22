@@ -31,13 +31,16 @@ export async function renderMain() {
   await refreshStatus();
 }
 
+/** Reads the status; a failure is said in the status line and given back, null when there was none. */
 export async function refreshStatus() {
   try {
     await loadStatus();
     if (shown?.view.alive()) shown.line.textContent = "";
     if (column) column.line.textContent = "";
+    return null;
   } catch (error) {
     if (shown?.view.alive()) sayError(shown.line, error);
+    return error;
   }
 }
 
