@@ -282,7 +282,8 @@ class PlayOutcome(StrEnum):
     NOBODY = "nobody"
     """No speaker is in multiroom to hear a step inside the MPD channel the house is on; nothing changed."""
     NOT_READY = "not_ready"
-    """MPD does not answer, or has nothing loaded, so there is nothing to step inside; nothing changed."""
+    """MPD does not answer, is busy, or holds no channel or another one than the one stepped, so there
+    is nothing to step inside; nothing changed."""
     NO_AUDIO = "no_audio"
     """Neither the station nor the next of its shelf gave audio; nothing changed."""
     OVERTAKEN = "overtaken"

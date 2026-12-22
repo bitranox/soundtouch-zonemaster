@@ -896,7 +896,7 @@ class ZoneReconcile(VolumeGuard):
     ) -> PlayOutcome:
         """The exchange of :meth:`_step_inside_the_channel`, with ``_mpd_lock`` held."""
         if self._mpd_channel is None:
-            self.log("mpd", f"channel {channel.number}: nothing has reached mpd yet, so there is no file to step")
+            self.log("mpd", f"channel {channel.number}: mpd holds no channel now, so there is no file to step")
             return PlayOutcome.NOT_READY
         if self._mpd_channel != channel.number:
             # The channel stepped was booked and never loaded, or another was booked since the key:

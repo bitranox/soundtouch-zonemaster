@@ -30,7 +30,8 @@ Two facts about the hardware sit under every one of them:
   went down and came up, never which one. Preset keys are different: the service reads those from
   every box's own notification WebSocket, in the zone or not.
 - **A preset key has no hold.** It arrives as a selection plus an "a person touched this box" frame,
-  with no press and release of its own, so a long `1` is a short `1`. The other four keys arrive
+  with no press and release of its own, so the house cannot tell how long it was down (see
+  [holding a preset key](#holding-a-preset-key-the-speakers-own-meaning)). The other four keys arrive
   twice, as `press` and `release`, which is what makes a hold measurable for them.
 
 ## The dialling window

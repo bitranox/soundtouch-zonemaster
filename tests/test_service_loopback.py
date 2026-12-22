@@ -4947,7 +4947,7 @@ async def test_a_step_after_a_dropped_connection_reopens_instead_of_reporting_no
             await eventually(lambda: fake.connections == 2, "a fresh connection was opened for the step")
 
             assert _playing(service).endswith("?c=12"), "and the channel still did not move"
-            assert not any("nothing has reached mpd yet" in line for line in logs), (
+            assert not any("mpd holds no channel now" in line for line in logs), (
                 "a channel whose playlist mpd is holding must never be reported as one it never got"
             )
 
@@ -12109,7 +12109,7 @@ async def test_a_key_right_after_the_page_s_play_of_a_station_leaves_both_alone(
             await _next()
             await eventually(lambda: _said(logs, "file inside 2: Hoerbuecher"), "the key was read")
             await play
-            await eventually(lambda: _said(logs, "channel 2: nothing has reached mpd yet"), "the step was refused")
+            await eventually(lambda: _said(logs, "channel 2: mpd holds no channel now"), "the step was refused")
             assert fake.seen[mark:] == ["status"], "mpd was asked for the place in the book left, and nothing else"
         assert _state_of(options).channel == "1"
         assert positions_of(options)["2"] == AT_61_5
@@ -12125,7 +12125,7 @@ async def test_a_step_in_a_book_mpd_does_not_have_is_answered_not_ready(world: W
             step = await _a_page_step_waits(service, store)
             assert await step == PlayAnswer(outcome=PlayOutcome.NOT_READY, number="3", name="Kindermusik")
             assert not [line for line in fake.seen[mark:] if line.startswith("play ")], "the first book was stepped"
-        assert _said(logs, "channel 3: nothing has reached mpd yet"), logs
+        assert _said(logs, "channel 3: mpd holds no channel now"), logs
 
 
 async def test_a_step_in_a_book_that_hangs_while_loading_is_answered_not_ready_soon(

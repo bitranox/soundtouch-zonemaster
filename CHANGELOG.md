@@ -110,6 +110,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- A file step at a remote right after a station was started from the page is refused with the reason
+  that is true, "mpd holds no channel now". The log said "nothing has reached mpd yet", although the
+  music channel had played a moment before.
 - The deploy, install, database and station-list tools do their work and exit with its code when they
   are started with stdout or stderr closed (`>&-`). They exited 1 after doing it, which reads as "the
   answer is no".
