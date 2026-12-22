@@ -10645,12 +10645,26 @@ async def test_a_key_held_at_a_paused_box_near_the_top_ends_at_the_top(world: Wo
         await eventually(lambda: world.studio.volume == 100, "the studio is at the top")
 
 
+async def _the_house_knows_the_studio_is_at(service: ZoneService, level: int) -> None:
+    """The house has heard the press and, where it wrote that level itself, the box has answered the write."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 10.0
+    while {box.device_id: box.volume for box in (await service.page_status()).speakers}[STUDIO_ID] != level:
+        assert loop.time() < deadline, f"timed out waiting for: the house knows the studio is at {level}"
+        await asyncio.sleep(0.02)
+
+
 @pytest.mark.parametrize("late_s", [0.0, 0.25], ids=["our write is reported at once", "a quarter of a second late"])
 @pytest.mark.parametrize("thumb", [False, True], ids=["the knob alone", "after a tapped thumb"])
 async def test_a_held_volume_key_at_a_paused_box_moves_it_by_every_press_after_the_first(
     world: World, tmp_path: Path, thumb: bool, late_s: float
 ) -> None:
-    """The first brings the old level back; each later one moves the box from wherever it is by then."""
+    """The first brings the old level back; each later one moves the box from wherever it is by then.
+
+    Every press here meets a box that has taken what we wrote before it. One made while a write of
+    ours is on the wire is a different case: whether the box took it before or after the write,
+    its report does not say (``HouseVolume.turned_by``).
+    """
     options = _options(world, tmp_path)
     _one_and_twelve(world, options)
     async with _running(options, []) as service:
@@ -10659,8 +10673,11 @@ async def test_a_held_volume_key_at_a_paused_box_moves_it_by_every_press_after_t
         if thumb:
             await _tap_key(STUDIO_IP, KeyName.THUMBS_UP)
         back_at = 36 if thumb else 30
-        for _ in range(4):
-            await world.studio.turn_the_knob(world.studio.volume + 2)
+        await world.studio.turn_the_knob(2)
+        await eventually(lambda: world.studio.volume == 30 and not _state_of(options).muted, "the old levels are back")
+        for level in (32, 34, 36):
+            await world.studio.turn_the_knob(level)
+            await _the_house_knows_the_studio_is_at(service, level)
         await eventually(lambda: (world.studio.volume, world.hallway.volume) == (36, back_at), "both are back")
         await asyncio.sleep(1.5)
         assert (world.studio.volume, world.hallway.volume) == (36, back_at)
@@ -10698,6 +10715,28 @@ async def test_presses_our_own_write_went_over_are_given_again(
         await asyncio.sleep(2.0)
         assert (world.studio.volume, world.hallway.volume) == (34, back_at)
         assert _state_of(options).muted == {}
+
+
+async def test_a_press_our_own_write_went_over_before_the_box_reported_it_is_given_again(
+    world: World, tmp_path: Path
+) -> None:
+    """The box goes to 4, takes the 30 we put back, and only then says both, in that order."""
+    options = _options(world, tmp_path)
+    _one_and_twelve(world, options)
+    async with _running(options, []) as service:
+        await _paused_and_heard(world, service)
+        written = len(world.studio.volumes)
+        world.studio.turn_report_late_s = 0.3
+        world.studio.volume = 2
+        await world.studio.notify(volume_frame(device_id=STUDIO_ID, level=2))
+        press = asyncio.create_task(world.studio.turn_the_knob(4))
+        await eventually(lambda: world.studio.volumes[written:] == [30], "the level went back")
+        assert not press.done(), "the control: the box has not reported the 4 yet"
+        await press
+
+        await eventually(lambda: world.studio.volume == 32, "the press counts")
+        await asyncio.sleep(1.0)
+        assert (world.studio.volume, world.hallway.volume) == (32, 30)
 
 
 async def test_a_press_after_our_level_and_ahead_of_a_queued_one_is_not_written_over(

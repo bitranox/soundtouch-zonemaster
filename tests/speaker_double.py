@@ -288,6 +288,10 @@ class FakeSpeaker:
         A real box's report came up to 0.25 s from its touch (2026-09-21), so with writes made quicker
         than that the report of one arrives after the next was taken. It names the level of ITS write.
         """
+        self.turn_report_late_s = 0.035
+        """How long after its touch a level turned by hand is reported: 35 ms on a real box (2026-09-24)."""
+        self._turn_to_report: asyncio.Event | None = None
+        """The last turn by hand, set once the box has reported it; a write that lands before that waits."""
         self.touch_on_volume = True
         """Whether a volume write comes back as a touch, the way it does on a real box.
 
@@ -463,6 +467,7 @@ class FakeSpeaker:
             # reading `volumes` could not tell the two apart.
             writer.close()
             return
+        turned_before = self._turn_to_report
         if method == "POST" and path == "/volume":
             # A real box MOVES when it is told to, so a later read answers the new level. A double
             # that recorded the write without moving would let a test pass over a service that read
@@ -497,6 +502,10 @@ class FakeSpeaker:
             # let our own writes look like a box nobody had touched.
             level = self.volume
             await asyncio.sleep(self.volume_report_late_s)
+            if turned_before is not None:
+                # The box was turned before it took this write, so it says so first. Reported behind
+                # it, the turn would name a level the box has already left.
+                await turned_before.wait()
             await self._tell_the_watchers(volume_frame(device_id=self.device_id, level=level))
         if self.touch_on_volume and method == "POST" and path == "/volume":
             # AFTER the answer, which is the harder case: the recorded touch lands up to 0.25 s
@@ -511,11 +520,20 @@ class FakeSpeaker:
         Measured 2026-09-24 on Room1: one tap is a touch, the ``volumeUpdated`` about 35 ms later,
         and a second touch when the key comes up. Not written to ``volumes``, which is what the
         SERVICE set the box to; a person's hand is the other thing that moves it.
+
+        A write that lands between the turn and its report is reported AFTER it: a box is taken to
+        report its changes in the order they happened to it, which is what the service relies on
+        (``HouseVolume.turned_by_hand``). Every recorded run of reports is in that order, but none of
+        them holds a hand and a write at once, so for that case it is an assumption.
         """
         self.volume = level
-        await self.notify(user_activity_frame(device_id=self.device_id))
-        await asyncio.sleep(0.035)
-        await self.notify(volume_frame(device_id=self.device_id, level=level))
+        reported = self._turn_to_report = asyncio.Event()
+        try:
+            await self.notify(user_activity_frame(device_id=self.device_id))
+            await asyncio.sleep(self.turn_report_late_s)
+            await self.notify(volume_frame(device_id=self.device_id, level=level))
+        finally:
+            reported.set()
         await asyncio.sleep(0.05)
         await self.notify(user_activity_frame(device_id=self.device_id))
 
