@@ -30,6 +30,7 @@ from ...domain.longpress import LongPresses
 from ...domain.membership import Membership
 from ...domain.presses import Presses
 from ...domain.state import Place, ZoneState
+from .mpdlock import MpdLock
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -316,19 +317,23 @@ class ServiceState:
 
     def _no_channel_starting_yet(self) -> None:
         """The channel starts in flight, and what orders them: nothing has been started yet."""
-        self._starts_asked = 0
+        self._starts_asked: int = 0
         """How many channel starts have begun; each start keeps the count it began at as its token.
 
         A start that finds the count moved on has been overtaken by a later one, and gives up
         rather than load MPD or take the zone after it (``ZoneReconcile._start_the_channel``)."""
-        self._mpd_lock = asyncio.Lock()
+        self._mpd_lock = MpdLock()
         """Held across EVERY exchange with MPD: a channel start's MPD half, a file step, the pause,
-        the idle watch and the stand-down. Taken inside the pass's lock where both are held.
+        the idle watch and the stand-down. Taken inside the pass's lock where both are held, and
+        waited for only a short while there (``MpdLock``): everything the house does waits behind
+        that one.
 
         There is one control connection: two coroutines reading it at once fail with 'readuntil()
-        called while another coroutine is already waiting' (rank 244), and two loads interleaved
+        called while another coroutine is already waiting', and two loads interleaved
         on it, or landing in the wrong order, leave the zone carrying one channel's playlist under
         another's name, since every MPD channel names the one ``httpd`` url."""
+        self._pass_owed: asyncio.Task[None] | None = None
+        """The one wait for a busy MPD that ends in another pass, for a channel a pass could not start."""
         self._starting: set[asyncio.Task[object]] = set()
         """Channel starts and library dials running on their own, so a gesture never waits behind one.
 

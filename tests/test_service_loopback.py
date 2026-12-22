@@ -87,7 +87,7 @@ from soundtouch_zonemaster.application.zone_service.page import MAX_PAGE_DIALS, 
 from soundtouch_zonemaster.application.zone_service.pause import IDLE_LOOK_FLOOR_S
 from soundtouch_zonemaster.application.zone_service.service import ZoneService
 from soundtouch_zonemaster.application.zone_service.speakers import PAGE_ASK_BOUND_S
-from soundtouch_zonemaster.application.zone_service.zone import POWER_ON_CHECK_S, STAND_DOWN_SAVE_S
+from soundtouch_zonemaster.application.zone_service.zone import MPD_TIMEOUT_S, POWER_ON_CHECK_S, STAND_DOWN_SAVE_S
 from soundtouch_zonemaster.composition import build_production, hold_the_zone, open_house_store
 from soundtouch_zonemaster.domain.browse import (
     PlayAnswer,
@@ -4444,9 +4444,9 @@ class _CountsItsStarts(ZoneService):
         self.begun: list[str] = []
         """The channel number of every start, appended in the step the start itself begins in."""
 
-    async def _start_the_channel(self, master: ZoneMasterPort, channel: Channel) -> None:
+    async def _start_the_channel(self, master: ZoneMasterPort, channel: Channel, *, in_the_pass: bool = False) -> bool:
         self.begun.append(channel.number)
-        await super()._start_the_channel(master, channel)
+        return await super()._start_the_channel(master, channel, in_the_pass=in_the_pass)
 
     def starts_in_flight(self) -> int:
         return len(self._starting)
@@ -11648,6 +11648,173 @@ async def test_a_file_step_queued_behind_a_play_never_steps_the_channel_being_le
             assert not [line for line in fake.seen[mark:loaded] if line.startswith("play ")], "the first book stepped"
             await eventually(lambda: "play 3" in fake.seen[loaded:], "the step moved one file on in the second book")
             assert not _said(logs, "there is no file to step"), "the step was not lost"
+
+
+def _one_and_two_books(world: World, tmp_path: Path, fake: FakeMpd) -> ServiceOptions:
+    """Channel 1 a station, channels 2 and 3 two books on MPD's one output."""
+    options = _with_mpd(_options(world, tmp_path, seed=True, dial_window_s=0.5), fake)
+    one_output = f"{world.station_url}?c=mpd"
+    _save_channels(
+        options,
+        ChannelList(
+            channels=(
+                Channel(number="1", name="One", kind=ChannelKind.RADIO, url=f"{world.station_url}?c=1"),
+                Channel(number="2", name="Hoerbuecher", kind=ChannelKind.MPD, url=one_output, mpd_entry="books"),
+                Channel(number="3", name="Kindermusik", kind=ChannelKind.MPD, url=one_output, mpd_entry="kids"),
+            )
+        ),
+    )
+    return options
+
+
+async def _hang_mpd_in_a_channel_start(world: World, service: ZoneService, fake: FakeMpd) -> asyncio.Event:
+    """The house on channel 2, and the start of channel 3 waiting for an MPD that answers nothing."""
+    await _both_wake(world)
+    await _press_preset(world.studio, STUDIO_ID, 2)
+    await eventually(lambda: _station_name(service) == "Hoerbuecher", "the house is on the first book")
+    released = asyncio.Event()
+    for line in ("status", "clear", 'load "kids"'):
+        fake.held[line] = released
+    asked = fake.seen.count("status")
+    await _press_preset(world.studio, STUDIO_ID, 3)
+    await eventually(lambda: fake.seen.count("status") > asked, "the start asked where the book had got to")
+    return released
+
+
+async def test_a_step_behind_a_hung_mpd_does_not_hold_up_the_switch_off(world: World, tmp_path: Path) -> None:
+    """The step waits for MPD under the pass's lock, so every second it waits the switch-off waits too."""
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _one_and_two_books(world, tmp_path, fake)
+        logs: list[str] = []
+        async with _running(options, logs) as service:
+            released = await _hang_mpd_in_a_channel_start(world, service, fake)
+            try:
+                await _next()
+                await eventually(lambda: _said(logs, "stepped +1 file inside 3"), "the step was read")
+                _flip(options, on=False)
+                began = time.monotonic()
+                await eventually(lambda: _said(logs, "standing down: dissolving"), "the stand-down", timeout=30.0)
+                took = time.monotonic() - began
+            finally:
+                released.set()
+        # The stand-down's own wait for MPD, and the step's short one before it.
+        assert took < MPD_TIMEOUT_S + 2.5, f"the switch-off took {took:.1f} s"
+        assert len([line for line in logs if "is busy, so the step is not carried out" in line]) == 1, logs
+
+
+async def test_the_house_stands_down_without_an_mpd_that_stays_busy(world: World, tmp_path: Path) -> None:
+    """Leaving a directory channel asks MPD twice, so one start can hold it longer than the stand-down waits."""
+    async with _mpd(status_lines=PLAYING_AT_61_5, directories={"Buch": BOOK_IN_DATABASE_ORDER}) as fake:
+        options = _radio_and_directory(world, tmp_path, fake)
+        logs: list[str] = []
+        async with _running(options, logs) as service:
+            await _on_the_mpd_channel(world, service)
+            await eventually(lambda: any(line.startswith("play ") for line in fake.seen), "the book is playing")
+            fake.held["status"], fake.held["playlistinfo"] = asyncio.Event(), asyncio.Event()
+            asked = fake.seen.count("status")
+            await _press_preset(world.studio, STUDIO_ID, 1)
+            await eventually(lambda: fake.seen.count("status") > asked, "the start asked where the book had got to")
+            try:
+                _flip(options, on=False)
+                began = time.monotonic()
+                await asyncio.sleep(MPD_TIMEOUT_S - 1.5)
+                fake.held["status"].set()  # and it goes on to a question MPD never answers
+                await eventually(lambda: _said(logs, "standing down: dissolving"), "the stand-down", timeout=30.0)
+                took = time.monotonic() - began
+                assert "playlistinfo" in fake.seen, "the control: the start still held mpd"
+            finally:
+                fake.held["playlistinfo"].set()
+        assert took < MPD_TIMEOUT_S + 2.0, f"the switch-off took {took:.1f} s"
+        assert _said(logs, "mpd is still busy after 5 s; the house is switched off without it"), logs
+
+
+async def test_a_page_step_behind_a_hung_mpd_is_answered_not_ready_soon(world: World, tmp_path: Path) -> None:
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _one_and_two_books(world, tmp_path, fake)
+        async with _running(options, []) as service:
+            released = await _hang_mpd_in_a_channel_start(world, service, fake)
+            try:
+                began = time.monotonic()
+                answers = await asyncio.gather(*(service.step(1) for _ in range(3)))
+                took = time.monotonic() - began
+            finally:
+                released.set()
+        assert [answer.outcome for answer in answers] == [PlayOutcome.NOT_READY] * 3
+        assert took < 3.0, f"three steps share one wait, and took {took:.1f} s"
+
+
+async def test_a_box_switched_on_behind_a_hung_mpd_joins_once_mpd_is_free(world: World, tmp_path: Path) -> None:
+    """The pass that takes a box in starts the channel first; it waits for MPD no longer than a step does."""
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        # No registry read in the test asks for a pass, so the one that takes the box in was owed.
+        options = replace(_one_and_two_books(world, tmp_path, fake), registry_poll_s=60.0)
+        logs: list[str] = []
+        async with _running(options, logs) as service:
+            released = await _hang_mpd_in_a_channel_start(world, service, fake)
+            assert await service.all_off(asked_by=PEER)
+            await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "the studio went to standby")
+            await eventually(lambda: _station_name(service) is None, "nobody is in the zone, so it plays nothing")
+            before = len(joins(world.studio))
+            woken = time.monotonic()
+            await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+            await eventually(lambda: _said(logs, "channel 3 waits until mpd is free"), "the pass gave up waiting")
+            assert await service.all_off(asked_by=PEER) is False, "the control: it is not in the zone yet"
+            assert time.monotonic() - woken < 3.5, "and the pass's lock is free while mpd is not"
+            released.set()
+            await eventually(lambda: len(joins(world.studio)) > before, "the studio was taken in")
+            assert _station_name(service) == "Kindermusik"
+            assert len([line for line in logs if "waits until mpd is free" in line]) == 1, "said once, not every pass"
+
+
+async def test_a_pause_behind_a_hung_mpd_is_quick_and_pauses_mpd_once_it_is_free(world: World, tmp_path: Path) -> None:
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _one_and_two_books(world, tmp_path, fake)
+        logs: list[str] = []
+        async with _running(options, logs) as service:
+            released = await _hang_mpd_in_a_channel_start(world, service, fake)
+            began = time.monotonic()
+            assert await service.pause()
+            took = time.monotonic() - began
+            assert took < 3.5, f"the pause took {took:.1f} s"
+            assert "pause 1" not in fake.seen
+            released.set()
+            await eventually(lambda: "pause 1" in fake.seen, "mpd was paused once it was free")
+            assert await service.pause() is False, "the control: the house is paused"
+
+
+async def test_a_pause_over_before_mpd_is_free_never_pauses_mpd(world: World, tmp_path: Path) -> None:
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _one_and_two_books(world, tmp_path, fake)
+        logs: list[str] = []
+        async with _running(options, logs) as service:
+            released = await _hang_mpd_in_a_channel_start(world, service, fake)
+            assert await service.pause()
+            await world.studio.notify(volume_frame(device_id=STUDIO_ID, level=6))  # no channel start
+            await eventually(lambda: _said(logs, "the pause is over"), "a hand ended the pause")
+            released.set()
+            await eventually(lambda: _station_name(service) == "Kindermusik", "the house is on the second book")
+            await asyncio.sleep(0.5)
+            assert "pause 1" not in fake.seen, "a house that plays was paused by the pause before it"
+
+
+async def test_a_pause_over_while_mpd_is_being_paused_has_mpd_play_on(world: World, tmp_path: Path) -> None:
+    """The late pause does not hold the pass's lock, so the pause can end before MPD has answered it."""
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _one_and_two_books(world, tmp_path, fake)
+        logs: list[str] = []
+        async with _running(options, logs) as service:
+            released = await _hang_mpd_in_a_channel_start(world, service, fake)
+            assert await service.pause()
+            fake.held["pause 1"] = asyncio.Event()
+            released.set()
+            await eventually(lambda: "pause 1" in fake.seen, "mpd was asked to pause once it was free")
+            await world.studio.notify(volume_frame(device_id=STUDIO_ID, level=6))  # no channel start
+            await eventually(lambda: _said(logs, "the pause is over"), "a hand ended the pause")
+            fake.held["pause 1"].set()
+            await eventually(
+                lambda: any(line.startswith(("play ", "seek ")) for line in _from(fake.seen, "pause 1")),
+                "mpd plays on",
+            )
 
 
 async def test_an_idle_time_of_zero_never_switches_anybody_off(world: World, tmp_path: Path) -> None:

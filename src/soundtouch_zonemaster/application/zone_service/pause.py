@@ -33,6 +33,7 @@ and the page only pauses or switches its speakers off.
 
 import asyncio
 import time
+from functools import partial
 from typing import TYPE_CHECKING
 
 from ...domain.housevolume import stepped
@@ -42,6 +43,8 @@ from .preferences import PreferenceBook
 from .zone import MPD_TIMEOUT_S
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from ...domain.speakers import Speaker
 
 __all__ = ["IDLE_LOOK_FLOOR_S", "IDLE_LOOK_S", "HousePause"]
@@ -79,7 +82,7 @@ class HousePause(PreferenceBook):
             await self._save_the_state()
             await asyncio.gather(*(self._mute_for_the_pause(speaker) for speaker in noted))
             self._quiet_since = time.time()
-            await self._pause_mpd()
+            await self._ask_mpd_or_later(self._pause_mpd, what="it is paused")
         return True
 
     async def _switch_the_zone_off(self, *, why: str) -> bool:
@@ -142,7 +145,7 @@ class HousePause(PreferenceBook):
         it counts as not ended: switching the speakers off is the one outcome a wrong guess makes
         somebody notice.
         """
-        async with self._mpd_lock:
+        async with self._mpd_lock.taken():
             if self._mpd_channel is None or self._mpd_paused is not None:
                 return False
             try:
@@ -189,22 +192,58 @@ class HousePause(PreferenceBook):
         The channel MPD holds, not the one recorded as on air: a start still in flight holds
         ``_mpd_lock`` until MPD has taken its channel, and only then is that the one to pause. A
         place that cannot be saved is still kept in memory, which is what the end of the pause reads.
+
+        Asked with ``_mpd_lock`` held, and possibly later than the pause (``_ask_mpd_or_later``): a
+        pause over by then pauses nothing, and one that ends while MPD is being paused has MPD
+        play on.
         """
-        async with self._mpd_lock:
-            number = self._mpd_channel
-            if number is None:
+        number = self._mpd_channel
+        if number is None or self._paused_at is None:
+            return
+        try:
+            await self._write_down_the_place(number)
+        except StoreError as exc:
+            self.log("mpd", f"channel {number}: its place was not saved for the pause ({exc})")
+        try:
+            async with asyncio.timeout(MPD_TIMEOUT_S):
+                await self._the_mpd_connection().pause()
+        except (MpdError, OSError) as exc:
+            await self._mpd_would_not(f"channel {number}", exc)
+            return
+        self._mpd_paused = number
+        if self._the_pause_is_over():
+            self._mpd_paused = None
+            await self._resume_mpd(number)
+
+    def _the_pause_is_over(self) -> bool:
+        """Whether the house is not paused, or no longer: asked again after a wait for MPD."""
+        return self._paused_at is None
+
+    async def _ask_mpd_or_later(self, exchange: Callable[[], Awaitable[None]], *, what: str) -> None:
+        """Ask MPD now, or, when it stays busy, once it is free: the caller holds the pass's lock.
+
+        Everything the house does waits behind that lock, so it is not held while an MPD that
+        answers nothing uses up its bounds. The later asking is a task kept with the channel starts,
+        so a stop ends it; ``exchange`` looks for itself whether it is still wanted.
+        """
+        async with self._mpd_lock.taken_soon() as held:
+            if held:
+                await exchange()
                 return
-            try:
-                await self._write_down_the_place(number)
-            except StoreError as exc:
-                self.log("mpd", f"channel {number}: its place was not saved for the pause ({exc})")
-            try:
-                async with asyncio.timeout(MPD_TIMEOUT_S):
-                    await self._the_mpd_connection().pause()
-            except (MpdError, OSError) as exc:
-                await self._mpd_would_not(f"channel {number}", exc)
-                return
-            self._mpd_paused = number
+        self.log("mpd", f"mpd is busy; {what} once it is free")
+        task = asyncio.create_task(self._ask_mpd_once_free(exchange), name=f"mpd, once free: {what}")
+        self._starting.add(task)
+        task.add_done_callback(self._starting.discard)
+        task.add_done_callback(self._say_if_asking_mpd_later_failed)
+
+    async def _ask_mpd_once_free(self, exchange: Callable[[], Awaitable[None]]) -> None:
+        async with self._mpd_lock.taken():
+            await exchange()
+
+    def _say_if_asking_mpd_later_failed(self, task: asyncio.Task[None]) -> None:
+        """One line for a later asking that raised; nothing else awaits the task. A cancel is a stop."""
+        if not task.cancelled() and (failure := task.exception()) is not None:
+            self.log(ERROR_KIND, f"asking mpd later: {type(failure).__name__}: {failure}")
 
     async def _end_the_pause(self, *, number: str | None, why: str) -> None:
         """Put every noted level back; a play of the MPD channel the pause holds goes back to its place.
@@ -220,20 +259,22 @@ class HousePause(PreferenceBook):
         self._quiet_since = None
         paused, self._mpd_paused = self._mpd_paused, None
         if paused is not None and paused == number:
-            await self._resume_mpd(paused)
+            await self._ask_mpd_or_later(partial(self._resume_mpd, paused), what="it plays on")
         await self._put_the_paused_levels_back()
         self.log("zone", f"{why}: the pause is over")
 
     async def _resume_mpd(self, number: str) -> None:
-        """MPD back at its place in that channel, less the rewind, and playing."""
-        async with self._mpd_lock:
-            if self._mpd_channel != number:
-                return
-            try:
-                async with asyncio.timeout(MPD_TIMEOUT_S):
-                    await self._the_mpd_connection().resume_at(self._where_to_come_back_to(number))
-            except (MpdError, OSError) as exc:
-                await self._mpd_would_not(f"channel {number}", exc)
+        """MPD back at its place in that channel, less the rewind, and playing; with ``_mpd_lock`` held.
+
+        Not when the house is paused again by the time MPD is free, or MPD holds another channel.
+        """
+        if self._mpd_channel != number or self._paused_at is not None:
+            return
+        try:
+            async with asyncio.timeout(MPD_TIMEOUT_S):
+                await self._the_mpd_connection().resume_at(self._where_to_come_back_to(number))
+        except (MpdError, OSError) as exc:
+            await self._mpd_would_not(f"channel {number}", exc)
 
     def _a_wake_ends_the_pause(self, device_id: str) -> None:
         """A box was switched on while the house is paused: the pause ends.

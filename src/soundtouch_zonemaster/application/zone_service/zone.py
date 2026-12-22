@@ -506,7 +506,10 @@ class ZoneReconcile(VolumeGuard):
         self._note_the_wait([])
         if not arriving:
             return
-        await self._play_the_channel(master)
+        if not await self._play_the_channel(master):
+            # A box joined to a zone that plays nothing is refused its stream; the pass asked for
+            # once MPD is free takes it in.
+            return
         # That wait lasts as long as somebody else's server takes to answer, up to ten seconds,
         # and the house can change its mind inside it. So the question is asked again before
         # anything is SENT: a box taken over after it went to AUX is dropped again on the next
@@ -593,19 +596,39 @@ class ZoneReconcile(VolumeGuard):
         self.log("zone", f"{speaker.name} joined; {len(self._joined)} in the zone")
         await self._turn_it_back_up(speaker, level, fade=True)
 
-    async def _play_the_channel(self, master: ZoneMasterPort) -> None:
+    async def _play_the_channel(self, master: ZoneMasterPort) -> bool:
         """Start the stream of the channel the zone is on, if it is not already running.
 
         Lazily on purpose: a zone nobody is in must not pull a radio station all night.
+
+        Called with the pass's lock held, so an MPD that stays in use is not waited for: nothing is
+        started, another pass is asked for once MPD is free, and only then is the answer False.
         """
         if master.station is not None:
-            return
+            return True
         channel = self._the_channel_to_play()
         if channel is None:
             if self._channel is None or not reserved_for_the_library(self._channel):
                 self.log("channels", "no channel to play; nothing has been seeded and the list is empty")
+            return True
+        if await self._start_the_channel(master, channel, in_the_pass=True):
+            return True
+        self._ask_for_a_pass_once_mpd_is_free(channel)
+        return False
+
+    def _ask_for_a_pass_once_mpd_is_free(self, channel: Channel) -> None:
+        """One task that waits for MPD off the pass's lock; every pass that gives up shares it."""
+        if self._pass_owed is not None and not self._pass_owed.done():
             return
-        await self._start_the_channel(master, channel)
+
+        async def wait() -> None:
+            async with self._mpd_lock.taken():
+                self._wanted.set()
+
+        self.log("mpd", f"mpd is busy; channel {channel.number} waits until mpd is free")
+        self._pass_owed = asyncio.create_task(wait(), name="a pass once mpd is free")
+        self._starting.add(self._pass_owed)
+        self._pass_owed.add_done_callback(self._starting.discard)
 
     def _start_the_channel_soon(self, master: ZoneMasterPort, channel: Channel) -> None:
         """Start a channel WITHOUT making the next gesture wait for it (OPEN-WORK rank 172).
@@ -654,7 +677,7 @@ class ZoneReconcile(VolumeGuard):
             task.cancel()
         await asyncio.gather(*starting, return_exceptions=True)
 
-    async def _start_the_channel(self, master: ZoneMasterPort, channel: Channel) -> None:
+    async def _start_the_channel(self, master: ZoneMasterPort, channel: Channel, *, in_the_pass: bool = False) -> bool:
         """Put one channel on the zone: whatever produces its sound first, then the stream itself.
 
         The ONE place a channel is started, and that is a rule rather than a tidy-up. A channel
@@ -673,21 +696,29 @@ class ZoneReconcile(VolumeGuard):
         on finding a later token - on entering the lock (it never touches MPD) or after MPD has
         answered (the later start loads MPD after it). A radio channel goes through the same token,
         because it overtakes an MPD channel and is overtaken by one alike.
+
+        False only for a start made ``in_the_pass``, whose caller holds the pass's lock, that found
+        MPD in use for too long (``MpdLock.taken_soon``) and did nothing. It takes its token only
+        once it holds MPD, so that giving up overtakes no start still loading: no number is booked
+        while the pass runs, so that one is for the same channel.
         """
-        self._starts_asked += 1
-        mine = self._starts_asked
-        async with self._mpd_lock:
+        mine = None if in_the_pass else self._a_start_s_token()
+        async with self._mpd_lock.taken_soon() if in_the_pass else self._mpd_lock.taken() as held:
+            if held is False:
+                return False
+            if mine is None:
+                mine = self._a_start_s_token()
             if mine != self._starts_asked:
-                return
+                return True
             await self._remember_where_mpd_is()
             # Asked again before the load: a start overtaken while MPD said where it was must not
             # load a channel the later start replaces, costing the book's place a rewind.
             if mine != self._starts_asked:
-                return
+                return True
             if channel.kind is ChannelKind.MPD:
                 await self._put_mpd_on(channel)
             if mine != self._starts_asked:
-                return
+                return True
         # From the lock's release to play() taking its generation nothing may suspend: releasing
         # it does not, and the item every slave is shown takes the speaker's form, which never
         # waits (the fetch completes the channel's own url itself, waiting for the registry). A
@@ -709,6 +740,12 @@ class ZoneReconcile(VolumeGuard):
             # finishes last; it comes back None, and a line that wrote the number regardless would
             # leave the house recorded as being on the channel that lost.
             self._on_air = channel.number
+        return True
+
+    def _a_start_s_token(self) -> int:
+        """The count a channel start keeps, which overtakes every start before it."""
+        self._starts_asked += 1
+        return self._starts_asked
 
     def _the_mpd_connection(self) -> MpdControlPort:
         """The one control connection, opened the first time anything here needs it.
@@ -797,7 +834,9 @@ class ZoneReconcile(VolumeGuard):
 
         Called with the pass's lock held, and talks to MPD under ``_mpd_lock`` like every other
         exchange: the one connection this service keeps cannot carry two coroutines' commands at
-        once, and a channel start or the idle watch does not hold the pass's lock (rank 244).
+        once, and a channel start or the idle watch does not hold the pass's lock. An MPD that stays
+        in use is waited for only ``MPD_LOCK_WAIT_S``, because the switch-off and every box joining
+        wait behind the pass's lock: the step is then not carried out, and one line says so.
 
         The entry is worked out here and NAMED (``play N``), never left to MPD's ``next`` and
         ``previous``: those stop at the end of the queue when ``repeat`` is off, and a press past
@@ -816,8 +855,13 @@ class ZoneReconcile(VolumeGuard):
         ``only_to_another`` is the web page: a channel with one entry wraps onto the entry playing,
         and the page says there is nothing to step to where a key starts that entry over.
         """
-        async with self._mpd_lock:
-            return await self._step_in_mpd(channel, steps, by_directory=by_directory, only_to_another=only_to_another)
+        async with self._mpd_lock.taken_soon() as held:
+            if held:
+                return await self._step_in_mpd(
+                    channel, steps, by_directory=by_directory, only_to_another=only_to_another
+                )
+        self.log("mpd", f"channel {channel.number}: mpd is busy, so the step is not carried out")
+        return PlayOutcome.NOT_READY
 
     async def _step_in_mpd(
         self, channel: Channel, steps: int, *, by_directory: bool, only_to_another: bool
@@ -970,7 +1014,7 @@ class ZoneReconcile(VolumeGuard):
         self._mpd_paused = None
         if self.master is not None or self._standing_down is not None:
             # A start still in its MPD half was handed the master this stand-down stops: it gives
-            # up at its next token check rather than play() on it and fetch for nobody (rank 244).
+            # up at its next token check rather than play() on it and fetch for nobody.
             self._starts_asked += 1
         await self._let_mpd_go()
         await self._stop_fading()
@@ -999,20 +1043,15 @@ class ZoneReconcile(VolumeGuard):
         would break that start - and the next stand-down (every pass with the switch off) tries
         again. On the way out the starts are cancelled first, so the lock is free there.
         """
-        try:
-            async with asyncio.timeout(MPD_TIMEOUT_S):
-                await self._mpd_lock.acquire()
-        except TimeoutError:
-            self.log("mpd", f"a channel start held mpd for {MPD_TIMEOUT_S:g} s; standing down without asking it")
-            return
-        try:
-            await self._remember_where_mpd_is_for_the_stand_down()
-            # Right after the last thing that asks MPD anything. Left open, the connection outlives
-            # the service holding it until a garbage collection reaches it, and through an evening
-            # with the switch off it is a socket MPD drops after its own idle timeout anyway.
-            await self._forget_the_mpd_connection()
-        finally:
-            self._mpd_lock.release()
+        async with self._mpd_lock.taken_within(MPD_TIMEOUT_S) as held:
+            if held:
+                await self._remember_where_mpd_is_for_the_stand_down()
+                # Right after the last thing that asks MPD anything. Left open, the connection outlives
+                # the service holding it until a garbage collection reaches it, and through an evening
+                # with the switch off it is a socket MPD drops after its own idle timeout anyway.
+                await self._forget_the_mpd_connection()
+                return
+        self.log("mpd", f"mpd is still busy after {MPD_TIMEOUT_S:g} s; the house is switched off without it")
 
     async def _remember_where_mpd_is_for_the_stand_down(self) -> None:
         """Best-effort: a store that cannot be written must not keep the zone from being let go."""
