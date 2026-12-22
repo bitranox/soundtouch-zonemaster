@@ -213,6 +213,61 @@ def test_no_source_does_not_end_a_hand_over() -> None:
     assert policy.last_source(SPEAKER_ID) == SourceName.INVALID_SOURCE, "after the hand-over it counts as before"
 
 
+@pytest.mark.parametrize("coming_on_by", ["a hand-over", "a press"])
+def test_no_source_counts_once_what_it_was_said_in_has_run_out(coming_on_by: str) -> None:
+    """Handed a station it cannot play, a box says so once and then nothing: it is on, and not asleep."""
+    clock = FakeClock()
+    policy = _policy(clock)
+    policy.observe(playing(SourceName.STANDBY, SPEAKER_ID, at=clock.t))
+    if coming_on_by == "a press":
+        policy.woke(SPEAKER_ID, at=clock.t)
+    else:
+        policy.handed_a_station(SPEAKER_ID, at=clock.t)
+    clock.advance(1.0)
+    policy.observe(playing(SourceName.INVALID_SOURCE, SPEAKER_ID, at=clock.t))
+    assert policy.is_waking(SPEAKER_ID)
+    assert policy.is_asleep(SPEAKER_ID), "a press at it now is still the press of somebody switching it on"
+
+    clock.advance(WAKE_WINDOW_S)
+
+    assert not policy.is_asleep(SPEAKER_ID)
+    assert policy.last_source(SPEAKER_ID) == SourceName.INVALID_SOURCE
+    assert policy.target_members([speaker()]) == frozenset()
+
+
+@pytest.mark.parametrize("ended_by", ["our stream", "standby", "switched off"])
+def test_no_source_is_forgotten_once_something_newer_is_known(ended_by: str) -> None:
+    clock = FakeClock()
+    policy = _policy(clock)
+    policy.observe(playing(SourceName.STANDBY, SPEAKER_ID, at=clock.t))
+    policy.woke(SPEAKER_ID, at=clock.t)
+    policy.observe(playing(SourceName.INVALID_SOURCE, SPEAKER_ID, at=clock.t))
+    source, owner = SourceName.STANDBY, SPEAKER_ID
+    if ended_by == "our stream":
+        source, owner = SourceName.LOCAL_INTERNET_RADIO, MASTER
+    if ended_by == "switched off":
+        policy.switched_off(SPEAKER_ID)
+    else:
+        policy.observe(playing(source, owner, at=clock.t))
+
+    clock.advance(WAKE_WINDOW_S + 1.0)
+
+    assert policy.last_source(SPEAKER_ID) == source
+
+
+def test_a_box_with_no_source_that_is_pressed_off_is_going_off() -> None:
+    """The press ends the hand-over, so what the box said in it counts, and it was not that it sleeps."""
+    clock = FakeClock()
+    policy = _policy(clock)
+    policy.observe(playing(SourceName.STANDBY, SPEAKER_ID, at=clock.t))
+    policy.handed_a_station(SPEAKER_ID, at=clock.t)
+    policy.observe(playing(SourceName.INVALID_SOURCE, SPEAKER_ID, at=clock.t))
+
+    policy.pressed_off(SPEAKER_ID, at=clock.t)
+
+    assert policy.is_going_off(SPEAKER_ID)
+
+
 def test_a_box_not_on_our_stream_that_says_it_has_no_source_is_no_member() -> None:
     """What a selection a box could not play leaves behind, recorded 2026-09-21 outside the zone."""
     clock = FakeClock()

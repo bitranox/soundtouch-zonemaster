@@ -36,7 +36,8 @@ each time its transport went on reporting PLAYING, in one case for 13 minutes, u
 stopped the stream. Read as "gone elsewhere" it let that box go, and with the last box went the
 station. A box that did go elsewhere names where: another source, a stream of its own, or standby.
 Between its join and its first word of our stream a box is held by its wake alone, so a wake it
-ended would let the box go the same way. Of any other box it is taken as the source it is on.
+ended would let the box go the same way. Once they have run out it counts, if the box has said nothing
+since. Of any other box it is taken as the source it is on at once.
 
 Nothing here acts. It answers which speakers should be in the zone; ``ZoneMaster.add_slave`` and
 ``slave_left`` remain the only things that change one.
@@ -108,6 +109,8 @@ class _Heard:
     handed the channel ALONE is out of multiroom, and counting it as a wake would take it in. Cleared
     by the next source the box names, and by the house switching it off.
     """
+    no_source: bool = False
+    """It said INVALID_SOURCE while it was coming on, and has named no source since (:meth:`Membership._of`)."""
     let_go: bool = False
     """The house dissolved its zone under this box, which has not said since what became of it."""
 
@@ -135,13 +138,20 @@ class Membership:
         """Take in one event. Anything that names a speaker proves it is alive."""
         if not event.device_id:
             return
-        heard = self._heard.get(event.device_id)
+        heard = self._of(event.device_id)
         if heard is None:
             heard = _Heard(last_seen=event.received_at)
             self._heard[event.device_id] = heard
         heard.last_seen = event.received_at
-        if event.source is None or (event.source == SourceName.INVALID_SOURCE and self._is_ours_or_on_its_way(heard)):
+        if event.source is None:
             return
+        if event.source == SourceName.INVALID_SOURCE:
+            if self._plays_our_stream(heard):
+                return
+            if self._is_coming_on(heard):
+                heard.no_source = True
+                return
+        heard.no_source = False
         heard.pressed_off_at = None
         heard.handed_at = None
         if event.source == SourceName.LOCAL_INTERNET_RADIO:
@@ -167,6 +177,21 @@ class Membership:
             # still naming it was written before the box was let go.
             heard.let_go = False
 
+    def _of(self, device_id: str) -> _Heard | None:
+        """What this box said last, one that said it has no source while it was coming on taken at its word by now.
+
+        Every reading goes through here, because nothing happens at the moment a wake or a hand-over
+        runs out: a box handed a station it cannot play says so once, and may then stay silent.
+        """
+        heard = self._heard.get(device_id)
+        if heard is not None and heard.no_source and not self._is_coming_on(heard):
+            heard.no_source = False
+            heard.source = SourceName.INVALID_SOURCE
+            heard.stream_owner = None
+            heard.remembered = False
+            heard.let_go = False
+        return heard
+
     def woke(self, device_id: str, *, at: float) -> None:
         """A person pressed something at a box that still reads STANDBY.
 
@@ -188,7 +213,7 @@ class Membership:
         A box nobody has heard of is not introduced by a press. Liveness is not membership here
         either, and the service only asks this about a box it already knows is asleep.
         """
-        heard = self._heard.get(device_id)
+        heard = self._of(device_id)
         if heard is not None:
             heard.woke_at = at
 
@@ -200,7 +225,7 @@ class Membership:
         than a box takes to report its standby and short enough that a lost press does not leave
         the box read as off while it plays. A wake it was still in is over: it was switched off.
         """
-        heard = self._heard.get(device_id)
+        heard = self._of(device_id)
         if heard is not None:
             heard.pressed_off_at = at
             heard.woke_at = None
@@ -215,20 +240,20 @@ class Membership:
         window a press is given. It is NOT a wake: membership never reads it, so a box handed the
         channel on its own stays out of the zone.
         """
-        heard = self._heard.get(device_id)
+        heard = self._of(device_id)
         if heard is not None:
             heard.handed_at = at
 
     def is_waking(self, device_id: str) -> bool:
         """Whether this box still reads STANDBY while a wake or a hand-over noted for it is live: it is coming on."""
-        heard = self._heard.get(device_id)
+        heard = self._of(device_id)
         if heard is None or heard.source != SourceName.STANDBY:
             return False
-        return self._is_being_handed_a_station(heard) or self._still_waking(heard)
+        return self._is_coming_on(heard)
 
     def is_going_off(self, device_id: str) -> bool:
         """Whether this box names a source other than STANDBY while the house's press to switch it off is recent."""
-        heard = self._heard.get(device_id)
+        heard = self._of(device_id)
         if heard is None or heard.pressed_off_at is None or heard.source == SourceName.STANDBY:
             return False
         return self.now() - heard.pressed_off_at <= self.wake_window_s
@@ -244,7 +269,7 @@ class Membership:
         A box nobody has heard of stays unknown: liveness is not membership, and a report says
         only that something is at the other end.
         """
-        heard = self._heard.get(device_id)
+        heard = self._of(device_id)
         if heard is not None:
             heard.last_seen = at
 
@@ -262,12 +287,12 @@ class Membership:
         and its answer arriving, or a box that never answered. Treating that as awake costs at most
         one channel change the person asked for.
         """
-        heard = self._heard.get(device_id)
+        heard = self._of(device_id)
         return heard is not None and heard.source == SourceName.STANDBY
 
     def last_source(self, device_id: str) -> str | None:
         """The last source this box named, None while it has named none (the page shows it as unknown)."""
-        heard = self._heard.get(device_id)
+        heard = self._of(device_id)
         return None if heard is None else heard.source
 
     def switched_off(self, device_id: str) -> None:
@@ -278,10 +303,11 @@ class Membership:
         straight back in. Recording the standby now is what the report would say a moment later;
         any source the box names after it replaces it, as always.
         """
-        heard = self._heard.get(device_id)
+        heard = self._of(device_id)
         if heard is not None:
             heard.source = SourceName.STANDBY
             heard.stream_owner = None
+            heard.no_source = False
             heard.woke_at = None
             heard.handed_at = None
             heard.remembered = False
@@ -304,13 +330,13 @@ class Membership:
         names a source other than our stream or the zone takes it in again (:meth:`taken_in`).
         """
         for device_id in device_ids:
-            heard = self._heard.get(device_id)
+            heard = self._of(device_id)
             if heard is not None:
                 heard.let_go = True
 
     def taken_in(self, device_id: str) -> None:
         """A zone holds this box again, so what an earlier one did to it is over."""
-        heard = self._heard.get(device_id)
+        heard = self._of(device_id)
         if heard is not None:
             heard.let_go = False
 
@@ -320,7 +346,7 @@ class Membership:
         Such a box still reads as playing our stream, or as waking, while it is falling asleep. So
         it may belong, and it is no evidence that anybody hears the house.
         """
-        heard = self._heard.get(device_id)
+        heard = self._of(device_id)
         return heard is not None and heard.let_go
 
     def target_members(self, speakers: Sequence[Speaker]) -> frozenset[str]:
@@ -330,7 +356,7 @@ class Membership:
     def _belongs(self, speaker: Speaker) -> bool:
         if speaker.is_console and speaker.device_id not in self.consoles_allowed:
             return False
-        heard = self._heard.get(speaker.device_id)
+        heard = self._of(speaker.device_id)
         if heard is None:
             return False
         if self.now() - heard.last_seen > self.unreachable_timeout_s:
@@ -351,9 +377,9 @@ class Membership:
         """Whether the house handed this box a station so recently that it may not have said so yet."""
         return heard.handed_at is not None and self.now() - heard.handed_at <= self.wake_window_s
 
-    def _is_ours_or_on_its_way(self, heard: _Heard) -> bool:
-        """Whether this box plays our stream, or is still coming on: the times "no source" says nothing new."""
-        return self._plays_our_stream(heard) or self._still_waking(heard) or self._is_being_handed_a_station(heard)
+    def _is_coming_on(self, heard: _Heard) -> bool:
+        """Whether a wake or a hand-over noted for this box is live."""
+        return self._still_waking(heard) or self._is_being_handed_a_station(heard)
 
     def _plays_our_stream(self, heard: _Heard) -> bool:
         """Our stream, not merely internet radio. The owner is the whole difference."""
