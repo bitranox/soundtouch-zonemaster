@@ -10001,7 +10001,9 @@ async def test_a_step_counts_for_a_box_whose_level_nobody_knows(world: World, tm
     logs: list[str] = []
     async with _running(options, logs) as service:
         await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
-        await eventually(lambda: STUDIO_IP in _slaves(service), "the studio joined")
+        # Not the master's list: that names the box before it is asked, and until it has said yes a
+        # box whose level nobody knows is in multiroom for nobody, so the step would be refused.
+        await eventually(lambda: _said(logs, "zone: Bose Studio joined;"), "the studio joined")
         await eventually(lambda: _said(logs, "volume: Bose Studio: its volume did not come"), "the question failed")
         assert service.turn(-2, asked_by=PEER)
         await eventually(lambda: owed_volume(options) == {HALLWAY_ID: -2}, "owed")
