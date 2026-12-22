@@ -53,6 +53,12 @@ All notable changes to this project are documented here. The format follows
 - `POST /api/v1/speakers/{id}/power`, `/mode` and `/volume` in the page's JSON API, refused as
   `no_such_speaker` (404), `protected` (423), `off` and `unknown` (409), and each speaker's `id`,
   `power`, `volume` and `protected` in its status.
+- `channels export --output -` writes the channel list to stdout and `channels import -` reads it from
+  stdin. `--output -` is refused with `--json` and `--json-bare` (exit 2), which keep stdout for their
+  envelope. A reader that closes the pipe early ends the export with exit 141.
+- `library shelves` lists the station library's shelves with their numbers and station counts: every
+  style, and every country with a station of at least `library.country_floor` votes. The country
+  numbers were only in the service's log before.
 
 ### Changed
 
@@ -99,6 +105,12 @@ All notable changes to this project are documented here. The format follows
 - A number the house database refuses to save is no longer the number the house says it is on. The house
   stays on what it plays, one line in the log names the number, and the same number plays when it is
   dialled again.
+- `channels import` refuses a document larger than 4 MiB (exit 2, the list unchanged) instead of
+  reading a wrong file or an endless one into memory to its end.
+- A library station passed over because its stored address cannot be played is named in the log like
+  the ones that gave no audio.
+- A failure while the remembered library number is asked again, or while a library station is handed
+  to a speaker out of multiroom, is logged as that, not as "starting a channel".
 - The web page gives up on a request the house does not answer and says so, instead of waiting for as
   long as the connection stands.
 
@@ -107,6 +119,10 @@ All notable changes to this project are documented here. The format follows
 - A request to the web page that changes something is refused with 403 when the browser names another
   site as its origin, the favourites included, and a `POST` is taken only as `application/json`. A
   web site opened in a browser in the house can press none of the page's buttons.
+- A control character in a library station's name is read as a space when the library is loaded, and a
+  station whose address holds one is refused. Written to the log as it was, an escape sequence in a
+  name acted on the terminal showing the log, and a newline made a line of its own. Names already in
+  the house database are cleaned by the next update that brings a new library.
 
 ## [0.7.2] - 2026-12-16
 

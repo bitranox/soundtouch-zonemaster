@@ -446,6 +446,7 @@ source_modules = [
   "soundtouch_zonemaster.adapters.cli",
   "soundtouch_zonemaster.adapters.http_client",
   "soundtouch_zonemaster.adapters.netguard",
+  "soundtouch_zonemaster.adapters.bounded_read",
   "soundtouch_zonemaster.__main__",
   "soundtouch_zonemaster.composition",
   "soundtouch_zonemaster.entry",

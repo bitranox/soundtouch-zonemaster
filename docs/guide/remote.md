@@ -27,9 +27,9 @@ change. `soundtouch-zonemaster-service library status` says which library the ho
 commit in the data repo, when it was loaded, how many stations), and `library show 2111` says what
 a number plays now. Which music style sits on which style shelf is set by `styles.json` in the
 [data repo](https://github.com/bitranox/soundtouch-zonemaster-stations); the country numbers are
-given at the house's first library update, and the service's log names them then. A library
-station is listened to before the house switches to it; one that gives no sound within 5 s is
-passed over for the next station of its shelf.
+given at the house's first library update. `library shelves` lists both kinds of shelf with their
+numbers. A library station is listened to before the house switches to it; one that gives no sound
+within 5 s is passed over for the next station of its shelf.
 
 A dialled number switches the WHOLE house. A number no channel has, or the channel already
 playing, does nothing. At a speaker in standby, a preset key wakes it: it joins what the house is

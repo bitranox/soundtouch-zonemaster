@@ -37,7 +37,7 @@ The keys of a line, in the order they are written:
 | Field        | Meaning                                                                    |
 |--------------|----------------------------------------------------------------------------|
 | `id`         | radio-browser's `stationuuid`, a lower-case UUID: the station's identity.  |
-| `name`       | The station's name, 1 to 200 characters.                                   |
+| `name`       | The station's name, 1 to 200 characters, none of them a control character. |
 | `url`        | The stream address as radio-browser lists it; it may be a playlist.        |
 | `codec`      | `mp3` or `aac`, as the check found it in the stream's bytes.               |
 | `bitrate`    | The bitrate in kbit/s as radio-browser lists it, 0 to 10000.               |

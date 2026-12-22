@@ -60,17 +60,35 @@ line, and work while the service runs (only `channels import` is refused then, e
 option (exit 2). They never create a database: a SQLite file that does not exist yet is refused
 with exit 2, so a mistyped path cannot answer with a new, empty house.
 
-| Command                                             | What it does                                                                  |
-|-----------------------------------------------------|-------------------------------------------------------------------------------|
-| `switch [on\|off]`                                  | shows or sets the switch                                                      |
-| `channels export --output FILE`                     | writes the channel list as a JSON document to edit                            |
-| `channels import FILE`                              | replaces the channel list with the file's (refused while the service runs)    |
-| `prefs`, `prefs set NAME VALUE`, `prefs unset NAME` | the six house preferences (see [Configuration](configuration.md#preferences)) |
-| `library status`                                    | which station library the house holds; exit 1 before the first one is loaded  |
-| `library show NUMBER`                               | the station a library number plays now; exit 1 when it plays none             |
+| Command                                             | What it does                                                                                                   |
+|-----------------------------------------------------|----------------------------------------------------------------------------------------------------------------|
+| `switch [on\|off]`                                  | shows or sets the switch                                                                                       |
+| `channels export --output FILE`                     | writes the channel list as a JSON document to edit; `-` for stdout                                             |
+| `channels import FILE`                              | replaces the channel list with the file's (refused while the service runs); `-` for stdin                      |
+| `prefs`, `prefs set NAME VALUE`, `prefs unset NAME` | the six house preferences (see [Configuration](configuration.md#preferences))                                  |
+| `library status`                                    | which station library the house holds; exit 1 before the first one is loaded                                   |
+| `library show NUMBER`                               | the station a library number plays now; exit 1 when it plays none                                              |
+| `library shelves`                                   | the style and country shelves with their numbers and station counts; exit 1 before the first library is loaded |
 
 Every command also takes `--json` or `--json-bare` (before the command name) and then prints one
 JSON envelope on stdout; the exit codes are 0 done, 1 the answer is no, 2 it could not run.
+
+With `-`, a channel list goes through a pipe instead of a file:
+
+```bash
+soundtouch-zonemaster-service channels export --output - | jq '.channels[].name'
+soundtouch-zonemaster-service channels import - < channels.json
+```
+
+`--output -` is refused with `--json` and `--json-bare` (exit 2), because stdout can carry only one
+document; `channels import -` takes them. A program that closes the pipe before it has read the
+whole list ends the export with exit 141. An import of more than 4 MiB, from a file or from stdin,
+is refused with exit 2 and changes nothing.
+
+`library shelves` lists every style, also one with no station, and every country with at least one
+station of `library.country_floor` votes or more. It names shelves, not numbers to dial: a rank
+follows the shelf's number, so `2111` is the first station of shelf `211`, and `211` alone is the
+house's own channel 211.
 
 ### Under systemd
 

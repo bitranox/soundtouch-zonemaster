@@ -90,7 +90,8 @@ station in the station library, which the service keeps in the house database an
 - `soundtouch-zonemaster-service library status` says which library the house holds (its commit in
   the data repo, when it was loaded, how many stations), and `library show <number>` says which
   station a number plays now. Which style sits on which shelf is set by `styles.json` in the data
-  repo; the service's log names the country numbers when the first update gives them.
+  repo, the country numbers are given at the first update, and `library shelves` lists both with
+  their shelf numbers (`211`; a rank follows it to dial, `2111`).
 
 `21` and `2111` are told apart by the pause, the way `1` is told from `11`, so a library number is
 dialled without a pause between its digits. Every number of one to three digits stays a house

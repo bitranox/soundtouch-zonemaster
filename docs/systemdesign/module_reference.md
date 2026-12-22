@@ -78,7 +78,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
   - `house_favourites.py`  -  The web page's favourites, as rows in the order starred: each read with its permanent number (a station that left the library stays listed, nameless and inactive); refused when full or not on that shelf
   - `house_browse.py`  -  The library as the web page browses it, read-only: shelf tiles with their counts, one page of a shelf with its filter's choices, and the search, a streaming pass that holds one batch and its hits
   - `station_archive.py`  -  The downloaded station library, read straight out of its tarball as a stream: one member, one line at a time, nothing extracted
-  - `station_line.py`  -  The station library's published format: one line of `stations/<cc>.jsonl`, and `styles.json`; a bad line is counted, not fatal
+  - `station_line.py`  -  The station library's published format: one line of `stations/<cc>.jsonl`, and `styles.json`; a bad line is counted, not fatal, and a control character in a station's name is read as a space
   - `house_store.py`  -  SqlHouseStore: the state, the channel list, the switch, the house preferences, the alarms, the station library and its favourites, in one database; `set_preferences` writes several preferences in one transaction (a calibration is stored whole or not at all)
   - `store_worker.py`  -  StoreWorker, the ServiceStore the service calls: the house store off the event loop on one daemon thread of its own, every call run in the order asked; writes queued when called and kept when their awaiter is cancelled; a close that waits at most `STOP_BOUND_S` (10 s) and says what it left behind
 - `src/soundtouch_zonemaster/adapters/web/`  -  The web page: a Starlette app served by uvicorn on the service's own event loop; the only family that names `starlette` or `uvicorn`, and it reaches the house only through `HouseFace`. `__init__.py` exports the two names the composition root takes, `open_page_server` and `is_a_stop`:
@@ -92,6 +92,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
   - `static/`  -  `index.html`, `app.css`, the ES modules under `js/` (one per view under `js/views/`; `api.js` over `fetch.js` is the only way to the service and every request there ends in a bounded time; `house.js` holds the last status, with an answered Off or On standing in for at most 5 s until a status agrees, and the followers that repaint from it: buttons are built once and repainted; `settings.js` holds the house's settings as last said, shows a change at once and sends one request at a time; `press.js` makes one press of a double tap on a button that reverses its meaning), the catalogs `i18n/<code>.json` (en, de, ru; one file per language), and the self-hosted fonts with their OFL licences
 - `src/soundtouch_zonemaster/adapters/http_client.py`  -  Every httpx client, built with no timeout of its own: each call's deadline is asyncio's, because an anyio deadline can swallow a stop
 - `src/soundtouch_zonemaster/adapters/netguard.py`  -  Where a fetch of a library station may connect: public addresses only, checked per request, per redirect and on every resolved address (a top-level adapter in no family, like `http_client.py`; the curator's stream check uses it too)
+- `src/soundtouch_zonemaster/adapters/bounded_read.py`  -  A document whose size somebody else decides, read in 64 KiB chunks up to a cap and refused past it (in no family: `files` reads a channel-list file through it, `cli` standard input)
 - `src/soundtouch_zonemaster/adapters/aftertouch/registry.py`  -  Who the speakers are, read from AfterTouch's own device list
 - `src/soundtouch_zonemaster/adapters/mpd/client.py`  -  MPD's line protocol on 6600: connect, quote, command, refusal (the control side only)
 - `src/soundtouch_zonemaster/adapters/stations/fetch.py`  -  The station library's data repo on GitHub: which commit is newest, and its archive
@@ -137,7 +138,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
   - `service/deploy_cmd.py`  -  `config-deploy`: writes the files and prints which
   - `service/store_cmd.py`  -  `switch` and `channels export|import`: the house database from the command line
   - `service/prefs_cmd.py`  -  `prefs`, `prefs set` and `prefs unset`: the house preferences from the command line
-  - `service/library_cmd.py`  -  `library status` and `library show NUMBER`: the station library, read-only
+  - `service/library_cmd.py`  -  `library status`, `library show NUMBER` and `library shelves`: the station library, read-only
 
 ### Composition Layer
 - `src/soundtouch_zonemaster/composition/__init__.py`  -  build_production() wires one adapter per port; hold_the_zone and run_prototype
@@ -209,6 +210,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
 | `adapters/web/`             | Adapters    | The web page: Starlette routes, the guard, uvicorn on the service loop, the static files          |
 | `adapters/http_client.py`   | Adapters    | Every httpx client, with no deadline of its own (in no family)                                    |
 | `adapters/netguard.py`      | Adapters    | The public-addresses-only guard for library fetches (in no family)                                |
+| `adapters/bounded_read.py`  | Adapters    | A document read in chunks up to a cap (in no family)                                              |
 | `composition/`              | Composition | build_production(): one adapter per port                                                          |
 | `entry.py`, `__main__.py`   | Entry       | The two console scripts and the module entry; the top of the layers contract                      |
 
@@ -228,7 +230,7 @@ imports under `TYPE_CHECKING` are excluded):
 - **The composition root names no protobuf itself** (forbidden, `allow_indirect_imports`): `composition` imports neither `adapters.soundtouch.pb` nor `google` directly (wiring necessarily names adapters that do)
 - **The two programs' chains are independent** (independence): `application.prototype` and `application.zone_service`
 - **The two commands are independent** (independence): `adapters.cli.prototype` and `adapters.cli.service`
-- **The web framework stays inside the web adapter** (forbidden, `allow_indirect_imports`): `domain`, `application`, every other adapter family, `adapters.cli`, `adapters.http_client`, `adapters.netguard`, `__main__`, `composition` and `entry` import neither `starlette` nor `uvicorn` directly (the composition root reaches them only through `adapters.web.open_page_server`)
+- **The web framework stays inside the web adapter** (forbidden, `allow_indirect_imports`): `domain`, `application`, every other adapter family, `adapters.cli`, `adapters.http_client`, `adapters.netguard`, `adapters.bounded_read`, `__main__`, `composition` and `entry` import neither `starlette` nor `uvicorn` directly (the composition root reaches them only through `adapters.web.open_page_server`)
 
 Run `lint-imports` to verify; the gate must say `12 kept, 0 broken`.
 
@@ -368,14 +370,20 @@ Nothing is overwritten without `--force`.
 **switch** `[on|off]`: read or set the switch. Opens the database without the writer lock, so it
 works while the service runs.
 
-**channels export** `--output FILE` (required): write the channel list as the JSON document a
-person reads and repairs. Opens without the writer lock. The file is written atomically (a temp
-file renamed into place). A symlink to a regular file is followed, so the link stays a link; a
+**channels export** `--output FILE` or `--output -` (required): write the channel list as the JSON
+document a person reads and repairs. Opens without the writer lock. `-` writes the document to
+stdout, the same UTF-8 bytes a file gets, with the count line and the narration on stderr. It is
+refused with exit 2 beside `--json` or `--json-bare`, which keep stdout for the envelope, and when
+stdout is closed (`>&-`). A reader that closes the pipe early ends the export with exit 141. A file
+is written atomically (a temp file renamed into place). A symlink to a regular file is followed, so the link stays a link; a
 target that is not a regular file (`/dev/stdout`, a FIFO, a link to a device) is refused with
 `NotARegularFileError`, exit 2, and left as it was.
 
-**channels import** `PATH`: replace the channel list with a file's. Opens WITH the writer lock, so
-it is refused (exit 1) while the service holds it.
+**channels import** `PATH` or `-`: replace the channel list with a file's, or with the document on
+stdin. Opens WITH the writer lock, so it is refused (exit 1) while the service holds it. Stdin is
+read to its end before the store is opened, so a slow pipe never holds the lock. A document larger
+than `MAX_CHANNELS_BYTES` (4 MiB) is refused after that much of it was read, and `-` with stdin
+closed (`<&-`) is refused, both with exit 2 and the list unchanged.
 
 **prefs**: every one of the six house preferences (`dialling.window_s`,
 `dialling.hold_threshold_s`, `mpd.rewind_s`, `volume.fade_s`, `membership.consoles_allowed`,
@@ -406,8 +414,16 @@ current top six, so the answer depends on the shelf order the configuration give
 (`library.house_countries` and the two floors), read through the same config layers the service
 reads. Exit 1 when the number plays none.
 
-Both `library` verbs open the database without the writer lock, like `switch`, so they answer
-while the service runs, and neither writes anything: the library is replaced only by the running
+**library shelves**: the library's shelves, each with its number, its kind (`style` or `country`),
+its name (a style's name, a country's code) and how many stations stand on it, counted in the shelf
+order the configuration gives. Listed are every named style, also with 0 stations, and every country
+with at least one station of `library.country_floor` votes or more; a country that has a number and
+no such station is left out. The number is a shelf's, not one to dial: a rank follows it, so `2111`
+is the first station of shelf `211`, while `211` alone is the house's own channel. Exit 1 before the
+service has loaded a library.
+
+All three `library` verbs open the database without the writer lock, like `switch`, so they answer
+while the service runs, and none writes anything: the library is replaced only by the running
 service's daily update.
 
 Every store verb (`switch`, `channels`, `prefs`, `library`) refuses a SQLite file that is not

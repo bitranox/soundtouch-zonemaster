@@ -175,8 +175,8 @@ download fails keeps the library it had.
 Set `[library] house_countries` BEFORE the first update, for example `["AT", "DE"]`. Those
 countries' stations stand first on every style shelf, and their country shelves get the first
 country numbers (311, 312, and so on). The first update gives the country numbers, and a number
-once given is never changed, so a list set or changed later moves no number already given. The service's
-log names the country numbers when it gives them.
+once given is never changed, so a list set or changed later moves no number already given.
+`soundtouch-zonemaster-service library shelves` lists the shelves with their numbers.
 
 `soundtouch-zonemaster-service library status` says which library the house holds, and
 `library show NUMBER` what a library number plays now. Before a library station plays, the house
