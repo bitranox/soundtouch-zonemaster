@@ -194,7 +194,7 @@ class ZoneMaster:
 
     The listeners stay open until :meth:`stop`, and a box whose channel dropped a moment before
     reconnects within milliseconds - seen in the house, joined at a frame of the zone being let
-    go, its handler outliving the master (backlog rank 255)."""
+    go, its handler outliving the master."""
     _servers: list[asyncio.AbstractServer | asyncio.DatagramTransport] = field(
         default_factory=list[asyncio.AbstractServer | asyncio.DatagramTransport]
     )
@@ -558,8 +558,7 @@ class ZoneMaster:
 
         This is the third of the three join paths, and the only one that was not doing this.
         """
-        if self._dissolving:
-            raise connections.CannotServeError("the zone is being dissolved")
+        self._refuse_a_join_once_dissolving()
         slave = self.slaves.get(tc.conn.peer)
         if slave is None:
             self.log("master", f"transport from unknown {tc.conn.peer}; accepting anyway")
@@ -575,8 +574,15 @@ class ZoneMaster:
             if source is None:
                 raise connections.CannotServeError(f"no source for url_id={station.url_id}")
             slot = await self.plan_join(tc.conn.peer, source)
+            # Asked again: the zone can end in the wait for the lock or for the rate.
+            self._refuse_a_join_once_dissolving()
             self.planner.assign(StreamKey(tc.conn.peer, station.url_id), slot)
             await tc.join(station, slot.t0_us)
+
+    def _refuse_a_join_once_dissolving(self) -> None:
+        """End a channel's join when the zone is being let go: its box was told the zone is over."""
+        if self._dissolving:
+            raise connections.CannotServeError("the zone is being dissolved")
 
     def slaves_left_on_an_old_stream(self) -> list[str]:
         """Boxes whose driven channel was never put on the station the zone is playing.

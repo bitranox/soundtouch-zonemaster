@@ -16,10 +16,11 @@ from service_log import recording_into
 
 from soundtouch_zonemaster.adapters.soundtouch import clock, connections, ipc
 from soundtouch_zonemaster.adapters.soundtouch.pb import audio, audio_data
-from soundtouch_zonemaster.adapters.soundtouch.placement import JoinSlot, StreamKey
+from soundtouch_zonemaster.adapters.soundtouch.placement import RATE_WAIT_S, JoinSlot, StreamKey
 from soundtouch_zonemaster.adapters.soundtouch.source import RingBuffer, StreamSource
 from soundtouch_zonemaster.adapters.soundtouch.zone_master import Slave, ZoneMaster
 from soundtouch_zonemaster.domain.station import Station, StationRequest
+from soundtouch_zonemaster.domain.timeline import ZoneTimeline
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -433,6 +434,40 @@ async def test_the_newer_of_two_overlapping_selects_wins_and_the_older_drops_its
         await master.stop()
         slow_srv.close()
         fast_srv.close()
+
+
+async def test_a_box_whose_join_is_being_planned_is_not_joined_once_the_zone_dissolves() -> None:
+    """A joiner waits for the zone's rate, up to ``RATE_WAIT_S``, and the zone can end inside that wait."""
+    station_srv, url = await _station_server(os.urandom(100_000))
+    master = ZoneMaster(bind_ip=MASTER_IP, device_id="5EB0CE000001", log=lambda k, t: None)
+    await master.start()
+    try:
+        await master.play(StationRequest(url, "Test", CONTENT_ITEM.format(url=url)))
+        assert master.station is not None
+        source = master.sources[master.station.url_id]
+        started = clock.now_us() - 30_000_000
+        source.timeline = ZoneTimeline(t0_us=started)
+        source.timeline.add_report(t_us=clock.now_us(), absolute_byte=10_000)  # one report gives no rate
+
+        reader, writer = await asyncio.open_connection(MASTER_IP, 40002)
+        async with asyncio.timeout(1.0):
+            while not master.transports:
+                await asyncio.sleep(0.01)
+        assert source.timeline.t0_us == started, "the control: the joiner is waiting, nothing is planned yet"
+        await master.dissolve()
+
+        splitter, names, closed = ipc.FrameSplitter(), list[str](), False
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(RATE_WAIT_S + 1.5):
+                while data := await reader.read(65536):
+                    names += [ipc.decode_frame(body).typename for body in splitter.feed(data)]
+                closed = True
+        assert not [name for name in names if "Ping" not in name], names
+        assert closed, "the master ended the channel of the zone it let go"
+        writer.close()
+    finally:
+        await master.stop()
+        station_srv.close()
 
 
 async def test_a_select_in_flight_cannot_switch_a_speaker_after_the_zone_is_dissolved():
