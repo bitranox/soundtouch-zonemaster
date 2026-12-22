@@ -107,6 +107,10 @@ All notable changes to this project are documented here. The format follows
   dialled again.
 - `channels import` refuses a document larger than 4 MiB (exit 2, the list unchanged) instead of
   reading a wrong file or an endless one into memory to its end.
+- `channels import` refuses a document that has no `channels` list (an empty object, a misspelled key,
+  another command's JSON output) and a file that is not there, with exit 2 and the list unchanged. Each
+  of them used to replace the house's channels with nothing and exit 0. `{"channels": []}` still
+  empties the list.
 - A library station passed over because its stored address cannot be played is named in the log like
   the ones that gave no audio.
 - A failure while the remembered library number is asked again, or while a library station is handed

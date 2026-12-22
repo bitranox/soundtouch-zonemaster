@@ -24,11 +24,11 @@ disagreement, and what this corpus is for is knowing WHICH frames a change moved
 
 **Where old and new differ, this file states the difference rather than hiding it.** Each delta is
 named in the test that meets it, with what the old code did and why the new answer is the same
-decision reached a different way. There are fourteen, numbered to fifteen: 12 was the state-file
+decision reached a different way. There are fifteen, numbered to sixteen: 12 was the state-file
 corpus's and left with it. Deltas 6 to 10 are the options corpus's and are written out where that
-corpus is replayed; deltas 11, 13 and 14 are a different species from all the others and the
+corpus is replayed; deltas 11, 13, 14 and 16 are a different species from all the others and the
 comment at each one says so - every delta from 1 to 10, and 15, is the SAME behaviour reached
-another way, while 11, 13 and 14 are deliberate REPAIRS that supersede what the old code did. The
+another way, while 11, 13, 14 and 16 are deliberate REPAIRS that supersede what the old code did. The
 recorded case keeps the old answer, because that is what a corpus is for; the assertion beside it
 is what the code does now, and why:
 
@@ -67,6 +67,11 @@ is what the code does now, and why:
    prefix, the cause, the words passed through verbatim, the envelopes around them, and that they
    still name the file and the line an operator has to open. Only the library's sentence is taken
    from this run rather than from the archive.
+16. A REPAIR, not an equivalence: a channel file that is not there, and a document with no
+   ``channels`` key, both loaded as an empty list. The first was the first start of a service that
+   kept its list in that file; the file is only ever imported now, and an empty list REPLACES the
+   house's channels, so a mistyped path, a misspelled key or an error envelope wiped them. Both are
+   refused like every other document that is no channel list. ``{"channels": []}`` still loads empty.
 """
 
 import asyncio
@@ -461,6 +466,13 @@ def replay_construct(given: dict[str, Any], expect: dict[str, Any]) -> None:
     assert recorded["error_count"] == len(errors)
 
 
+NO_CHANNEL_LIST = {
+    "load: a missing file": "could not be read (FileNotFoundError)",
+    "load: an empty object": "unusable (1 problem(s))",
+}
+"""The two recorded loads that answered an empty list and are refused now (delta 16), with what they say."""
+
+
 @pytest.mark.parametrize("case", corpus("channel_file")["cases"], ids=lambda c: c["name"])
 def test_the_channel_file_behaves_as_the_old_one_did(case: dict[str, Any], tmp_path: Path) -> None:
     """Every recorded construction, ladder question, save, edit and load.
@@ -515,6 +527,14 @@ def test_the_channel_file_behaves_as_the_old_one_did(case: dict[str, Any], tmp_p
         loaded = load_channels(path, log=logged(lines))
         assert loaded == ChannelList()
         assert lines == [("channels", f"{path}: 0 channel(s)")]
+    elif case["name"] in NO_CHANNEL_LIST:
+        # DELTA 16, a REPAIR: the recorded answer is an empty list, asserted first so the case still
+        # proves which document is meant, and it is no longer given.
+        assert expect["value"] == canonical(ChannelList())
+        with pytest.raises(ChannelFileError) as caught:
+            load_channels(path, log=logged(lines))
+        assert str(caught.value) == f"{path}: {NO_CHANNEL_LIST[case['name']]}"
+        assert lines == []
     elif "raises" in expect:
         recorded = cast("dict[str, Any]", expect["raises"])
         with pytest.raises(ChannelFileError) as caught:

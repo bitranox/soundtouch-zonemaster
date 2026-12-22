@@ -45,10 +45,28 @@ def _radio(number: str, name: str = "Station") -> Channel:
 
 
 class TestLoading:
-    def test_a_missing_file_is_an_empty_list_and_not_an_error(self, tmp_path: Path) -> None:
-        """First start: there is no file yet, and the seeding is what fills it."""
-        lines: list[tuple[str, str]] = []
-        assert load_channels(tmp_path / "none.json", log=_log_to(lines)).channels == ()
+    def test_a_missing_file_is_refused_by_name(self, tmp_path: Path) -> None:
+        """Read as an empty list, a mistyped path would replace the house's channels with nothing."""
+        path = tmp_path / "none.json"
+        with pytest.raises(ChannelFileError) as caught:
+            load_channels(path, log=_log_to([]))
+        assert str(caught.value) == f"{path}: could not be read (FileNotFoundError)"
+
+    @pytest.mark.parametrize(
+        "document",
+        [{}, {"channel": []}, {"ok": False, "command": "x", "error": "StoreError", "message": "no"}],
+        ids=["an empty object", "a misspelled key", "an error envelope"],
+    )
+    def test_a_document_without_a_channels_key_is_refused(self, tmp_path: Path, document: dict[str, object]) -> None:
+        path = tmp_path / "channels.json"
+        path.write_text(json.dumps(document), encoding="utf-8")
+        with pytest.raises(ChannelFileError, match=r"unusable \(1 problem\(s\)\)"):
+            load_channels(path, log=_log_to([]))
+
+    def test_an_explicit_empty_list_loads(self, tmp_path: Path) -> None:
+        path = tmp_path / "channels.json"
+        path.write_text('{"channels": []}', encoding="utf-8")
+        assert load_channels(path, log=_log_to([])) == ChannelList()
 
     def test_a_saved_list_comes_back_the_same(self, tmp_path: Path) -> None:
         path = tmp_path / "channels.json"

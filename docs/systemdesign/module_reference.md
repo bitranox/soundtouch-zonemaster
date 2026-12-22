@@ -383,7 +383,9 @@ target that is not a regular file (`/dev/stdout`, a FIFO, a link to a device) is
 stdin. Opens WITH the writer lock, so it is refused (exit 1) while the service holds it. Stdin is
 read to its end before the store is opened, so a slow pipe never holds the lock. A document larger
 than `MAX_CHANNELS_BYTES` (4 MiB) is refused after that much of it was read, and `-` with stdin
-closed (`<&-`) is refused, both with exit 2 and the list unchanged.
+closed (`<&-`) is refused, both with exit 2 and the list unchanged. The same goes for a path that
+cannot be read, a missing file included, and for a document with no `channels` key, which is
+required because an empty list replaces the house's; `{"channels": []}` is that empty list.
 
 **prefs**: every one of the six house preferences (`dialling.window_s`,
 `dialling.hold_threshold_s`, `mpd.rewind_s`, `volume.fade_s`, `membership.consoles_allowed`,

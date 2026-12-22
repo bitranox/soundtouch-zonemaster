@@ -83,7 +83,8 @@ soundtouch-zonemaster-service channels import - < channels.json
 `--output -` is refused with `--json` and `--json-bare` (exit 2), because stdout can carry only one
 document; `channels import -` takes them. A program that closes the pipe before it has read the
 whole list ends the export with exit 141. An import of more than 4 MiB, from a file or from stdin,
-is refused with exit 2 and changes nothing.
+is refused with exit 2 and changes nothing. So is a file that is not there, and a document without a
+`channels` list; to empty the list on purpose, import `{"channels": []}`.
 
 `library shelves` lists every style, also one with no station, and every country with at least one
 station of `library.country_floor` votes or more. It names shelves, not numbers to dial: a rank

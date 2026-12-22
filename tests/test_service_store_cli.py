@@ -168,6 +168,51 @@ def test_an_unusable_import_is_could_not_run_and_names_the_file(
     assert "broken.json" in str(envelope["message"])
 
 
+@pytest.mark.parametrize("way", ["a file", "standard input"])
+@pytest.mark.parametrize(
+    "document",
+    ["{}", '{"channel": [{"number": "1"}]}', '{"ok": false, "command": "x", "error": "StoreError", "message": "no"}'],
+    ids=["an empty object", "a misspelled key", "an error envelope"],
+)
+def test_an_import_of_a_document_that_is_no_channel_list_keeps_the_list(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, *, document: str, way: str
+) -> None:
+    """A refusal envelope piped into the import once replaced the house's channels with nothing, exit 0."""
+    database = _with_one_channel(monkeypatch, capsys, tmp_path)
+    source = tmp_path / "other.json"
+    source.write_text(document, encoding="utf-8")
+    _stdin_of(monkeypatch, document.encode())
+    named = str(source) if way == "a file" else "-"
+    rc = _run(monkeypatch, "--json", "--database", str(database), "channels", "import", named)
+    envelope = _envelope(capsys)
+    assert (rc, envelope["error"]) == (2, "StoreError")
+    assert "unusable (1 problem(s))" in str(envelope["message"])
+    assert _stored_channels(database) == LIST
+
+
+def test_an_import_of_a_file_that_is_not_there_keeps_the_list(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    database = _with_one_channel(monkeypatch, capsys, tmp_path)
+    missing = tmp_path / "nope.json"
+    rc = _run(monkeypatch, "--json", "--database", str(database), "channels", "import", str(missing))
+    envelope = _envelope(capsys)
+    assert (rc, envelope["error"]) == (2, "StoreError")
+    assert envelope["message"] == f"{missing}: could not be read (FileNotFoundError)"
+    assert _stored_channels(database) == LIST
+
+
+def test_an_import_of_an_explicitly_empty_list_empties_it(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    """The control: emptying the list stays possible for somebody who writes exactly that."""
+    database = _with_one_channel(monkeypatch, capsys, tmp_path)
+    source = tmp_path / "empty.json"
+    source.write_text('{"channels": []}', encoding="utf-8")
+    assert _run(monkeypatch, "--json", "--database", str(database), "channels", "import", str(source)) == 0
+    assert _stored_channels(database) == ChannelList()
+
+
 @pytest.mark.os_posix
 def test_an_export_to_a_link_to_a_device_is_could_not_run_and_leaves_the_link(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
@@ -185,6 +230,16 @@ def test_an_export_to_a_link_to_a_device_is_could_not_run_and_leaves_the_link(
     assert str(link) in str(envelope["message"])
     assert link.is_symlink()
     assert link.readlink() == Path(os.devnull)
+
+
+def _stored_channels(database: Path) -> ChannelList:
+    """The list the database holds now, read the way the service reads it."""
+    store = SqlHouseStore(str(database), log=lambda _k, _t: None)
+    store.open(exclusive=False)
+    try:
+        return store.load_channels()
+    finally:
+        store.close()
 
 
 def _with_one_channel(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> Path:

@@ -104,7 +104,9 @@ class ChannelListDocument(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    channels: tuple[ChannelDocument, ...] = ()
+    channels: tuple[ChannelDocument, ...]
+    """Required: an object without it is some other document (an error envelope, a misspelled key),
+    and a default would import that as a list of nothing. A house with no channels says ``[]``."""
 
     @classmethod
     def of(cls, channels: ChannelList) -> ChannelListDocument:
@@ -125,7 +127,7 @@ class ChannelFileError(RuntimeError):
 
 
 def load_channels(path: Path, *, log: LogFn) -> ChannelList:
-    """Read the channel list, or REFUSE. A missing file is an empty list, not a refusal.
+    """Read the channel list, or REFUSE; a file that is not there is refused like an unreadable one.
 
     The channel list is the only copy of something a person built, and reading an unusable one as
     empty would let the very next save overwrite it with nothing.
@@ -144,9 +146,6 @@ def load_channels(path: Path, *, log: LogFn) -> ChannelList:
     try:
         with path.open("rb") as handle:
             data = read_bounded(handle, limit=MAX_CHANNELS_BYTES, origin=str(path))
-    except FileNotFoundError:
-        log("channels", f"{path}: no channel list yet")
-        return ChannelList()
     except OSError as exc:
         raise ChannelFileError(f"{path}: could not be read ({type(exc).__name__})") from exc
     except DocumentTooLargeError as exc:
