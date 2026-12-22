@@ -7360,6 +7360,26 @@ async def test_a_shelf_station_with_no_address_the_house_can_play_is_said_and_pa
             assert any("library 21112 Station 2 has no address the house can play either" in line for line in logs)
 
 
+async def test_a_station_name_with_control_characters_reaches_no_log_line_raw(world: World, tmp_path: Path) -> None:
+    """The dial names the station it passed over and the one it plays; both names come from the data
+    repo, so an escape sequence in one must not reach the terminal showing the journal, and a newline
+    must not forge a line."""
+    options = _options(world, tmp_path, dial_window_s=0.5)
+    logs: list[str] = []
+    with serve_stations() as stations:
+        silent, plays = _rock(stations, "/html", "/mp3")
+        named = [replace(silent, name="Quiet \x1b[31mRed FM"), replace(plays, name="Loud FM\nzone: every box left")]
+        _with_library(options, tmp_path, named)
+        async with _running(options, logs, ports=_library_ports()) as service:
+            await _both_wake(world)
+            await _dial(world, "2111")
+            await eventually(lambda: _station_url(service) == stations.url("/mp3"), "the second station plays")
+    said = [line for line in logs if "Quiet" in line or "Loud" in line]
+    assert any("Quiet [31mRed FM gives no audio" in line for line in said), said
+    assert any("Loud FM zone: every box left instead" in line for line in said), said
+    assert not [line for line in said if any(ord(character) < 0x20 for character in line)]
+
+
 async def test_a_stop_during_the_restart_s_asking_does_not_wait_it_out(world: World, tmp_path: Path) -> None:
     options = replace(_options(world, tmp_path, dial_window_s=0.5), library_no_audio_s=20.0)
     _save_state(options, ZoneState(channel="2111"))

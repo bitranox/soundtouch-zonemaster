@@ -265,10 +265,11 @@ def _status_line(report: LibraryStatusReport) -> str:
 def _shown(text: str) -> str:
     """``text`` for a terminal: every control character (Unicode ``Cc``, ESC among them) as ``\\xNN``.
 
-    A station's name and address come from the data repo, an outside boundary that keeps a name as
-    radio-browser wrote it; written raw, an escape sequence in one would retitle or clear the
-    terminal reading this line. The JSON envelope keeps the text as the library holds it, because
-    a JSON reader is no terminal and the escaping is JSON's own.
+    A style's name comes from the data repo, an outside boundary, as it was written there, and so does
+    a station's name in a library loaded before the import cleaned names (``station_line``); written
+    raw, an escape sequence in one would retitle or clear the terminal reading this line. The JSON
+    envelope keeps the text as the library holds it, because a JSON reader is no terminal and the
+    escaping is JSON's own.
     """
     return "".join(
         f"\\x{ord(character):02x}" if unicodedata.category(character) == "Cc" else character for character in text

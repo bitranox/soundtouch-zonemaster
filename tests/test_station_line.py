@@ -87,6 +87,50 @@ def test_a_record_refuses_what_the_data_repo_must_never_hold(changes: dict[str, 
         _record(**changes)
 
 
+@pytest.mark.parametrize(
+    ("written", "read"),
+    [
+        ("Rock \x1b[31mRed\x1b[0m FM", "Rock [31mRed [0m FM"),
+        ("Rock FM\nzone: every box left", "Rock FM zone: every box left"),
+        ("87.8\tMix FM", "87.8 Mix FM"),
+        ("Rock\r\n \x00FM\n", "Rock FM"),
+        ("Rock\x9b2J\x7fFM", "Rock 2J FM"),
+        ("Rock\u2028FM\u2029", "Rock FM"),
+    ],
+    ids=["escape sequence", "newline", "tab", "a run and an end", "C1 and DEL", "line and paragraph separator"],
+)
+def test_a_control_character_in_a_station_name_is_read_as_a_space(written: str, read: str) -> None:
+    """A name is printed in the service's log, one line per event: an escape sequence in it would act
+    on the terminal showing the journal, and a newline would forge a line of its own. The station
+    stays, because real ones carry tabs and newlines in their names. Read as a line of JSON, both the
+    house's way and the curator's, which reads last night's lines back and stops at one it refuses."""
+    line = json.dumps(_fields(name=written))
+    assert StationRecord.read_lenient(line).name == read
+    assert StationRecord.model_validate_json(line).name == read
+
+
+@pytest.mark.parametrize("name", ["\x1b", " \n\t "])
+def test_a_station_name_of_nothing_but_control_characters_is_refused(name: str) -> None:
+    with pytest.raises(ValidationError, match="holds nothing but control characters"):
+        _record(name=name)
+
+
+@pytest.mark.parametrize(
+    "name", [" Rock  FM ", "\u0420\u0430\u0434\u0438\u043e 103,7", "Family \U0001f468\u200d\U0001f469 FM"]
+)
+def test_a_station_name_without_control_characters_is_kept_as_written(name: str) -> None:
+    assert _record(name=name).name == name
+
+
+@pytest.mark.parametrize("field", ["url", "homepage", "favicon"])
+@pytest.mark.parametrize("character", ["\x1b", "\n", "\x7f", "\x9b", "\u2028", "\u2029"])
+def test_an_address_holding_a_control_character_is_refused(field: str, character: str) -> None:
+    """The probe's log line names the address it asked, so an address is held to the same rule; one
+    with such a character in it is no address anybody serves, so it is refused rather than mended."""
+    with pytest.raises(ValidationError, match="http or https address with a host"):
+        _record(**{field: f"http://stream.example.org/a{character}b"})
+
+
 def test_the_style_table_needs_every_slot() -> None:
     slots: dict[str, Style | None] = dict.fromkeys(SLOT_IDS[:-1])
     with pytest.raises(ValidationError, match=r"must name every slot 11\.\.66 exactly once, got 35"):

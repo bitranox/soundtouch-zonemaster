@@ -22,9 +22,11 @@ __all__ = [
     "names_an_invalid_dns_host",
 ]
 
-_UNSAFE_IN_ADDRESS: Final = re.compile(r"[\x00-\x20\x7f\\]")
+_UNSAFE_IN_ADDRESS: Final = re.compile(r"[\x00-\x20\x7f-\x9f\u2028\u2029\\]")
 # A backslash or a space ends the authority for one URL parser and not for another, so the host
-# judged here could differ from the host httpx connects to; no station address needs either.
+# judged here could differ from the host httpx connects to; no station address needs either. A
+# control character or a line separator would also act on the terminal, or forge a line, where the
+# probe logs the address it asked.
 _NUMERIC_LABEL: Final = re.compile(r"0[xX][0-9a-fA-F]*|[0-9]+")
 _INET_ATON_PARTS: Final = 4
 # The labels inet_aton reads as an address ("2130706433", "0x7f.1", "127.1", "0177.0.0.1"):

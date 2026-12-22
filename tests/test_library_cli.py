@@ -1,5 +1,6 @@
 """The library verbs, from argv to the house database and back: read-only, and in the envelope."""
 
+import contextlib
 import json
 import re
 import sqlite3
@@ -303,17 +304,17 @@ def test_the_human_lines(
 
 _HOSTILE_NAME = "Rock \x1b]0;x\x07\x1b[2J FM"
 """A name that sets a terminal's title and clears its screen when written raw: the data repo is
-an outside boundary, and the curator keeps a name as radio-browser wrote it."""
+an outside boundary. A style keeps such a name; a station's is cleaned when a library is loaded."""
 
 
 def _with_a_hostile_name(tmp_path: Path) -> str:
+    """A database whose one station carries :data:`_HOSTILE_NAME`, as one loaded before names were
+    cleaned at the import still does: written past the import, which no longer lets it through."""
     database = str(created_by_the_service(tmp_path / "db.sqlite"))
     store = SqlHouseStore(database, log=lambda _k, _t: None)
     store.open(exclusive=True)
     try:
-        archive = write_archive(
-            tmp_path / "library.tar.gz", Archive(lines=library_of([Line(n=1, votes=60, name=_HOSTILE_NAME)]))
-        )
+        archive = write_archive(tmp_path / "library.tar.gz", Archive(lines=library_of([Line(n=1, votes=60)])))
         store.replace_library(
             archive,
             sha=SHA,
@@ -323,6 +324,8 @@ def _with_a_hostile_name(tmp_path: Path) -> str:
         )
     finally:
         store.close()
+    with contextlib.closing(sqlite3.connect(database)) as raw, raw:
+        raw.execute("UPDATE station SET name = ?", (_HOSTILE_NAME,))
     return database
 
 
