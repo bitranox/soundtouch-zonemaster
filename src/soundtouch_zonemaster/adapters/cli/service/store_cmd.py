@@ -116,7 +116,12 @@ def cli_channels() -> None:
 
 
 @cli_channels.command("export", context_settings={"help_option_names": ["-h", "--help"]})
-@option("--output", "output", required=True, help="the file to write the channel list to, or - for stdout")
+@option(
+    "--output",
+    "output",
+    required=True,
+    help="the file to write the channel list to, or - for stdout (refused with --json and --json-bare)",
+)
 @click.pass_context
 def cli_channels_export(ctx: click.Context, *, output: str) -> None:
     """Write the channel list as the JSON document a person reads and repairs."""

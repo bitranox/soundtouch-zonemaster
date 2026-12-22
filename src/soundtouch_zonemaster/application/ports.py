@@ -222,7 +222,7 @@ class HouseStore(Protocol):
         ...
 
     def library_shelves(self, *, order: ShelfOrder) -> tuple[ShelfSummary, ...]:
-        """Every named style shelf, then every numbered country shelf, each with its active station count."""
+        """Every named style shelf, then every country shelf a station stands on, each with its active station count."""
         ...
 
     def shelf_page(

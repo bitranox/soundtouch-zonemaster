@@ -232,6 +232,14 @@ def test_an_export_to_dash_keeps_the_narration_off_stdout(
     assert "database.password was not used" in captured.err, "the control: the narration was written"
 
 
+def test_the_export_s_help_says_dash_is_refused_with_json(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(monkeypatch, "channels", "export", "--help") == 0
+    said = " ".join(capsys.readouterr().out.replace("\u2502", " ").split())
+    assert "or - for stdout (refused with --json and --json-bare)" in said
+
+
 def test_an_export_to_dash_with_json_is_refused_because_stdout_carries_the_envelope(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:

@@ -44,9 +44,10 @@ class ShelfWindow:
 
 
 def library_shelves(connection: Connection, *, order: ShelfOrder) -> tuple[ShelfSummary, ...]:
-    """Every named style shelf in slot order, then every numbered country shelf in number order.
+    """Every named style shelf in slot order, then in number order every country shelf a station stands on.
 
-    Each tile carries how many active numbered stations stand on it.
+    A style with no station is a tile with 0; a country with a number and no station at or over the
+    country floor is no tile. Each tile carries how many active numbered stations stand on it.
     """
     style_numbered = and_(
         LIBRARY_NUMBER.c.shelf_kind == ShelfKind.STYLE.value,

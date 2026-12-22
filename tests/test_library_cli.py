@@ -416,8 +416,8 @@ def test_shelves_human_output_is_a_table(
     database = _with_a_library(tmp_path)
     assert _run(monkeypatch, "--database", database, "library", "shelves") == 0
     assert capsys.readouterr().out.splitlines() == [
-        f"{database}: 6 shelves",
-        "number  kind     stations  name",
+        f"{database}: 6 shelves; dial a shelf's number and a rank, 2111 for the first station of shelf 211",
+        "shelf   kind     stations  name",
         "211     style           2  Rock",
         "212     style           0  Jazz",
         "213     style           0  News",
@@ -425,6 +425,18 @@ def test_shelves_human_output_is_a_table(
         "311     country         1  AT",
         "312     country         1  DE",
     ]
+
+
+def test_shelves_help_says_which_shelves_are_listed_and_that_a_shelf_is_no_number_to_dial(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A style with no station is listed and a country with none is not, and ``211`` alone dials the
+    house's own channel 211, so the help may promise neither "every" nor "its number"."""
+    assert _run(monkeypatch, "library", "shelves", "--help") == 0
+    said = " ".join(capsys.readouterr().out.split())
+    assert "every named style, also with no station on it" in said
+    assert "every country with at least one station of library.country_floor votes or more" in said
+    assert "Dial a shelf's number followed by a rank: 2111 is the first station of shelf 211." in said
 
 
 def test_shelves_human_output_without_a_library_says_so(

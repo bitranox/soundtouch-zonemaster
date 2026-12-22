@@ -8,7 +8,9 @@ so there is no verb here that changes it.
 its answer depends on the shelf order the configuration gives (``library.house_countries`` and the
 two floors). That order is read through the same config layers the service reads, and so is the
 one ``shelves`` counts stations by: which style sits on which style shelf and which country got which
-country number is otherwise written only in the data repo's ``styles.json`` and one log line.
+country number is otherwise written only in the data repo's ``styles.json`` and one log line. What it lists
+are shelves, not numbers to dial: ``211`` alone is the house's own channel 211, ``2111`` the first
+station of shelf 211.
 """
 
 import unicodedata
@@ -108,7 +110,11 @@ class LibraryShowReport(BaseModel):
 
 
 class ShelfView(BaseModel):
-    """One shelf: the number that dials it, a style's name or a country's code, and its station count."""
+    """One shelf: its number, a style's name or a country's code, and its station count.
+
+    The number is where a library number starts and dials nothing of the library alone: a rank follows
+    it (``2111`` is the first station of shelf ``211``), and ``211`` is the house's own channel 211.
+    """
 
     number: str
     kind: ShelfKindWord
@@ -117,8 +123,10 @@ class ShelfView(BaseModel):
 
 
 class LibraryShelvesReport(BaseModel):
-    """What ``library shelves`` reports: every named style shelf in slot order, then every country
-    shelf in number order; empty before the first update."""
+    """What ``library shelves`` reports: every named style shelf in slot order, one with no station
+    included, then in number order every country shelf at least one station stands on. A country that
+    has a number and no station at or over ``library.country_floor`` is left out. Empty before the
+    first update."""
 
     database: str
     shelves: list[ShelfView]
@@ -214,7 +222,13 @@ def cli_library_show(ctx: click.Context, *, number: str) -> None:
 @cli_library.command("shelves", context_settings={"help_option_names": ["-h", "--help"]})
 @click.pass_context
 def cli_library_shelves(ctx: click.Context) -> None:
-    """Every style and country shelf, its number and its station count; exit 1 before a library is loaded."""
+    """The library's shelves, each with its station count; exit 1 before a library is loaded.
+
+    Listed are every named style, also with no station on it, and every country with at least one
+    station of library.country_floor votes or more.
+
+    Dial a shelf's number followed by a rank: 2111 is the first station of shelf 211.
+    """
     shared = shared_of(ctx)
     command = f"{service_command} library shelves"
     order = _order_or_exit(ctx, shared, command=command)
@@ -288,13 +302,17 @@ def _show_line(report: LibraryShowReport) -> str:
 
 
 def _shelves_table(report: LibraryShelvesReport) -> str:
-    """One line naming the database, then a table: number, kind, station count, name (escaped)."""
+    """One line naming the database and how a shelf is dialled, then a table: shelf number, kind,
+    station count, name (escaped)."""
     if not report.shelves:
         return f"{report.database}: no library yet, so no shelves"
     rows = [
         f"{shelf.number:<6}  {shelf.kind:<7}  {shelf.stations:>8}  {_shown(shelf.name)}" for shelf in report.shelves
     ]
-    return "\n".join([f"{report.database}: {len(report.shelves)} shelves", "number  kind     stations  name", *rows])
+    first = report.shelves[0].number
+    dialled = f"dial a shelf's number and a rank, {first}1 for the first station of shelf {first}"
+    heading = "shelf   kind     stations  name"
+    return "\n".join([f"{report.database}: {len(report.shelves)} shelves; {dialled}", heading, *rows])
 
 
 def _write(
