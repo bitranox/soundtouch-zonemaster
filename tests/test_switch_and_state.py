@@ -124,6 +124,22 @@ class TestAPlaceFoundInTheFilesOfADirectory:
     def test_a_file_that_is_gone_with_an_index_past_the_end_starts_from_the_beginning(self) -> None:
         assert Place(track=9, seconds=61.5, file="Buch/weg.mp3").found_in(self.FILES) is None
 
+    def test_a_video_the_queue_leaves_out_goes_on_with_the_first_file_after_it(self) -> None:
+        """Its index counted the videos beside it, so it is no guide in a queue without them."""
+        place = Place(track=5, seconds=61.5, file="Buch/02.mp4")
+
+        assert place.found_in(self.FILES) == Place(track=2, seconds=0.0, file="Buch/02a.mp3")
+
+    def test_a_video_after_every_file_starts_from_the_beginning(self) -> None:
+        assert Place(track=1, seconds=61.5, file="Buch/99.MKV").found_in(self.FILES) is None
+
+    def test_a_video_the_files_still_hold_is_found_by_name(self) -> None:
+        files = ("Buch/01.mp3", "Buch/02.mp4")
+
+        assert Place(track=0, seconds=61.5, file="Buch/02.mp4").found_in(files) == Place(
+            track=1, seconds=61.5, file="Buch/02.mp4"
+        )
+
     def test_a_place_with_no_file_name_is_trusted_by_its_index(self) -> None:
         """A place written before names were kept; its index is all there is to go on."""
         assert Place(track=2, seconds=61.5).found_in(self.FILES) == Place(track=2, seconds=61.5)

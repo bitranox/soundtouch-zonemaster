@@ -5810,6 +5810,41 @@ async def test_a_directory_channel_queues_no_video_files(world: World, tmp_path:
             assert fake.queue == ["Album/01.mp3", "Album/02.mp3"]
 
 
+async def test_a_directory_of_videos_only_is_said_to_hold_only_videos(world: World, tmp_path: Path) -> None:
+    async with _mpd(directories={"Clips": ["Clips/a.mp4", "Clips/b.webm"]}) as fake:
+        options = _radio_and_directory(world, tmp_path, fake, directory="Clips")
+        logs: list[str] = []
+        async with _running(options, logs) as service:
+            await _on_the_mpd_channel(world, service)
+            await eventually(
+                lambda: _said(logs, "directory 'Clips' holds only video files (2), which are not played"),
+                "what is there was said",
+            )
+        assert not _said(logs, "holds no files")
+        assert "play 0" not in fake.seen
+
+
+async def _first_line_starting(fake: FakeMpd, *verbs: str) -> str:
+    """The first command mpd was sent with one of these verbs, waited for."""
+    await eventually(lambda: any(line.startswith(verbs) for line in fake.seen), f"mpd was sent one of {verbs}")
+    return next(line for line in fake.seen if line.startswith(verbs))
+
+
+async def test_a_place_in_a_video_the_channel_leaves_out_goes_on_with_the_file_after_it(
+    world: World, tmp_path: Path
+) -> None:
+    """Written while videos were queued; its index counts them, so it points past the file after it."""
+    album = ["Album/01.mp3", "Album/02.mp4", "Album/03.mp4", "Album/04.mp3", "Album/05.mp3", "Album/06.mp3"]
+    async with _mpd(directories={"Album": album}) as fake:
+        options = _radio_and_directory(world, tmp_path, fake, directory="Album")
+        _save_state(options, ZoneState(positions={"12": Place(track=2, seconds=61.5, file="Album/03.mp4")}))
+        async with _running(options, []) as service:
+            await _on_the_mpd_channel(world, service)
+            started = await _first_line_starting(fake, "play ", "seek ")
+            assert fake.queue[1] == "Album/04.mp3"
+            assert started.split()[1] == "1", started
+
+
 async def test_a_directory_mpd_does_not_have_is_said_by_name_and_costs_no_zone(world: World, tmp_path: Path) -> None:
     """A typo in the channel file, said as what it is - a DIRECTORY - and the zone still moves."""
     async with _mpd() as fake:

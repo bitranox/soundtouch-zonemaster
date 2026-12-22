@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-__all__ = ["VIDEO_SUFFIXES", "directory_jump", "play_order", "run_starts", "without_videos"]
+__all__ = ["VIDEO_SUFFIXES", "directory_jump", "first_after", "is_video", "play_order", "run_starts", "without_videos"]
 
 _DIGITS = re.compile(r"(\d+)")
 
@@ -33,8 +33,8 @@ VIDEO_SUFFIXES: frozenset[str] = frozenset({".mp4", ".m4v", ".mkv", ".avi", ".mo
 
 MPD's ffmpeg decoder reads a video's sound track, so MPD lists every music video beside the
 album it came with (89 of them, measured over the house's collection on 2026-09-21), and a
-directory channel played them, often as a duplicate of the album version. Decision for backlog
-rank 178: a directory channel skips them; a stored playlist plays what it names."""
+directory channel would play each, often as a duplicate of the album version. A stored playlist
+plays what it names, a video included."""
 
 _NO_NUMBER = -1
 """What a name's last text run is paired with: less than any number, so ``a`` sorts before ``a0``."""
@@ -83,13 +83,24 @@ def play_order(files: Iterable[str]) -> tuple[str, ...]:
     return tuple(sorted(files, key=_path_key))
 
 
-def without_videos(files: Iterable[str]) -> tuple[str, ...]:
-    """The files that are no video (:data:`VIDEO_SUFFIXES`), in the order given.
+def is_video(path: str) -> bool:
+    """Whether a file is a video by its name (:data:`VIDEO_SUFFIXES`).
 
     Only the LAST suffix of the file's own name counts: a name holding ``mp4`` elsewhere, or a
     directory named like a video, is no video.
     """
-    return tuple(path for path in files if PurePosixPath(path).suffix.casefold() not in VIDEO_SUFFIXES)
+    return PurePosixPath(path).suffix.casefold() in VIDEO_SUFFIXES
+
+
+def without_videos(files: Iterable[str]) -> tuple[str, ...]:
+    """The files that are no video, in the order given."""
+    return tuple(path for path in files if not is_video(path))
+
+
+def first_after(files: Sequence[str], path: str) -> int | None:
+    """Where in ``files``, which are in play order, the first one that plays after ``path`` stands."""
+    after = _path_key(path)
+    return next((index for index, file in enumerate(files) if _path_key(file) > after), None)
 
 
 def run_starts(queue: Sequence[str]) -> tuple[int, ...]:

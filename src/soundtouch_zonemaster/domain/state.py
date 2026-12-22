@@ -14,6 +14,8 @@ the house database's preference table.
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from .playorder import first_after, is_video
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -51,11 +53,18 @@ class Place:
         into a different chapter is not a place anybody left. An index past the end, or no files at
         all, is no place, and the channel starts from the beginning.
 
+        A VIDEO that is not among the files is one a directory channel leaves out, and its old index
+        counted the videos beside it: the channel goes on with the first file that plays after it,
+        from its start, or from the beginning when none does.
+
         A place with no name is trusted by its index, which is all a place written before names
         were kept has to go on.
         """
         if self.file is not None and self.file in files:
             return Place(track=files.index(self.file), seconds=self.seconds, file=self.file)
+        if self.file is not None and is_video(self.file):
+            after = first_after(files, self.file)
+            return None if after is None else Place(track=after, seconds=0.0, file=files[after])
         if not 0 <= self.track < len(files):
             return None
         if self.file is None:

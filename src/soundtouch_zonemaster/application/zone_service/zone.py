@@ -804,10 +804,12 @@ class ZoneReconcile(VolumeGuard):
         if not channel.mpd_directory:
             await mpd.play_entry(channel.mpd_entry, place=self._where_to_come_back_to(channel.number), end=channel.end)
             return
-        # No videos: MPD lists one beside its album for its sound track (rank 178).
-        files = play_order(without_videos(await mpd.files_under(channel.mpd_directory)))
+        listed = await mpd.files_under(channel.mpd_directory)
+        # No videos: MPD lists one beside its album for its sound track.
+        files = play_order(without_videos(listed))
         if not files:
-            self.log("mpd", f"channel {channel.number}: {_what_it_plays(channel)} holds no files mpd can play")
+            holds = f"only video files ({len(listed)}), which are not played" if listed else "no files mpd can play"
+            self.log("mpd", f"channel {channel.number}: {_what_it_plays(channel)} holds {holds}")
         place = self._where_to_come_back_to(channel.number, files=files)
         await mpd.play_files(files, place=place, end=channel.end)
 
