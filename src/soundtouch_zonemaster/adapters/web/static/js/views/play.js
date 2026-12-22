@@ -38,12 +38,17 @@ const ENDS_A_PAUSE = new Set(["playing", "waiting", "stepped"]);
 // Those of a step that put the house on another number.
 const MOVES_ON = new Set(["playing", "waiting"]);
 
+// Those that say the house was stopped since: what an answer before them said of it is over.
+const STOPS_THE_HOUSE = new Set(["stopped", "switched_off"]);
+
 // The house on and going on, with ``asking`` the number it is asked for, if a play names one.
-function goesOn(asking, fields = { house_on: true, paused: false }) {
+// ``earlier`` is the play answered before this one that no status had shown yet (``takeBack``).
+function goesOn(asking, fields = { house_on: true, paused: false }, earlier = null) {
   const before = houseSaid()?.now.number ?? null;
   return wish(PLAY, {
     asking,
     fields,
+    earlier,
     show: (status) => ({ ...status, ...fields, ...(asking ? { asking } : {}) }),
     // A status that does not name a field says it is false: an older house sends no ``paused``. Another
     // number than before counts as well: somebody has dialled since, and that is what plays.
@@ -56,8 +61,18 @@ function goesOn(asking, fields = { house_on: true, paused: false }) {
 export function play(number, name) {
   if (beingAsked(number)) return;
   changes += 1;
-  const wanted = goesOn(number);
+  const open = openWish(PLAY);
+  const wanted = goesOn(number, undefined, open?.answeredAt === null ? open.earlier : open);
   dial({ name, asking: t("play.asking", { name }), ask: (boundS) => api.play(number, boundS), wanted });
+}
+
+// A play that came to nothing changed nothing: what the answer before it said of the house holds
+// again, unless a status has shown it meanwhile.
+function takeBack(wanted) {
+  if (openWish(PLAY) !== wanted) return; // a later press has replaced it
+  const { earlier } = wanted;
+  if (earlier && !earlier.agrees(houseSaid())) granted(goesOn(earlier.asking, earlier.fields));
+  else drop(wanted);
 }
 
 const stepKey = (steps) => `step/${steps}`;
@@ -69,8 +84,9 @@ export const stepping = (steps) => openWish(stepKey(steps)) !== null;
 // A play still being asked is overtaken by it in the house. One answered already is not said to have
 // failed before the step is answered: the step may be why no status names its number.
 export async function step(steps) {
+  const asked = openWish(PLAY);
+  if (asked?.asking && asked.answeredAt === null) takeBack(asked);
   const open = openWish(PLAY);
-  if (open?.asking && open.answeredAt === null) drop(open);
   hold(open);
   stepped += 1;
   const taken = wish(stepKey(steps), {});
@@ -98,7 +114,7 @@ async function dial({ name, asking, ask, wanted }) {
     if (changesSoFar === changes) houseAnswered(answer, wanted, { paused, overtaken: steppedSoFar !== stepped });
     tell = () => say(outcomeText(answer, name));
   } catch (error) {
-    if (wanted) drop(wanted);
+    if (wanted) takeBack(wanted);
     tell = () => sayFailure(error);
   }
   if (newest !== mine) return;
@@ -123,7 +139,7 @@ function houseAnswered(answer, wanted, { paused, overtaken }) {
   const movedOn = wanted === null && MOVES_ON.has(answer.outcome);
   const playing = answer.outcome === "playing" && wanted !== null && !overtaken ? answer.number : null;
   if (!playing && !movedOn && Object.keys(fields).length === 0) {
-    if (wanted) drop(wanted);
+    if (wanted) (STOPS_THE_HOUSE.has(answer.outcome) ? drop : takeBack)(wanted);
     return;
   }
   const number = playing ?? (movedOn ? null : (before?.asking ?? null));

@@ -2702,6 +2702,37 @@ for (const mode of ["immediate", "spinner"]) {
     };
   }
 
+  // ---- what an answer said of the house stands through the next play ----
+
+  // The house is off on 11. Play 12 switches it on; then 13, before any status, comes to ``second``.
+  const playAfterPlay = (second, { between = () => {}, step = false } = {}) => async () => {
+    await begin({ ...roomsZone(), house_on: false }, { number: "11", name: "Eleven" });
+    const held = heldAnswers();
+    const look = () => [houseLook().main[0], roomLook(0).house[0]];
+    play("12", "Twelve");
+    await settled();
+    await held.at(0, played("playing", { number: "12", name: "Twelve", switched_on: true }));
+    const seen = [look()];
+    play("13", "Thirteen");
+    await settled();
+    await between();
+    if (step) {
+      regions.app.byClass("step")[1].click();
+      await settled();
+      await held.at(2, played("nobody", { number: "12", name: null }));
+    } else await held.at(1, second);
+    return [...seen, look()];
+  };
+  scenarios[`playAfterPlay/noAudio/${mode}`] = playAfterPlay(played("no_audio", { number: "13", name: "Thirteen" }));
+  scenarios[`playAfterPlay/refused/${mode}`] = playAfterPlay(new Refusal(503, "busy"));
+  scenarios[`playAfterPlay/step/${mode}`] = playAfterPlay(null, { step: true });
+  scenarios[`playAfterPlay/switchedOff/${mode}`] = playAfterPlay(played("switched_off", { number: "13", name: "Thirteen" }));
+  // The house has reported 12 and somebody's 14 by the time 13 is answered: neither is asked for any more.
+  scenarios[`playAfterPlay/reported/${mode}`] = async () => {
+    const between = () => read(roomsZone(), { number: "14", name: "Fourteen" });
+    await playAfterPlay(played("no_audio", { number: "13", name: "Thirteen" }), { between })();
+    return houseLook().label;
+  };
 }
 
 // Scenarios that start the language themselves.

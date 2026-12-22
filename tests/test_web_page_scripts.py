@@ -1335,3 +1335,15 @@ def test_a_press_due_while_the_house_is_being_asked_gets_a_read_of_its_own(
 ) -> None:
     """The read under way tells of a moment before that press's time was up."""
     assert _run(tmp_path, f"dueWhileLooking/{end}/{mode}") == {"older": "", "reads": 2, "own": own}
+
+
+@pytest.mark.parametrize("second", ["noAudio", "refused", "step"])
+def test_a_play_that_comes_to_nothing_leaves_what_the_one_before_did(tmp_path: Path, second: str) -> None:
+    """The first switched the house on, and no status says so yet."""
+    on = ["pause", "1 speaker in multiroom"]
+    assert _run(tmp_path, f"playAfterPlay/{second}/immediate") == [on, on]
+
+
+def test_a_play_answered_with_the_house_switched_off_ends_what_the_one_before_did(tmp_path: Path) -> None:
+    assert _run(tmp_path / "off", "playAfterPlay/switchedOff/immediate")[1] == ["play", "The house is off"]
+    assert _run(tmp_path / "reported", "playAfterPlay/reported/immediate") == "Now playing"
