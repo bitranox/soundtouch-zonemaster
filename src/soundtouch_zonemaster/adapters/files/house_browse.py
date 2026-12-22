@@ -13,15 +13,15 @@ from sqlalchemy import and_, func, select
 
 from ...domain.browse import Facet, SearchHit, ShelfFilter, ShelfPage, ShelfRow, ShelfSummary, fold
 from ...domain.channellist import reserved_for_the_library
-from ...domain.library import SHORT_RANKS, LibraryStation, Shelf, ShelfKind, StationStatus, library_number_text
-from .house_library import active_station, on_a_style_shelf, resolve, standing_on
+from ...domain.library import SHORT_RANKS, Shelf, ShelfKind, library_number_text, stored_station_name
+from .house_library import active_station, library_station, on_a_style_shelf, resolve, standing_on
 from .house_schema import COUNTRY_NUMBER, LIBRARY_NUMBER, STATION, STATION_STYLE, STYLE
 
 if TYPE_CHECKING:
     from sqlalchemy import ColumnElement
     from sqlalchemy.engine import Connection, RowMapping
 
-    from ...domain.library import ShelfOrder
+    from ...domain.library import LibraryStation, ShelfOrder
     from .house_library import Standing
 
 __all__ = ["ShelfWindow", "library_shelves", "search_library", "shelf_page"]
@@ -141,8 +141,9 @@ def search_library(connection: Connection, folded: str, *, limit: int, order: Sh
     result = connection.execute(query)
     try:
         for row in result.mappings():
-            if folded in fold(str(row["name"])):
-                stations.append(_station(row))
+            # Searched as it is shown: a newline stored in a name is a space to whoever reads it.
+            if folded in fold(stored_station_name(str(row["name"]), station_id=str(row["id"]))):
+                stations.append(library_station(row))
                 if len(stations) == limit:
                     break
     finally:
@@ -194,17 +195,8 @@ def _facets(connection: Connection, standing: Standing, shelf: Shelf) -> tuple[F
 
 def _row(found: RowMapping, shelf: Shelf, *, place: int, ranked: bool) -> ShelfRow:
     short = library_number_text(shelf, place + 1) if ranked and place < SHORT_RANKS else None
-    return ShelfRow(number=library_number_text(shelf, int(found["rank_index"])), short=short, station=_station(found))
-
-
-def _station(found: RowMapping) -> LibraryStation:
-    return LibraryStation(
-        id=str(found["id"]),
-        name=str(found["name"]),
-        url=str(found["url"]),
-        country=str(found["country"]),
-        status=StationStatus(str(found["status"])),
-    )
+    number = library_number_text(shelf, int(found["rank_index"]))
+    return ShelfRow(number=number, short=short, station=library_station(found))
 
 
 def _hits(connection: Connection, stations: list[LibraryStation]) -> tuple[SearchHit, ...]:

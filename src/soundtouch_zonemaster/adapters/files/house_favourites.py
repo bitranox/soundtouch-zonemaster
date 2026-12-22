@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import and_, delete, func, insert, select
 
 from ...domain.favourites import MAX_FAVOURITES, Favourite, FavouriteRefusal, FavouriteRefusedError, FavouriteRow
-from ...domain.library import Shelf, ShelfKind, StationStatus, library_number_text
+from ...domain.library import Shelf, ShelfKind, StationStatus, library_number_text, stored_station_name
 from .house_schema import FAVOURITE, LIBRARY_NUMBER, STATION
 
 if TYPE_CHECKING:
@@ -102,10 +102,10 @@ def _is(favourite: Favourite) -> tuple[ColumnElement[bool], ...]:
 
 def _row(found: RowMapping) -> FavouriteRow:
     shelf = Shelf(kind=ShelfKind(str(found["shelf_kind"])), key=str(found["shelf_key"]))
-    name = found["name"]
+    station_id, name = str(found["station"]), found["name"]
     return FavouriteRow(
-        favourite=Favourite(station=str(found["station"]), shelf=shelf),
+        favourite=Favourite(station=station_id, shelf=shelf),
         number=library_number_text(shelf, int(found["rank_index"])),
-        name="" if name is None else str(name),
+        name="" if name is None else stored_station_name(str(name), station_id=station_id),
         active=found["status"] == StationStatus.ACTIVE.value,
     )

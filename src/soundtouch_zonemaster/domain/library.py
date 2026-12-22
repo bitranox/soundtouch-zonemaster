@@ -62,9 +62,11 @@ __all__ = [
     "library_number_text",
     "on_style_shelf",
     "parse_library_number",
+    "printable_station_name",
     "reserved_for_the_library",
     "seconds_until_minute",
     "shelf_sort_key",
+    "stored_station_name",
     "update_minute_for",
 ]
 
@@ -117,6 +119,10 @@ MAX_VOTES: Final = 2**31 - 1
 The house store keeps votes in a 32-bit integer column on PostgreSQL (64-bit on SQLite), so the
 narrower one bounds both: a line past it is a bad line of the data repo, and a floor past it is a
 setting refused by name, rather than a value the database refuses in the middle of an update."""
+
+_CONTROL_RUN: Final = re.compile(r" *[\x00-\x1f\x7f-\x9f\u2028\u2029][ \x00-\x1f\x7f-\x9f\u2028\u2029]*")
+"""Control characters (Unicode ``Cc``: C0, DEL and C1) and the two Unicode line separators, with the
+spaces around them."""
 
 _MINUTES_A_DAY: Final = 24 * 60
 _A_DAY: Final = timedelta(days=1)
@@ -306,6 +312,30 @@ def house_countries_without_number(
     Its stations still stand on the style shelves; it has no country shelf.
     """
     return tuple(country for country in house_countries if country not in numbering)
+
+
+def printable_station_name(text: str) -> str:
+    """``text`` with every run of control characters as one space, and none at the ends such a run made.
+
+    A station's name is printed in the service's log and on a terminal, where an escape sequence would
+    act on the terminal and a newline would forge a log line. A name without a control character is
+    returned exactly as written; one of nothing else comes back empty, and the caller decides what
+    that means: a bad line to the reader of the data repo, :func:`stored_station_name` to a stored row.
+    """
+    if _CONTROL_RUN.search(text) is None:
+        return text
+    return _CONTROL_RUN.sub(" ", text).strip(" ")
+
+
+def stored_station_name(text: str, *, station_id: str) -> str:
+    """The name a stored station row is shown and logged by, whatever the row holds.
+
+    A database can hold names written before the reader of the data repo mended them, and only a new
+    commit of that repo replaces the rows. A name of nothing but control characters is shown as the
+    station's id: it still says which station is meant, in every language the page has, and an empty
+    one would read as a favourite whose station has left the library.
+    """
+    return printable_station_name(text) or station_id
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

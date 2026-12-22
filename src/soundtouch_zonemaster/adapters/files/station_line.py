@@ -13,7 +13,8 @@ format this reader does not know is refused with ``StyleFormatError`` rather tha
 were this one: a change of shape bumps it, an added field does not.
 
 **Names.** A station's name is printed in the service's log and on a terminal, so a control character
-in one is read as a space (``_printable_name``): an escape sequence would act on the terminal and a
+in one is read as a space (``domain/library.printable_station_name``, the rule every reader of a
+stored row goes by too): an escape sequence would act on the terminal and a
 newline would forge a log line. It is mended rather than refused because real stations carry tabs
 and newlines in their names, and because the curator reads its own earlier lines back and stops at
 one it cannot read.
@@ -28,7 +29,6 @@ curator leaves a homepage or favicon on a home-network host empty when it writes
 rule still reads.
 """
 
-import re
 from datetime import date
 from typing import TYPE_CHECKING, Annotated, Final, Self, cast
 
@@ -44,7 +44,7 @@ from ...domain.addresses import (
     names_an_invalid_dns_host,
 )
 from ...domain.enums import Codec
-from ...domain.library import MAX_VOTES, StationStatus
+from ...domain.library import MAX_VOTES, StationStatus, printable_station_name
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -80,10 +80,6 @@ _LENIENT: Final = "lenient"
 
 _MAX_ADDRESS: Final = 2048
 
-_CONTROL_RUN: Final = re.compile(r" *[\x00-\x1f\x7f-\x9f\u2028\u2029][ \x00-\x1f\x7f-\x9f\u2028\u2029]*")
-"""Control characters (Unicode ``Cc``: C0, DEL and C1) and the two Unicode line separators, with the
-spaces around them."""
-
 
 class StyleFormatError(Exception):
     """``styles.json`` is in a format this reader does not know.
@@ -103,13 +99,8 @@ class StyleFormatError(Exception):
 
 
 def _printable_name(value: str) -> str:
-    """``value`` with every run of control characters as one space, and none at the ends such a run made.
-
-    A name without one is returned exactly as written, so a line nobody has to mend stays the same bytes.
-    """
-    if _CONTROL_RUN.search(value) is None:
-        return value
-    mended = _CONTROL_RUN.sub(" ", value).strip(" ")
+    """``value`` as it may be printed, or a refusal when nothing of it can be."""
+    mended = printable_station_name(value)
     if not mended:
         message = "holds nothing but control characters"
         raise ValueError(message)
@@ -143,7 +134,7 @@ SlotId = Annotated[str, StringConstraints(pattern=r"^[1-6][1-6]$")]
 CountryCode = Annotated[str, StringConstraints(pattern=r"^[A-Z]{2}$")]
 StationId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")]
 StationName = Annotated[str, StringConstraints(min_length=1, max_length=200), AfterValidator(_printable_name)]
-"""A station's name as it may be printed: control characters read as a space (``_printable_name``)."""
+"""A station's name as it may be printed: control characters read as a space."""
 StreamAddress = Annotated[str, StringConstraints(max_length=_MAX_ADDRESS), AfterValidator(_stream_address)]
 """An address the house fetches: http or https, to a host that is not a literal non-public address."""
 WebAddress = Annotated[str, StringConstraints(max_length=_MAX_ADDRESS), AfterValidator(_web_address)]

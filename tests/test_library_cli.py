@@ -304,7 +304,9 @@ def test_the_human_lines(
 
 _HOSTILE_NAME = "Rock \x1b]0;x\x07\x1b[2J FM"
 """A name that sets a terminal's title and clears its screen when written raw: the data repo is
-an outside boundary. A style keeps such a name; a station's is cleaned when a library is loaded."""
+an outside boundary. A style keeps such a name; a station's is cleaned when a library is loaded, and
+again when a stored one is read."""
+_HOSTILE_NAME_AS_READ = "Rock ]0;x [2J FM"
 
 
 def _with_a_hostile_name(tmp_path: Path) -> str:
@@ -329,22 +331,22 @@ def _with_a_hostile_name(tmp_path: Path) -> str:
     return database
 
 
-def test_the_human_line_escapes_control_characters_in_a_station_name(
+def test_the_human_line_shows_a_stored_station_name_without_its_control_characters(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
 ) -> None:
     database = _with_a_hostile_name(tmp_path)
     assert _run(monkeypatch, "--database", database, "library", "show", "2111") == 0
     out = capsys.readouterr().out
     assert not any(ord(character) < 0x20 or 0x7F <= ord(character) < 0xA0 for character in out.rstrip("\n"))
-    assert "plays Rock \\x1b]0;x\\x07\\x1b[2J FM (AT)" in out
+    assert f"plays {_HOSTILE_NAME_AS_READ} (AT)" in out
 
 
-def test_the_json_envelope_keeps_a_station_name_as_the_library_holds_it(
+def test_the_json_envelope_names_a_station_as_the_human_line_does(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
 ) -> None:
     database = _with_a_hostile_name(tmp_path)
     assert _run(monkeypatch, "--json", "--database", database, "library", "show", "2111") == 0
-    assert _envelope(capsys)["data"]["pick"]["station"]["name"] == _HOSTILE_NAME
+    assert _envelope(capsys)["data"]["pick"]["station"]["name"] == _HOSTILE_NAME_AS_READ
 
 
 def test_a_library_verb_on_a_missing_database_creates_nothing(

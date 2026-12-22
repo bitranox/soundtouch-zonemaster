@@ -7417,16 +7417,26 @@ async def test_a_shelf_station_with_no_address_the_house_can_play_is_said_and_pa
             assert any("library 21112 Station 2 has no address the house can play either" in line for line in logs)
 
 
-async def test_a_station_name_with_control_characters_reaches_no_log_line_raw(world: World, tmp_path: Path) -> None:
+@pytest.mark.parametrize("stored_raw", [False, True], ids=["in the archive", "in the database already"])
+async def test_a_station_name_with_control_characters_reaches_no_log_line_raw(
+    world: World, tmp_path: Path, *, stored_raw: bool
+) -> None:
     """The dial names the station it passed over and the one it plays; both names come from the data
     repo, so an escape sequence in one must not reach the terminal showing the journal, and a newline
-    must not forge a line."""
+    must not forge a line. A database loaded before names were mended holds them raw."""
     options = _options(world, tmp_path, dial_window_s=0.5)
     logs: list[str] = []
     with serve_stations() as stations:
         silent, plays = _rock(stations, "/html", "/mp3")
-        named = [replace(silent, name="Quiet \x1b[31mRed FM"), replace(plays, name="Loud FM\nzone: every box left")]
-        _with_library(options, tmp_path, named)
+        named = {silent.id: "Quiet \x1b[31mRed FM", plays.id: "Loud FM\nzone: every box left"}
+        if stored_raw:
+            _with_library(options, tmp_path, [silent, plays])
+            with contextlib.closing(sqlite3.connect(options.database)) as raw, raw:
+                raw.executemany(
+                    "UPDATE station SET name = ? WHERE id = ?", [(name, id_) for id_, name in named.items()]
+                )
+        else:
+            _with_library(options, tmp_path, [replace(line, name=named[line.id]) for line in (silent, plays)])
         async with _running(options, logs, ports=_library_ports()) as service:
             await _both_wake(world)
             await _dial(world, "2111")

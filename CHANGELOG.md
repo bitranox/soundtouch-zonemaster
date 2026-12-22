@@ -126,10 +126,11 @@ All notable changes to this project are documented here. The format follows
 - A request to the web page that changes something is refused with 403 when the browser names another
   site as its origin, the favourites included, and a `POST` is taken only as `application/json`. A
   web site opened in a browser in the house can press none of the page's buttons.
-- A control character in a library station's name is read as a space when the library is loaded, and a
-  station whose address holds one is refused. Written to the log as it was, an escape sequence in a
-  name acted on the terminal showing the log, and a newline made a line of its own. Names already in
-  the house database are cleaned by the next update that brings a new library.
+- A control character in a library station's name is read as a space, when the library is loaded and
+  when a name already in the house database is read, and a station whose address holds one is refused
+  when the library is loaded. Written to the log as it was, an escape sequence in a name acted on the
+  terminal showing the log, and a newline made a line of its own. A stored name of nothing but control
+  characters is shown as the station's id.
 
 ## [0.7.2] - 2026-12-16
 

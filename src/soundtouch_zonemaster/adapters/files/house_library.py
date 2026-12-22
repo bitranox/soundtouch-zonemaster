@@ -46,6 +46,7 @@ from ...domain.library import (
     is_short_rank,
     library_number_text,
     parse_library_number,
+    stored_station_name,
 )
 from .house_schema import COUNTRY_NUMBER, LIBRARY_META, LIBRARY_NUMBER, STATION, STATION_STYLE, STYLE
 from .station_archive import ArchiveError, BadLine, SkippedMember, StationLine, library_lines, styles_of
@@ -64,6 +65,7 @@ __all__ = [
     "Standing",
     "active_station",
     "candidates",
+    "library_station",
     "on_a_style_shelf",
     "replace_library",
     "resolve",
@@ -510,16 +512,23 @@ def _position(connection: Connection, standing: Standing, ordered_by: _Order, st
     return None if found is None else int(found) - 1
 
 
+def library_station(found: RowMapping) -> LibraryStation:
+    """The station row ``found`` as the record every reader of the library hands on, its name printable."""
+    station_id = str(found["id"])
+    return LibraryStation(
+        id=station_id,
+        name=stored_station_name(str(found["name"]), station_id=station_id),
+        url=str(found["url"]),
+        country=str(found["country"]),
+        status=StationStatus(str(found["status"])),
+    )
+
+
 def _pick(
     found: RowMapping, shelf: Shelf, *, dialled: str | None, why: PickReason, rank_index: int | None = None
 ) -> LibraryPick:
     """A pick of the row ``found``; its permanent number is its rank on ``shelf``, and ``dialled`` defaults to it."""
     permanent = library_number_text(shelf, int(found["rank_index"]) if rank_index is None else rank_index)
-    station = LibraryStation(
-        id=str(found["id"]),
-        name=str(found["name"]),
-        url=str(found["url"]),
-        country=str(found["country"]),
-        status=StationStatus(str(found["status"])),
+    return LibraryPick(
+        dialled=dialled or permanent, shelf=shelf, station=library_station(found), permanent=permanent, why=why
     )
-    return LibraryPick(dialled=dialled or permanent, shelf=shelf, station=station, permanent=permanent, why=why)
