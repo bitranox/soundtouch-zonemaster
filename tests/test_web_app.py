@@ -12,7 +12,14 @@ from lib_cli_exit_tools import SigIntInterrupt, SigTermInterrupt
 
 from soundtouch_zonemaster import __init__conf__
 from soundtouch_zonemaster.adapters.web.app import build_app
-from soundtouch_zonemaster.adapters.web.budget import MAX_PEERS, VOLUME_BURST, VOLUME_PER_S, PeerBudgets
+from soundtouch_zonemaster.adapters.web.budget import (
+    HOUSE_UP_BURST,
+    HOUSE_UP_PER_S,
+    MAX_PEERS,
+    VOLUME_BURST,
+    VOLUME_PER_S,
+    PeerBudgets,
+)
 from soundtouch_zonemaster.adapters.web.guard import MAX_BODY_BYTES
 from soundtouch_zonemaster.adapters.web.lines import MAX_REFUSED_PEERS, OncePer
 from soundtouch_zonemaster.adapters.web.models import status_json
@@ -649,18 +656,32 @@ def test_one_browser_over_the_rate_is_refused_while_another_is_not() -> None:
     assert not budgets.spend("192.0.2.5", MAX_PAGE_STEP), "the flooding one is still busy"
 
 
-def test_the_budgets_track_no_more_than_max_peers_and_keep_the_recently_active_one() -> None:
-    """Memory stays bounded however many addresses ask; the least recently seen spent bucket goes first."""
+def _spend_to_nothing(budgets: PeerBudgets, peer: str) -> None:
+    """Empty ``peer``'s bucket by steps down, which leave the house's bucket alone."""
+    for _ in range(int(VOLUME_BURST)):
+        budgets.spend(peer, -1)
+
+
+def _steps_down_left(budgets: PeerBudgets, peer: str) -> int:
+    """How many steps down ``peer`` may still take now (each costs 1)."""
+    taken = 0
+    while budgets.spend(peer, -1):
+        taken += 1
+    return taken
+
+
+def test_the_budgets_track_no_more_than_max_peers_and_push_out_the_least_recently_seen() -> None:
+    """Memory stays bounded however many addresses ask; the least recently seen bucket goes first."""
     clock = _Clock()
     budgets = PeerBudgets(clock=clock)
     for n in range(MAX_PEERS):
-        budgets.spend(f"peer{n}", int(VOLUME_BURST))  # each one spent to nothing
-    assert not budgets.spend("peer0", 1), "peer0, spent, asks again and is now the most recently seen"
-    budgets.spend("newcomer", int(VOLUME_BURST))
+        _spend_to_nothing(budgets, f"peer{n}")
+    clock.now += 0.25  # every one has 10 again
+    assert budgets.spend("peer0", -1), "peer0 has 9 left and is now the most recently seen"
+    assert _steps_down_left(budgets, "newcomer") == 10, "it pushed out peer1 (10 left), not peer0 (9)"
     assert len(budgets) == MAX_PEERS
-    assert not budgets.spend("peer0", 1), "the newcomer pushed out peer1, not the busy peer0"
     for n in range(MAX_PEERS, 3 * MAX_PEERS):
-        budgets.spend(f"peer{n}", int(VOLUME_BURST))
+        budgets.spend(f"peer{n}", -1)
         assert len(budgets) <= MAX_PEERS
 
 
@@ -668,14 +689,91 @@ def test_a_bucket_filled_again_is_dropped_before_a_spent_one() -> None:
     """A full bucket is what a new browser gets anyway, so dropping it first takes nothing from anyone."""
     clock = _Clock()
     budgets = PeerBudgets(clock=clock)
-    budgets.spend("peer0", int(VOLUME_BURST))  # the least recently seen, and spent
-    budgets.spend("refilled", 1)
+    _spend_to_nothing(budgets, "peer0")  # the least recently seen, and spent
+    budgets.spend("refilled", -1)
     for n in range(1, MAX_PEERS - 1):
-        budgets.spend(f"peer{n}", int(VOLUME_BURST))
-    clock.now += 0.1  # "refilled" is full again; every spent one has 4
-    budgets.spend("newcomer", 1)
+        _spend_to_nothing(budgets, f"peer{n}")
+    clock.now += 0.25  # "refilled" is full again; every spent one has 10
+    assert _steps_down_left(budgets, "newcomer") == int(VOLUME_BURST), "the full bucket went, not peer0's"
     assert len(budgets) == MAX_PEERS
-    assert not budgets.spend("peer0", MAX_PAGE_STEP), "peer0 kept its spent bucket; the full one went"
+
+
+def test_many_browsers_together_cannot_raise_the_house_past_its_own_bound() -> None:
+    """A host with many addresses (or one forcing evictions) gets a burst per address, never past the house's."""
+    clock = _Clock()
+    budgets = PeerBudgets(clock=clock)
+    admitted = 0
+    for second in range(50):  # 5 s, 40 new addresses every 0.1 s, each with a whole burst of its own
+        admitted += sum(budgets.spend(f"198.51.100.{second}-{n}", MAX_PAGE_STEP) for n in range(40))
+        clock.now += 0.1
+    raised = admitted * MAX_PAGE_STEP
+    assert raised <= HOUSE_UP_BURST + HOUSE_UP_PER_S * 5.0, f"{raised} raised in 5 s"
+
+
+def test_three_browsers_climbing_at_once_at_the_page_s_rate_all_get_through() -> None:
+    clock = _Clock()
+    budgets = PeerBudgets(clock=clock)
+    paid: list[bool] = []
+    for _ in range(40):  # 12 s
+        paid += [budgets.spend(f"192.0.2.{n}", MAX_PAGE_STEP) for n in (5, 6, 7)]
+        clock.now += PAGE_CLIMB_S
+    assert paid == [True] * 120
+
+
+def test_a_step_down_is_never_refused_by_the_house_bound() -> None:
+    """Quieter is never a shock: with the house bound spent, every browser may still turn down."""
+    clock = _Clock()
+    budgets = PeerBudgets(clock=clock)
+    for n in range(MAX_PEERS):
+        budgets.spend(f"192.0.2.{n}", MAX_PAGE_STEP)
+    assert not budgets.spend("192.0.2.200", MAX_PAGE_STEP), "the house bound is spent"
+    assert budgets.spend("192.0.2.200", -MAX_PAGE_STEP)
+    assert budgets.spend("192.0.2.0", -MAX_PAGE_STEP)
+
+
+def test_a_browser_over_its_own_rate_does_not_drain_the_house() -> None:
+    clock = _Clock()
+    budgets = PeerBudgets(clock=clock)
+    flood = [budgets.spend("192.0.2.5", MAX_PAGE_STEP) for _ in range(20)]
+    assert flood.count(True) == int(VOLUME_BURST) // MAX_PAGE_STEP
+    left = int(HOUSE_UP_BURST - VOLUME_BURST)
+    assert [budgets.spend("192.0.2.6", 1) for _ in range(left)] == [True] * left, "16 refusals took nothing"
+
+
+def test_a_step_the_house_refuses_costs_the_browser_nothing() -> None:
+    clock = _Clock()
+    budgets = PeerBudgets(clock=clock)
+    assert budgets.spend("192.0.2.7", 30), "10 left of its own, 30 of the house's"
+    assert [budgets.spend("192.0.2.6", 1) for _ in range(30)] == [True] * 30, "the house's bound spent"
+    assert not budgets.spend("192.0.2.7", MAX_PAGE_STEP), "refused by the house, not by its own bucket"
+    clock.now += 0.25  # 10 back to 192.0.2.7, 30 to the house
+    assert budgets.spend("192.0.2.7", 20), "it still had its 10, so it has 20 now"
+
+
+def test_a_bucket_pushed_out_before_it_filled_again_hands_its_level_to_the_newcomer() -> None:
+    """Forcing evictions with new addresses buys no fresh burst while the pushed-out ones are still spent."""
+    clock = _Clock()
+    budgets = PeerBudgets(clock=clock)
+    for n in range(MAX_PEERS):
+        _spend_to_nothing(budgets, f"peer{n}")
+    assert not budgets.spend("newcomer", 1), "it took the level of the spent bucket it pushed out"
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "shared"),
+    [
+        ("2001:db8:0:1::5", "2001:db8:0:1:ffff::6", True),
+        ("2001:db8:0:1::5", "2001:db8:0:2::5", False),
+        ("::ffff:192.0.2.5", "192.0.2.5", True),
+        ("192.0.2.5", "192.0.2.6", False),
+    ],
+)
+def test_an_ipv6_browser_is_one_bucket_per_64_and_a_mapped_ipv4_its_ipv4(first: str, second: str, shared: bool) -> None:
+    """A host owns a whole /64, so each of its addresses is the same browser to the budget."""
+    clock = _Clock()
+    budgets = PeerBudgets(clock=clock)
+    _spend_to_nothing(budgets, first)
+    assert budgets.spend(second, -1) is not shared
 
 
 @pytest.mark.parametrize("path", ["/api/v1/volume", "/api/v1/speakers/AABBCC0000A1/volume"])
