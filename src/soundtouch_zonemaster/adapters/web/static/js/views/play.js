@@ -24,7 +24,6 @@ const PLAY = "play";
 let newest = null;
 let stepped = 0; // counts every step: what number the house is on after one is the step's answer to say
 let speakerPresses = 0; // counts the presses on single speakers: after one, that the house is off is old news
-const ownOffs = new Set(); // the speakers' own "off"s still to be answered, for the power button's next press
 let playCount = 0; // counts every play: a later one is what the house is asked for
 let stopCount = 0; // counts every pause and power off: an older answer changes nothing after one
 
@@ -194,18 +193,19 @@ export async function allOff() {
   for (const speaker of shown) {
     const off = speakerWish(speaker, "off", "all");
     if (off && reported.has(speaker.id)) wanted.push(off);
-    else if (off) askedAlone(speaker.id, off);
+    else if (off) off.askedAlone = ask({ request: () => api.speakerPower(speaker.id, false), wanted: [off] });
   }
   // With nobody left to switch off the house changes nothing, but its pause is over all the same.
   const request = () => goingOn(api.allOff, (answer) => answer.changed || wanted.length === 0);
   const pressesSoFar = speakerPresses;
-  await ask({ request, wanted, done: "off.done", nothing: "off.nothing", stands: () => speakerPresses === pressesSoFar, beside: [...ownOffs] });
+  await ask({ request, wanted, done: "off.done", nothing: "off.nothing", stands: () => speakerPresses === pressesSoFar, beside: ownOffs() });
 }
 
-function askedAlone(id, off) {
-  const asked = ask({ request: () => api.speakerPower(id, false), wanted: [off] });
-  ownOffs.add(asked);
-  asked.then(() => ownOffs.delete(asked));
+// The speakers' own "off"s still to be answered, an earlier press of the power button's too. One that a
+// later press on its speaker has replaced says nothing of that speaker any more, so it is not among them.
+function ownOffs() {
+  const open = (lastStatus()?.speakers ?? []).map((one) => openWish(speakerKey(one.id)));
+  return open.filter((one) => one?.askedAlone && one.answeredAt === null).map((one) => one.askedAlone);
 }
 
 const allGoingOff = (speaker) => spins(speakerKey(speaker.id), "all");
@@ -219,7 +219,7 @@ export const housePowerSpins = (status) => Boolean(status?.speakers.some(allGoin
 // its speakers show as on again. A press with words ends what is still being asked, so that one's
 // "Asking ..." goes with the press: the answer that would replace it may never be said. Without words,
 // ``wanted`` is one speaker's and is settled as a press on that speaker is. ``beside`` are such askings
-// of the same press: what one of them changed counts, and one refused says so itself, before the house's
+// that are still out: what one of them changed counts, and one refused says so itself, before the house's
 // answer or after it, but not over a later play still being asked. So the answer is said only once all of
 // them are in, and not at all over a refusal: that speaker may still come on.
 // Gives what the house changed, null for a refusal.

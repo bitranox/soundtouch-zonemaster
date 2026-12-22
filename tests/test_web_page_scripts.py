@@ -1343,6 +1343,21 @@ def test_a_second_press_of_the_power_button_does_not_hide_a_speaker_that_refused
     assert notices == ["", "", BUSY if order == "refusedFirst" else "", BUSY]
 
 
+@pytest.mark.parametrize(
+    ("order", "said"), [("oldRefused", ALL_OFF), ("oldTaken", NOTHING_TO_SWITCH_OFF), ("newRefused", BUSY)]
+)
+def test_an_off_that_a_later_press_replaced_does_not_count(tmp_path: Path, order: str, said: str) -> None:
+    """Room2 is asked off, tapped on again and asked off once more: only the second "off" says what became of it."""
+    assert _run(tmp_path, f"offAnswered/replaced/{order}/immediate")["notices"][-1] == said
+
+
+def test_an_off_answered_before_a_second_press_of_the_power_button_is_not_its_doing(tmp_path: Path) -> None:
+    """The first press has switched Room2 off; the second one finds nobody and says so."""
+    notices = _run(tmp_path, "offAnswered/powerAfterOwn/immediate")["notices"]
+    assert notices[1] == ALL_OFF
+    assert notices[-1] == NOTHING_TO_SWITCH_OFF
+
+
 @MODES
 def test_a_speaker_s_refusal_to_go_off_does_not_hide_that_a_later_play_is_asked(tmp_path: Path, mode: str) -> None:
     asking = "Asking Twelve ..."

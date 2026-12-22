@@ -2643,7 +2643,7 @@ for (const mode of ["immediate", "spinner"]) {
     scenarios[`offAnswered/oneOfTwo/${changed}/${mode}`] = offAnswered([1, 2], two);
   }
   scenarios[`offAnswered/laterPlay/${mode}`] = offAnswered([1], [HOUSE_OFF, ["play"], [1, OWN_OFF.taken]]);
-  const { refused, taken } = OWN_OFF;
+  const { refused, taken, nothing } = OWN_OFF;
   // Room3 is tapped while Room2's own "off" is still out, and refuses.
   scenarios[`offAnswered/otherTapped/${mode}`] = offAnswered([1], [HOUSE_OFF, ["tap", 2], [2, refused], [1, taken]]);
   // The same Room2 is tapped on again before its "off" is answered.
@@ -2654,6 +2654,14 @@ for (const mode of ["immediate", "spinner"]) {
   for (const [name, order] of Object.entries({ refusedFirst: [[1, refused], ["house", { changed: false }]], refusedLast: [["house", { changed: false }], [1, refused]] })) {
     scenarios[`offAnswered/powerAgain/${name}/${mode}`] = offAnswered([1], [HOUSE_OFF, ["power"], ...order]);
   }
+  // Room2 is tapped on again behind the first press, so the second one asks it once more: the first "off"
+  // is answered with ``old`` and the second with ``own``.
+  for (const [name, [old, own, changed]] of Object.entries({ oldRefused: [refused, taken, true], oldTaken: [taken, nothing, false], newRefused: [taken, refused, true] })) {
+    const again = [HOUSE_OFF, ["tap", 1], ["power"], [1, old]];
+    scenarios[`offAnswered/replaced/${name}/${mode}`] = offAnswered([1], [...again, [1, taken], [1, own], ["house", { changed }]]);
+  }
+  // Room2's own "off" is answered and no status has shown it yet when the power button is pressed again.
+  scenarios[`offAnswered/powerAfterOwn/${mode}`] = offAnswered([1], [HOUSE_OFF, [1, taken], ["power"], ["house", { changed: false }]]);
   scenarios[`offAnswered/refusedBehindPlay/${mode}`] = offAnswered([1], [HOUSE_OFF, ["play"], [1, refused]]);
   // A play is still being asked when the power button or a pause ends it, and a speaker is tapped after
   // that: Room3 sleeps, so its tap ends a pause; Room1 is in multiroom and goes off.
