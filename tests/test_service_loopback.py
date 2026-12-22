@@ -86,7 +86,7 @@ from soundtouch_zonemaster.application.zone_service.constants import (
 from soundtouch_zonemaster.application.zone_service.page import MAX_PAGE_DIALS, PAGE_READ_BOUND_S
 from soundtouch_zonemaster.application.zone_service.service import ZoneService
 from soundtouch_zonemaster.application.zone_service.speakers import PAGE_ASK_BOUND_S
-from soundtouch_zonemaster.application.zone_service.zone import STAND_DOWN_SAVE_S
+from soundtouch_zonemaster.application.zone_service.zone import POWER_ON_CHECK_S, STAND_DOWN_SAVE_S
 from soundtouch_zonemaster.composition import build_production, hold_the_zone, open_house_store
 from soundtouch_zonemaster.domain.browse import (
     PlayAnswer,
@@ -9639,6 +9639,26 @@ async def test_a_speaker_that_does_not_come_on_is_said_once_with_who_asked(world
     said = [line for line in logs if "did not come on" in line]
     assert len(said) == 1
     assert f"Bose Studio did not come on after {PEER} switched it on" in said[0]
+
+
+async def test_a_speaker_switched_off_before_its_on_check_is_not_said_to_have_failed(
+    world: World, tmp_path: Path
+) -> None:
+    """Backlog rank 298: on, joined, then off from the page inside the check's window.
+
+    The check read only that the box sleeps when its time came, so the off in between read as an
+    on that never happened (seen live: on 21:38:04, off 21:38:08, 'did not come on' 21:38:12).
+    """
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "the studio answered that it is in standby")
+        assert await service.speaker_power(STUDIO_ID, on=True, asked_by=PEER)
+        await eventually(lambda: len(joins(world.studio)) == 1, "it came on and was taken into the zone")
+        assert await service.speaker_power(STUDIO_ID, on=False, asked_by=PEER)
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "it went to standby and said so")
+        await asyncio.sleep(POWER_ON_CHECK_S + 1.0)
+    assert not any("did not come on" in line for line in logs)
 
 
 async def test_a_speaker_put_on_its_own_from_the_page_leaves_the_zone_and_comes_back_in(

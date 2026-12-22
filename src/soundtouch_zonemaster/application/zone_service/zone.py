@@ -1157,6 +1157,7 @@ class ZoneReconcile(VolumeGuard):
         if await self._release_from_the_zone(speaker, said="was switched off from the page"):
             return True
         await self.ports.press_key(speaker.ip, BoxKey.POWER)
+        self._stop_watching_it_come_on(speaker.device_id)
         self.policy.pressed_off(speaker.device_id, at=time.time())
         return True
 
@@ -1172,6 +1173,7 @@ class ZoneReconcile(VolumeGuard):
             if address is None or master is None:
                 return False
             self.policy.switched_off(speaker.device_id)
+            self._stop_watching_it_come_on(speaker.device_id)
             await master.release(address)
         self.log("zone", f"{speaker.name} {said}; released it")
         return True
@@ -1184,9 +1186,23 @@ class ZoneReconcile(VolumeGuard):
             if self.policy.is_asleep(speaker.device_id):
                 self.log("page", f"page: {speaker.name} did not come on after {asked_by} switched it on")
 
+        self._stop_watching_it_come_on(speaker.device_id)
         task = asyncio.create_task(check(), name=f"power on {speaker.device_id}")
         self._starting.add(task)
+        self._power_on_watches[speaker.device_id] = task
         task.add_done_callback(self._starting.discard)
+        task.add_done_callback(lambda done: self._forget_the_watch(speaker.device_id, done))
+
+    def _stop_watching_it_come_on(self, device_id: str) -> None:
+        """A box the house switches off again sleeps for that reason: its on-check has nothing to say (rank 298)."""
+        watch = self._power_on_watches.pop(device_id, None)
+        if watch is not None:
+            watch.cancel()
+
+    def _forget_the_watch(self, device_id: str, done: asyncio.Task[None]) -> None:
+        """Drop a finished check, unless a newer one for the same box has taken its place."""
+        if self._power_on_watches.get(device_id) is done:
+            del self._power_on_watches[device_id]
 
 
 def _what_it_plays(channel: Channel) -> str:

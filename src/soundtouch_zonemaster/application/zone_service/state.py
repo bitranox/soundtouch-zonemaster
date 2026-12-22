@@ -340,6 +340,11 @@ class ServiceState:
 
         POWER toggles: two requests for one box that both read standby before either pressed would
         press twice and leave it off. One entry per listed box, so it stays as small as the house."""
+        self._power_on_watches: dict[str, asyncio.Task[None]] = {}
+        """The page's check, per box it switched on, that the box really came on.
+
+        Cancelled when the house switches the box off again inside the check's window: the box
+        then sleeps for a reason, and the check would read it as an on that never happened."""
         self._page_dials: set[asyncio.Task[object]] = set()
         """The plays and steps the web page has under way, counted so that it can only have a few."""
         self._page_steps = asyncio.Lock()
