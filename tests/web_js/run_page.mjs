@@ -2497,6 +2497,51 @@ for (const mode of ["immediate", "spinner"]) {
     return houseLook().label;
   };
 
+  // ---- the house switched off while a speaker is still on its way on ----
+
+  // Room2 is tapped on, then the house's power button pressed, with ``zone`` as reported. Room2's own
+  // "off" is answered with ``own``, before the house's own answer or after it.
+  const offBehindAnOn = (zone, own, ownFirst) => async () => {
+    await begin(zone);
+    const open = new Map();
+    house = (path, sent) => new Promise((resolve) => open.set(`${path} ${sent.on ?? ""}`, resolve));
+    const answer = async (request, body) => {
+      open.get(request)?.(body);
+      await settled();
+      return said();
+    };
+    await tapTile(1);
+    await answer("/api/v1/speakers/AABBCC0000A2/power true", { changed: true });
+    passTime(1000);
+    regions.app.byClass("power")[0].click();
+    await settled();
+    const requests = askedFor();
+    const answered = [
+      ["/api/v1/speakers/AABBCC0000A2/power false", own],
+      ["/api/v1/off ", { changed: zone.speakers[0].power === "on" }],
+    ];
+    const notices = [];
+    for (const [request, body] of ownFirst ? answered : answered.reverse()) notices.push(await answer(request, body));
+    return { asked: requests, notices };
+  };
+  for (const [name, own] of Object.entries({ taken: { changed: true }, nothing: { changed: false }, refused: new Refusal(503, "busy") })) {
+    for (const [order, first] of Object.entries({ ownFirst: true, houseFirst: false })) {
+      scenarios[`offBehindAnOn/${name}/${order}/${mode}`] = offBehindAnOn(roomsZone(...everyoneOff), own, first);
+    }
+  }
+  scenarios[`offBehindAnOn/withRoom1/${mode}`] = offBehindAnOn(roomsZone(), { changed: true }, true);
+  // The house is going off already when Room2 is tapped on, and the power button is pressed again.
+  scenarios[`offTwice/${mode}`] = async () => {
+    await begin(roomsZone());
+    house = () => ({ changed: true });
+    for (const press of [PRESSES.power.press, PRESSES.speakerOn.press, PRESSES.power.press]) {
+      passTime(1000);
+      press();
+      await settled();
+    }
+    return askedFor();
+  };
+
   // ---- a pause that ends late ----
 
   // Room2 is switched on in a paused house. It takes its time to join, and the house's pause ends only

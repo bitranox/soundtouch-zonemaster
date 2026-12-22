@@ -146,22 +146,24 @@ export async function pauseHouse() {
 // The power button: every speaker in multiroom goes to standby, each keeping its level; a speaker
 // playing on its own is left alone. Like a pause it ends a play still being asked. The house switches
 // off the speakers that are in multiroom; one that was just pressed on is not yet, so that one is
-// asked by itself.
+// asked by itself, and its answer counts when the house says that nobody was in it.
 export async function allOff() {
-  const shown = lastStatus()?.speakers.filter((one) => one.state === "in_multiroom") ?? [];
-  if (spinning() && shown.some((one) => allGoingOff(one))) return; // asked already
+  const comingOn = (speaker) => openWish(speakerKey(speaker.id))?.want === "on";
+  const shown = lastStatus()?.speakers.filter((one) => one.state === "in_multiroom" || comingOn(one)) ?? [];
+  if (spinning() && shown.some(allGoingOff) && !shown.some(comingOn)) return; // asked already
   changes += 1;
   drop(openWish(PLAY));
   const reported = new Set(houseSaid()?.speakers.filter((one) => one.state === "in_multiroom").map((one) => one.id));
   const wanted = [];
+  const alone = [];
   for (const speaker of shown) {
     const off = speakerWish(speaker, "off", "all");
     if (off && reported.has(speaker.id)) wanted.push(off);
-    else if (off) ask({ request: () => api.speakerPower(speaker.id, false), wanted: [off] });
+    else if (off) alone.push(ask({ request: () => api.speakerPower(speaker.id, false), wanted: [off] }));
   }
   // With nobody left to switch off the house changes nothing, but its pause is over all the same.
   const request = () => goingOn(api.allOff, (answer) => answer.changed || wanted.length === 0);
-  await ask({ request, wanted, done: "off.done", nothing: "off.nothing" });
+  await ask({ request, wanted, done: "off.done", nothing: "off.nothing", beside: alone });
 }
 
 const allGoingOff = (speaker) => spins(speakerKey(speaker.id), "all");
@@ -172,23 +174,33 @@ export const housePowerSpins = (status) => Boolean(status?.speakers.some(allGoin
 // Asks the house and settles what was wished: a refusal, and an answer that nothing was changed, take
 // it back. Of two taps only the newest one's answer is said; without words of its own, only a refusal,
 // and no answer once a later press has made it old news (``stands``). Without words, ``wanted`` is one
-// speaker's and is settled as a press on that speaker is.
-async function ask({ request, wanted, done = null, nothing = null, stands = () => true }) {
+// speaker's and is settled as a press on that speaker is. ``beside`` are such askings of the same press:
+// what one of them changed counts, and one refused has said so itself. Gives what the house changed,
+// null for a refusal.
+async function ask({ request, wanted, done = null, nothing = null, stands = () => true, beside = [] }) {
   const mine = {};
   if (done) newest = mine;
   let tell = () => {};
+  let outcome = null;
   try {
     const answer = await request();
     const { changed } = answer;
     const news = stands();
     for (const one of wanted) (changed ? granted : done ? drop : leftAsItIs)(one);
+    outcome = changed;
     if (done && news) tell = () => say(t(changed ? done : nothing));
   } catch (error) {
     const stood = wanted.filter((one) => drop(one)).length > 0;
     if (done || stood) tell = () => sayFailure(error);
   }
+  if (outcome === false && beside.length > 0) {
+    const others = await Promise.all(beside);
+    if (others.includes(true)) tell = () => say(t(done));
+    else if (others.includes(null)) tell = () => {};
+  }
   if (!done || newest === mine) tell();
   lookAgain(...FOLLOWED_BY_MS);
+  return outcome;
 }
 
 // Why nobody hears a number the house is on, by the answer's ``waiting_for``: each names what helps.

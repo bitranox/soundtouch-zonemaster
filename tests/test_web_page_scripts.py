@@ -1242,7 +1242,31 @@ def test_an_answered_play_is_not_said_to_have_failed_while_a_step_is_out(tmp_pat
     assert _run(tmp_path / "nowhere", f"steppedBack/nowhere/{mode}") == label
 
 
+ROOM2_OFF: list[object] = ["/api/v1/speakers/AABBCC0000A2/power", {"on": False}]
 BUSY = "The house is busy. Try again in a moment."
+
+
+@MODES
+@pytest.mark.parametrize(("own", "said"), [("taken", ALL_OFF), ("nothing", NOTHING_TO_SWITCH_OFF), ("refused", BUSY)])
+def test_the_house_s_off_counts_a_speaker_that_was_just_switched_on(
+    tmp_path: Path, own: str, said: str, mode: str
+) -> None:
+    """Nobody is in multiroom yet, so only that speaker's own answer tells whether anything was switched off."""
+    first = _run(tmp_path / "own", f"offBehindAnOn/{own}/ownFirst/{mode}")
+    last = _run(tmp_path / "house", f"offBehindAnOn/{own}/houseFirst/{mode}")
+    assert ROOM2_OFF in first["asked"], "it is asked by itself: the house's off leaves it out"
+    assert OFF in first["asked"]
+    assert first["notices"] == ([said, ""] if own == "refused" else ["", said])
+    assert last["notices"] == ["", said], "not before both have answered"
+
+
+@MODES
+def test_a_speaker_on_its_way_on_goes_off_with_the_house(tmp_path: Path, mode: str) -> None:
+    """Also when the house is going off already, and beside a speaker that is in multiroom."""
+    beside = _run(tmp_path / "beside", f"offBehindAnOn/withRoom1/{mode}")
+    assert ROOM2_OFF in beside["asked"]
+    assert beside["notices"] == ["", ALL_OFF]
+    assert _run(tmp_path / "twice", f"offTwice/{mode}").count(ROOM2_OFF) == 1
 
 
 def test_a_pause_that_ends_only_once_the_speaker_is_in_does_not_come_back_before(tmp_path: Path) -> None:
