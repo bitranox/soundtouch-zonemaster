@@ -12,7 +12,7 @@ holds only directories.
 
 import pytest
 
-from soundtouch_zonemaster.domain.playorder import directory_jump, play_order
+from soundtouch_zonemaster.domain.playorder import directory_jump, play_order, without_videos
 
 
 class TestPlayOrder:
@@ -156,3 +156,25 @@ class TestDirectoryJump:
     def test_a_current_entry_past_the_queue_counts_as_none(self) -> None:
         """A status read and a queue read are two exchanges; the queue can be shorter in between."""
         assert directory_jump(BOOK, current=7, steps=1) == 0
+
+
+class TestWithoutVideos:
+    """Backlog rank 178 (decision of the main session): a directory channel's queue holds no video.
+
+    MPD's ffmpeg decoder reads a video's sound track, so MPD lists the videos beside an album and
+    a directory channel played them, often as a duplicate of the album version.
+    """
+
+    def test_every_video_suffix_is_left_out_whatever_its_case(self) -> None:
+        files = ["A/1.mp3", "A/v.mp4", "A/v.M4V", "A/v.mkv", "A/v.Avi", "A/v.mov", "A/v.WEBM", "A/2.flac"]
+
+        assert without_videos(files) == ("A/1.mp3", "A/2.flac")
+
+    def test_a_name_that_only_contains_a_video_suffix_stays(self) -> None:
+        """The suffix is the last one: ``mp4`` inside a name, or a directory named like one, is no video."""
+        files = ["A/mp4 mix.mp3", "B.mp4/1.ogg", "A/x.mp4.mp3", "A/.mp4"]
+
+        assert without_videos(files) == tuple(files)
+
+    def test_the_order_given_is_kept(self) -> None:
+        assert without_videos(["b.mp3", "x.mp4", "a.mp3"]) == ("b.mp3", "a.mp3")

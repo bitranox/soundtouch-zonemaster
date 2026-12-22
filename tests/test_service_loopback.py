@@ -5771,6 +5771,17 @@ async def test_a_directory_channel_is_queued_file_by_file_in_play_order(world: W
             assert fake.queue == BOOK_IN_PLAY_ORDER
 
 
+async def test_a_directory_channel_queues_no_video_files(world: World, tmp_path: Path) -> None:
+    """Backlog rank 178: MPD lists a video for its sound track; the channel's queue leaves it out."""
+    album = ["Album/02.mp3", "Album/clip.mp4", "Album/01.mp3", "Album/live.MKV"]
+    async with _mpd(directories={"Album": album}) as fake:
+        options = _radio_and_directory(world, tmp_path, fake, directory="Album")
+        async with _running(options, []) as service:
+            await _on_the_mpd_channel(world, service)
+            await eventually(lambda: "play 0" in fake.seen, "mpd was told to play")
+            assert fake.queue == ["Album/01.mp3", "Album/02.mp3"]
+
+
 async def test_a_directory_mpd_does_not_have_is_said_by_name_and_costs_no_zone(world: World, tmp_path: Path) -> None:
     """A typo in the channel file, said as what it is - a DIRECTORY - and the zone still moves."""
     async with _mpd() as fake:

@@ -18,14 +18,23 @@ one ``add`` per file rather than adding the directory.
 
 import re
 import unicodedata
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-__all__ = ["directory_jump", "play_order", "run_starts"]
+__all__ = ["VIDEO_SUFFIXES", "directory_jump", "play_order", "run_starts", "without_videos"]
 
 _DIGITS = re.compile(r"(\d+)")
+
+VIDEO_SUFFIXES: frozenset[str] = frozenset({".mp4", ".m4v", ".mkv", ".avi", ".mov", ".webm"})
+"""File suffixes a directory channel leaves out of its queue, compared without case.
+
+MPD's ffmpeg decoder reads a video's sound track, so MPD lists every music video beside the
+album it came with (89 of them, measured over the house's collection on 2026-09-21), and a
+directory channel played them, often as a duplicate of the album version. Decision for backlog
+rank 178: a directory channel skips them; a stored playlist plays what it names."""
 
 _NO_NUMBER = -1
 """What a name's last text run is paired with: less than any number, so ``a`` sorts before ``a0``."""
@@ -72,6 +81,15 @@ def play_order(files: Iterable[str]) -> tuple[str, ...]:
     and comes out before ``C/``, however deep it goes.
     """
     return tuple(sorted(files, key=_path_key))
+
+
+def without_videos(files: Iterable[str]) -> tuple[str, ...]:
+    """The files that are no video (:data:`VIDEO_SUFFIXES`), in the order given.
+
+    Only the LAST suffix of the file's own name counts: a name holding ``mp4`` elsewhere, or a
+    directory named like a video, is no video.
+    """
+    return tuple(path for path in files if PurePosixPath(path).suffix.casefold() not in VIDEO_SUFFIXES)
 
 
 def run_starts(queue: Sequence[str]) -> tuple[int, ...]:
