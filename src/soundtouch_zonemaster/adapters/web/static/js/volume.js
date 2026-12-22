@@ -25,12 +25,14 @@ export function volumeSlider({ value, level, label, send }) {
   const slider = el("input", { type: "range", class: "volume-slider", min: "0", max: "100", step: "1", value: "0", "aria-label": label });
   const track = el("div", { class: "volume-track" }, level, slider);
   let known = null; // the level the next request starts from
+  let drawn = 0; // where the handle is drawn: the level shown, which during a climb is where it goes
   let editing = false; // a finger or a key is on the slider: the status does not move it
   let climb = 0; // which climb is running; a new one, or stop(), ends the one before
   let climbing = false;
   let offTheHandle = false; // the finger on the bar did not start on its handle, where only a drag counts
 
   const show = (volume) => {
+    drawn = volume ?? 0;
     value.textContent = volume === null ? "-" : String(volume);
     level.style.setProperty("--level", `${volume ?? 0}%`);
   };
@@ -71,11 +73,12 @@ export function volumeSlider({ value, level, label, send }) {
     }
   };
 
-  // Where the handle is drawn, in the page's x: the level's share of the bar, from its start.
+  // Where the handle is drawn, in the page's x: the drawn level's share of the bar, from its start.
+  // Not the level sent: during a climb the handle already stands where the climb goes.
   const onTheHandle = (event) => {
     const box = slider.getBoundingClientRect();
     if (!box.width) return true; // a bar with no width cannot say; the finger is believed
-    const share = ((known ?? 0) * box.width) / 100;
+    const share = (drawn * box.width) / 100;
     const at = document.documentElement.dir === "rtl" ? box.right - share : box.left + share;
     return Math.abs(event.clientX - at) <= HANDLE_REACH_PX;
   };
@@ -83,11 +86,11 @@ export function volumeSlider({ value, level, label, send }) {
     offTheHandle = sliderMode() === "drag" && !onTheHandle(event);
   });
   slider.addEventListener("keydown", () => (offTheHandle = false)); // the arrow keys always move it
-  // The browser has already moved its own (invisible) slider to the finger; that is put back, and
-  // nothing is shown or asked.
+  // The browser has already moved its own (invisible) slider to the finger; that is put back under
+  // the handle as drawn, and nothing is shown or asked.
   const refused = () => {
     if (!offTheHandle) return false;
-    slider.value = String(known ?? 0);
+    slider.value = String(drawn);
     return true;
   };
   slider.addEventListener("input", () => {

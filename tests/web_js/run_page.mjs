@@ -828,6 +828,41 @@ const scenarios = {
     }
     return result;
   },
+  // A drag of the handle while a climb is under way: the handle is drawn at the level the climb goes
+  // to, not at the level already sent, so a finger on it there has grabbed it. The bar is 200 px
+  // wide; from 30 a release at 70 sends +10 and waits, the handle drawn at x 140 and the level sent
+  // being 40 (x 80, out of a finger's reach).
+  async sliderDuringClimb() {
+    const later = heldTimers(300);
+    const { useSliderMode } = await page("slidermode.js");
+    useSliderMode("drag");
+    const speaker = { id: "AABBCC0000A1", name: "Room1", protected: false, state: "in_multiroom", power: "on", volume: 30 };
+    await startPage(statusOf({ house_on: true, volume: 30, volume_step: 2, speakers: [speaker] }), "#/");
+    house = () => ({ changed: true });
+    const [slider] = regions.app.byClass("volume-slider");
+    slider.box = { left: 0, right: 200, width: 200 };
+    const level = () => slider.parentNode.byClass("volume-level")[0].properties.get("--level");
+    const sent = () => {
+      const steps = asked.filter(([, path]) => path.includes("volume")).map(([, , , body]) => body.step);
+      asked.length = 0;
+      return steps;
+    };
+    const drag = async (from, to) => {
+      slider.fire("pointerdown", { clientX: from });
+      slider.value = String(to);
+      slider.fire("input");
+      const shown = level();
+      slider.fire("change");
+      await settled();
+      return { shown, asked: sent(), back: slider.value };
+    };
+    const first = await drag(60, 70);
+    const pending = later.delays().filter((ms) => ms === 300).length;
+    const tapAway = await drag(20, 10); // refused: the browser's own slider goes back under the drawn handle
+    const onTheDrawnHandle = await drag(140, 80);
+    later.forget();
+    return { first, pending, tapAway, onTheDrawnHandle };
+  },
   // The settings page offers the three, marks the one in use, and keeps the one chosen.
   async sliderChoice() {
     await startPage(statusOf(PLAYING), "#/settings");

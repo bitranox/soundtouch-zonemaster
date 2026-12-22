@@ -191,6 +191,15 @@ def test_the_volume_bar_is_moved_only_the_way_this_browser_chose(tmp_path: Path)
     assert [shown[mode]["kept"] for mode in ("buttons", "drag", "tap")] == ["buttons", "drag", "tap"]
 
 
+def test_a_finger_on_the_handle_drawn_during_a_climb_has_grabbed_it(tmp_path: Path) -> None:
+    """In drag mode the handle is measured where it is drawn (the climb's target), not at the level sent."""
+    shown = _run(tmp_path, "sliderDuringClimb")
+    assert shown["first"] == {"shown": "70%", "asked": [10], "back": "70"}, "a release at 70 sends +10, climbs on"
+    assert shown["pending"] == 1, "the climb waits for its next step: the drags below land during it"
+    assert shown["tapAway"] == {"shown": "70%", "asked": [], "back": "70"}, "put back under the drawn handle"
+    assert shown["onTheDrawnHandle"] == {"shown": "80%", "asked": [10], "back": "80"}, "the drag from x 140 is taken"
+
+
 def test_the_settings_page_offers_the_three_volume_bars_and_keeps_the_choice(tmp_path: Path) -> None:
     shown = _run(tmp_path, "sliderChoice")
     names = ["Buttons only", "Buttons and a slider you drag", "Buttons and a slider you tap"]
