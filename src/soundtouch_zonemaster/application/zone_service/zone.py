@@ -1021,6 +1021,9 @@ class ZoneReconcile(VolumeGuard):
         await self._stop_house_writes()
         master, self.master = self.master, None
         self.policy.zone_dissolved(self._joined)
+        for device_id in self._joined:
+            # The dissolve puts it in standby, so its sleeping says nothing about its power key.
+            self._stop_watching_it_come_on(device_id)
         self._joined.clear()
         if master is not None:
             self._standing_down = master
@@ -1144,16 +1147,14 @@ class ZoneReconcile(VolumeGuard):
         async with self._page_lock(speaker.device_id):
             await self._what_it_plays_now(speaker)
             power = self._power_known(speaker)
-            changed = await (self._switch_on(speaker, power) if on else self._switch_off(speaker, power))
+            changed = await (self._switch_on(speaker, power, asked_by) if on else self._switch_off(speaker, power))
         word = "on" if on else "off"
         self.log(
             "page", f"page: {asked_by} switched {speaker.name} {word}" + ("" if changed else f": it was {word} already")
         )
-        if on and changed:
-            self._watch_it_come_on(speaker, asked_by)
         return changed
 
-    async def _switch_on(self, speaker: Speaker, power: SpeakerPower) -> bool:
+    async def _switch_on(self, speaker: Speaker, power: SpeakerPower, asked_by: str) -> bool:
         """A box in standby is woken by its own POWER key and joins multiroom, the house on with it.
 
         It is woken the way a person's press wakes it, and noted as woken at once: the box names its
@@ -1162,10 +1163,10 @@ class ZoneReconcile(VolumeGuard):
         """
         if power is SpeakerPower.ON:
             return False
-        await self._into_multiroom(speaker, power)
+        await self._into_multiroom(speaker, power, asked_by)
         return True
 
-    async def _into_multiroom(self, speaker: Speaker, power: SpeakerPower) -> None:
+    async def _into_multiroom(self, speaker: Speaker, power: SpeakerPower, asked_by: str) -> None:
         """Bring one box into the house's zone: back in if it was out, woken if it sleeps, the house on.
 
         The key is pressed before anything else changes: a box that does not answer costs the
@@ -1173,7 +1174,13 @@ class ZoneReconcile(VolumeGuard):
         """
         device_id = speaker.device_id
         if power is SpeakerPower.STANDBY:
-            await self.ports.press_key(speaker.ip, BoxKey.POWER)
+            # Watched from before the press: the box may say that it came on before the press returns.
+            self._watch_it_come_on(speaker, asked_by)
+            try:
+                await self.ports.press_key(speaker.ip, BoxKey.POWER)
+            except BaseException:
+                self._stop_watching_it_come_on(device_id)
+                raise
         # Noted as woken whether it slept or played on its own: a box playing its own stream does
         # not belong by its source, and the wake is what the next pass takes it in on.
         self.policy.woke(device_id, at=time.time())
@@ -1196,9 +1203,7 @@ class ZoneReconcile(VolumeGuard):
                 # then keeps it in, so the last press wins.
                 changed = speaker.device_id not in self._joined or speaker.device_id in self._out_of_multiroom
                 if changed:
-                    await self._into_multiroom(speaker, power)
-                    if power is SpeakerPower.STANDBY:
-                        self._watch_it_come_on(speaker, asked_by)
+                    await self._into_multiroom(speaker, power, asked_by)
             else:
                 changed = await self._on_its_own_for_the_page(speaker, power)
         where = "in multiroom" if mode is SpeakerMode.MULTIROOM else "on its own"
@@ -1273,7 +1278,7 @@ class ZoneReconcile(VolumeGuard):
         task.add_done_callback(lambda done: self._forget_the_watch(speaker.device_id, done))
 
     def _stop_watching_it_come_on(self, device_id: str) -> None:
-        """A box the house switches off again sleeps for that reason: its on-check has nothing to say (rank 298)."""
+        """End a box's on-check: it came on, or the house switched it off again and it sleeps for that reason."""
         watch = self._power_on_watches.pop(device_id, None)
         if watch is not None:
             watch.cancel()

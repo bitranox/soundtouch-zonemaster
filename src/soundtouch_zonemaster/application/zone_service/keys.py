@@ -55,6 +55,9 @@ class KeyReading(Dialling):
                 self.log("key", f"{self._name(event.device_id)}: {event.key.key} {event.key.state}")
             self._noted_switched_on(event)
             self._a_frame_named_a_source(event)
+            if event.device_id and event.source not in {None, SourceName.STANDBY}:
+                # It came on, whatever switches it off after this.
+                self._stop_watching_it_come_on(event.device_id)
             woke = self._leaves_standby(event)
             self.policy.observe(event)
             if woke:

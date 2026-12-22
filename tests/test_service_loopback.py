@@ -9816,6 +9816,57 @@ async def test_a_speaker_switched_off_before_its_on_check_is_not_said_to_have_fa
     assert not any("did not come on" in line for line in logs)
 
 
+async def _switched_on_from_the_page_and_in_the_zone(world: World, service: ZoneService) -> None:
+    await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "the studio answered that it is in standby")
+    assert await service.speaker_power(STUDIO_ID, on=True, asked_by=PEER)
+    await eventually(lambda: len(joins(world.studio)) == 1, "it came on and was taken into the zone")
+
+
+async def test_a_speaker_let_go_by_the_switch_before_its_on_check_is_not_said_to_have_failed(
+    world: World, tmp_path: Path
+) -> None:
+    """The box names no source of its own, so only the stand-down knows why it sleeps."""
+    options = _options(world, tmp_path)
+    world.studio.power_report_held = asyncio.Event()
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _switched_on_from_the_page_and_in_the_zone(world, service)
+        _flip(options, on=False)
+        await eventually(lambda: _said(logs, "standing down: dissolving"), "the house stood down")
+        assert service.policy.is_asleep(STUDIO_ID), "the control: the last word of the box is standby"
+        await asyncio.sleep(POWER_ON_CHECK_S)
+    assert not _said(logs, "did not come on")
+
+
+async def test_a_speaker_switched_off_at_its_own_key_before_its_on_check_is_not_said_to_have_failed(
+    world: World, tmp_path: Path
+) -> None:
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _switched_on_from_the_page_and_in_the_zone(world, service)
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=SourceName.STANDBY))
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "it said that it sleeps")
+        await asyncio.sleep(POWER_ON_CHECK_S + 1.0)
+    assert not _said(logs, "did not come on")
+
+
+async def test_a_speaker_the_page_presses_off_again_is_not_said_to_have_failed(world: World, tmp_path: Path) -> None:
+    """Not in the zone, so the page presses its POWER key; the box never reported that it had come on."""
+    options = _options(world, tmp_path)
+    world.studio.power_report_held = asyncio.Event()
+    world.studio.refuse = frozenset({"POST /setZone"})
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await eventually(lambda: service.policy.is_asleep(STUDIO_ID), "the studio answered that it is in standby")
+        assert await service.speaker_power(STUDIO_ID, on=True, asked_by=PEER)
+        assert await service.speaker_power(STUDIO_ID, on=False, asked_by=PEER)
+        assert len([body for body in world.studio.bodies_for("/key") if 'state="press"' in body]) == 2
+        assert service.policy.is_asleep(STUDIO_ID), "the control: the last word of the box is standby"
+        await asyncio.sleep(POWER_ON_CHECK_S + 1.0)
+    assert not _said(logs, "did not come on")
+
+
 async def test_a_speaker_put_on_its_own_from_the_page_leaves_the_zone_and_comes_back_in(
     world: World, tmp_path: Path
 ) -> None:
