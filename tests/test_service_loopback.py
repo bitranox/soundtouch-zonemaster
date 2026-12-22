@@ -6314,10 +6314,8 @@ async def test_a_box_switched_off_while_the_start_asks_it_is_not_taken_in_on_its
             await eventually(lambda: "/now_playing" in world.studio.paths(), "the start asked the studio what it plays")
             await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=SourceName.STANDBY))
             await eventually(
-                lambda: any(
-                    event.device_id == STUDIO_ID and event.source == SourceName.STANDBY for event in frames.put
-                ),
-                "the studio's STANDBY reached the reader's queue while its answer was on the wire",
+                lambda: _source_read_to_the_end(service, frames, STUDIO_ID, SourceName.STANDBY),
+                "the reader read the studio's STANDBY while its answer was on the wire",
             )
         finally:
             released.set()
@@ -6339,18 +6337,24 @@ def _source_read_to_the_end(service: ZoneService, frames: _Frames, device_id: st
 
 
 async def _switched_on_while_its_standby_answer_is_held(
-    world: World, service: ZoneService, frames: _Frames, logs: list[str], released: asyncio.Event
+    world: World,
+    service: ZoneService,
+    frames: _Frames,
+    logs: list[str],
+    released: asyncio.Event,
+    *,
+    source: str = RADIO,
 ) -> None:
     """The hallway is asked, switched on while its STANDBY answer is held, and the answer released.
 
-    Released only once the reader has read the RADIO frame to the end, so the answer arrives
+    Released only once the reader has read the ``source`` frame to the end, so the answer arrives
     after a frame of the box's own and is dropped - the path under test, said in the log.
     """
     try:
         await eventually(lambda: "/now_playing" in world.hallway.paths(), "the hallway was asked what it plays")
-        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
+        await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=source))
         await eventually(
-            lambda: _source_read_to_the_end(service, frames, HALLWAY_ID, RADIO),
+            lambda: _source_read_to_the_end(service, frames, HALLWAY_ID, source),
             "the reader read the hallway switching on while its answer was on the wire",
         )
     finally:
@@ -6379,6 +6383,28 @@ async def test_a_box_switched_on_while_the_start_asks_it_is_taken_in_on_that_one
     async with _running(options, logs, ports=_relaying(frames)) as service:
         await _switched_on_while_its_standby_answer_is_held(world, service, frames, logs, released)
         await eventually(lambda: HALLWAY_IP in _slaves(service), "the one wake took the hallway in", timeout=5.0)
+
+
+async def test_a_box_put_on_aux_while_its_standby_answer_is_held_is_not_taken_in(world: World, tmp_path: Path) -> None:
+    """Backlog rank 246 (b): the negative arm. Standby then AUX is no wake, read across a dropped answer too.
+
+    The replay hands the two to the membership rule in the order the box said them, and that rule
+    alone decides what the transition means. Taking every dropped STANDBY answer as a wake instead
+    would keep the positive tests green and switch a person's AUX box into the zone.
+    """
+    released = asyncio.Event()
+    world.hallway.held["/now_playing"] = released
+    options = _options(world, tmp_path)
+    logs: list[str] = []
+    frames = _Frames()
+
+    async with _running(options, logs, ports=_relaying(frames)) as service:
+        await _switched_on_while_its_standby_answer_is_held(world, service, frames, logs, released, source=AUX)
+        assert _said(logs, "Bose Hallway named a source after it was asked and answered STANDBY"), "the replay ran"
+        # Margin over the pass the replay asks for, which runs within a loop turn or two on loopback.
+        await asyncio.sleep(0.5)
+        assert not joins(world.hallway), "a box put on AUX was taken into the zone"
+        assert HALLWAY_IP not in _slaves(service)
 
 
 async def test_a_box_listed_later_and_switched_on_while_it_is_asked_is_taken_in_on_that_one_wake(

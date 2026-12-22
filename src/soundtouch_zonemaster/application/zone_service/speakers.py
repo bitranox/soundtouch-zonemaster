@@ -359,7 +359,7 @@ class SpeakerBook(LibraryBook):
                 f"{speaker.name} answered {event.source}, but it has named a source itself since it was "
                 "asked; what it said last stands",
             )
-            self._switched_on_after_it_answered(speaker, event)
+            self._switched_on_after_it_was_asked(speaker, event)
             return
         self.log("probe", f"{speaker.name}: {event.source}, {self._whose(event)}")
         if self._noted_switched_on(event, at=together.slot_for(speaker.device_id)):
@@ -369,14 +369,22 @@ class SpeakerBook(LibraryBook):
         # box in the zone (it plays the house's stream), and the pass is what acts on that.
         self._wanted.set()
 
-    def _switched_on_after_it_answered(self, speaker: Speaker, answer: SpeakerEvent) -> None:
+    def _switched_on_after_it_was_asked(self, speaker: Speaker, answer: SpeakerEvent) -> None:
         """A dropped STANDBY answer followed by a frame naming a source: the wake the two make together.
 
-        An answer is the box's state at the moment it answered, so STANDBY there and a source in a
-        frame read since is a box switched on AFTER it answered - the standby-to-something
-        transition a wake is, observed across the two. Dropping the answer alone loses it: the
-        frame then arrives with nothing before it, reads as a box simply playing its own radio, and
-        the box stays out until somebody switches it on a second time.
+        A frame read since the question went out is newer than the QUESTION, and that is all the
+        count proves: not that it is newer than the answer. Taken as the usual case - STANDBY when
+        it answered, a source named after it - the two are the standby-to-something transition a
+        wake is, observed across the two. Dropping the answer alone loses it: the frame then
+        arrives with nothing before it, reads as a box simply playing its own radio, and the box
+        stays out until somebody switches it on a second time.
+
+        Left open on purpose (backlog rank 246 a): a box switched on AND off again inside one ask
+        can have its source frame read, its STANDBY frame still on the way and its STANDBY answer
+        arrive first. It then reads as a wake until that frame lands, and a pass in between takes
+        in a box a person switched off; the frame lets it go again. It needs both switches inside
+        one answer's round trip, and telling it apart would need the box's own order of the two,
+        which neither the answer nor the frame carries.
 
         Read through ``Membership.observe`` in the order the box said them, the answer and then the
         newest frame again, so that the membership rule alone decides what the transition means -
@@ -387,7 +395,7 @@ class SpeakerBook(LibraryBook):
         newest = self._last_source_frame.get(speaker.device_id)
         if answer.source != SourceName.STANDBY or newest is None or newest.source == SourceName.STANDBY:
             return
-        self.log("probe", f"{speaker.name} was switched on after it answered STANDBY; read as the wake it is")
+        self.log("probe", f"{speaker.name} named a source after it was asked and answered STANDBY; read as a wake")
         self.policy.observe(answer)
         self.policy.observe(newest)
         self._wanted.set()
