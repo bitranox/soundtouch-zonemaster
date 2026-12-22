@@ -918,9 +918,22 @@ class Dialling(HousePause):
         The house's remembered channel is deliberately NOT written. That number says what the ZONE
         is on, and a box that is not in the zone must not move it - otherwise a room on its own
         would decide what every other room hears at the next restart.
+
+        Except an MPD channel, which is refused: MPD has one output, so the box could only be
+        handed what the house hears, under another channel's name.
         """
         speaker = self._speakers.get(device_id)
         if speaker is None:
+            return
+        if channel.kind is ChannelKind.MPD:
+            # MPD has ONE output, which every MPD channel names: the box would get whatever the
+            # house hears under this channel's name, and loading this channel would move the whole
+            # house. Refused and said (decision for backlog rank 183); the box is left as it is.
+            self.log(
+                "dial",
+                f"{speaker.name} is out of multiroom: channel {channel.number} {channel.name} is not played on it, "
+                "because an MPD channel plays for the whole house",
+            )
             return
         try:
             await self._select_on_its_own(device_id, speaker.ip, channel)

@@ -2966,6 +2966,31 @@ async def test_a_box_on_its_own_that_dials_one_of_its_presets_is_sent_that_chann
         assert _playing(service).endswith("?c=1"), "and the house stayed where it was"
 
 
+async def test_an_mpd_channel_dialled_at_a_box_out_of_multiroom_is_refused(world: World, tmp_path: Path) -> None:
+    """Backlog rank 183 (decision of the main session): refused, said, and nothing sent to the box.
+
+    MPD has one output, which every MPD channel names: the box would get whatever the HOUSE hears
+    under the dialled channel's name, and loading the dialled one would move the whole house.
+    """
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _radio_and_mpd(world, tmp_path, fake)
+        logs: list[str] = []
+        async with _running(options, logs) as service:
+            await _both_wake(world)
+            await _double_tap_key(STUDIO_IP, KeyName.THUMBS_DOWN)
+            await eventually(lambda: world.studio.echoes >= 1, "the studio is out and playing on its own")
+            await asyncio.sleep(2 * options.dial_window_s)
+            selects = len(world.studio.bodies_for("/select"))
+
+            await _press_preset(world.studio, STUDIO_ID, 1)
+            await _press_preset(world.studio, STUDIO_ID, 2)
+            await eventually(lambda: _said(logs, "an MPD channel plays for the whole house"), "the refusal")
+
+            assert len(world.studio.bodies_for("/select")) == selects, "nothing was sent to the box"
+            assert not [line for line in fake.seen if line.startswith("load ")], "and mpd was not loaded"
+            assert _playing(service).endswith("?c=1"), "and the house stayed where it was"
+
+
 async def test_a_box_that_was_switched_out_is_still_out_after_a_restart(world: World, tmp_path: Path) -> None:
     """A decision somebody made standing in the room, and nothing they can see records it.
 
