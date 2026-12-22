@@ -51,6 +51,13 @@ __all__ = [
 ]
 
 SPEAKER_PORT = 8090
+
+WATCHER_WAIT_S = 30.0
+"""How long a frame waits for the service to open a box's notification channel, by default.
+
+A bound so that a service that never opens it fails with this double's message instead of hanging
+the run; far past what a loaded machine takes (5.8 s measured in a gate at load 35 to 45 on 16
+cpus, which failed the 5 s this once was, backlog rank 261)."""
 """Where a speaker answers. It is hardcoded in the code under test because a real box has no other
 one, which is also why a master and a double on the same host need two addresses between them."""
 
@@ -363,6 +370,8 @@ class FakeSpeaker:
         self._server: asyncio.AbstractServer | None = None
         self._notify: Server | None = None
         self._watchers: set[ServerConnection] = set()
+        self._watched = asyncio.Event()
+        """Set while somebody watches the notification channel; what a frame waits on before it is sent."""
         self._callers: set[asyncio.StreamWriter] = set()
         """Whoever is connected to the HTTP face right now, so switching the box off can drop them."""
         self._power_pressed = False
@@ -415,13 +424,13 @@ class FakeSpeaker:
         await self._notify.wait_closed()
         self._notify = None
 
-    async def mend_the_channel(self, *, timeout: float = 5.0) -> None:
+    async def mend_the_channel(self, *, timeout: float = WATCHER_WAIT_S) -> None:
         """The channel can be opened again, and somebody has opened it."""
         assert self.notify_port is not None, f"{self.host}: has no notification channel"
         self._notify = await serve(self._watch, self.host, self.notify_port, subprotocols=[SUBPROTOCOL])
         await self._watcher(timeout)
 
-    async def notify(self, frame: str, *, timeout: float = 5.0) -> None:
+    async def notify(self, frame: str, *, timeout: float = WATCHER_WAIT_S) -> None:
         """Send one frame to whoever is watching, waiting for a watcher rather than racing it.
 
         A frame sent before the service's observer has connected reaches nobody, and the test that
@@ -440,18 +449,22 @@ class FakeSpeaker:
         return [path for _method, path, _body in self.requests]
 
     async def _watcher(self, timeout: float) -> None:
-        deadline = asyncio.get_running_loop().time() + timeout
-        while not self._watchers:
-            assert asyncio.get_running_loop().time() < deadline, f"{self.host}: nothing opened the notification channel"
-            await asyncio.sleep(0.02)
+        """Wait until somebody watches, woken by the connection itself rather than by polling."""
+        try:
+            await asyncio.wait_for(self._watched.wait(), timeout)
+        except TimeoutError:
+            raise AssertionError(f"{self.host}: nothing opened the notification channel") from None
 
     async def _watch(self, connection: ServerConnection) -> None:
         self.connections += 1
         self._watchers.add(connection)
+        self._watched.set()
         try:
             await connection.wait_closed()
         finally:
             self._watchers.discard(connection)
+            if not self._watchers:
+                self._watched.clear()
 
     async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self._callers.add(writer)

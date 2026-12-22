@@ -18,6 +18,9 @@ import asyncio
 import pytest
 from registry_double import FakeRegistry, devices_at
 from speaker_double import SPEAKER_PORT, FakeSpeaker
+from websockets.asyncio.client import connect
+
+from soundtouch_zonemaster.adapters.soundtouch.observer import SUBPROTOCOL
 
 # The master's and the speaker doubles' ports are fixed (udp/40005, tcp/40002, tcp/40003, tcp/40030, tcp/8090),
 # so every test that binds them runs on one xdist worker, one after another.
@@ -56,3 +59,42 @@ async def test_a_registry_that_is_stopped_drops_a_client_that_is_still_holding_a
             pytest.fail("stopping the registry waited for a client it cannot close")
     finally:
         writer.close()
+
+
+LATE_WATCHER_S = 5.5
+"""Later than the fixed 5 s the double once gave the service to open a box's notification channel.
+
+Measured in a gate at load 35 to 45 on 16 cpus (backlog rank 261): the service opened it 5.8 s
+after its start, and a frame sent before then failed the test rather than waiting."""
+
+NOTIFY_PORT = 8085
+"""A port of the notification channel's own, on this test's own loopback address."""
+
+
+async def test_a_frame_waits_for_a_watcher_that_comes_late() -> None:
+    speaker = FakeSpeaker({}, host=HOST, notify_port=NOTIFY_PORT)
+    await speaker.start()
+    received: list[str | bytes] = []
+
+    async def watch_late() -> None:
+        await asyncio.sleep(LATE_WATCHER_S)
+        async with connect(f"ws://{HOST}:{NOTIFY_PORT}", subprotocols=[SUBPROTOCOL]) as connection:
+            received.append(await connection.recv())
+
+    try:
+        watcher = asyncio.create_task(watch_late())
+        await speaker.notify("<frame/>")
+        await asyncio.wait_for(watcher, PATIENCE_S)
+    finally:
+        await speaker.stop()
+    assert received == ["<frame/>"]
+
+
+async def test_a_frame_nobody_ever_watches_for_fails_within_its_bound() -> None:
+    speaker = FakeSpeaker({}, host=HOST, notify_port=NOTIFY_PORT)
+    await speaker.start()
+    try:
+        with pytest.raises(AssertionError, match="nothing opened the notification channel"):
+            await asyncio.wait_for(speaker.notify("<frame/>", timeout=0.2), PATIENCE_S)
+    finally:
+        await speaker.stop()
