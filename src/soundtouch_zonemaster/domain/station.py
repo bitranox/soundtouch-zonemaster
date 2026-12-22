@@ -139,6 +139,7 @@ def _is_a_station_document(url: str) -> bool:
         return "data" in parse_qs(parts.query)
     return parts.path.startswith(_LEGACY_PLAYBACK_PATH)
 
+
 _GO_JSON_ESCAPES = {"<": "\\u003c", ">": "\\u003e", "&": "\\u0026", chr(0x2028): "\\u2028", chr(0x2029): "\\u2029"}
 """What Go's ``json.Marshal`` escapes beyond JSON itself, so the document matches AfterTouch's bytes."""
 

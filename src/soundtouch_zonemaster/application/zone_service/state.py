@@ -153,11 +153,6 @@ class ServiceState:
         self, options: ServiceOptions, *, log: LogFn, ports: ZoneServicePorts, idle_minute_s: float = 60.0
     ) -> None:
         self.options = options
-        self.idle_minute_s = idle_minute_s
-        """How long one minute of ``membership.idle_off_min`` lasts: 60 seconds, outside a test.
-
-        The idle time is a whole number of minutes of at least one, so a test that must see the
-        house switch its speakers off in seconds shortens the minute here instead."""
         self.log = log
         self.ports = ports
         """Everything outside this program: the house database, the speakers, the service next door.
@@ -260,7 +255,7 @@ class ServiceState:
         it - and it must not be asked again on every frame it sends either.
         """
         self._on = True
-        self._no_volume_moved_yet()
+        self._no_volume_moved_yet(idle_minute_s=idle_minute_s)
         self._nothing_has_been_pressed_yet(options)
         self._lock = asyncio.Lock()
         self._seeding = asyncio.Lock()
@@ -457,7 +452,7 @@ class ServiceState:
         self._rejected_seen: set[tuple[str, str]] = set()
         """(name, text) of every stored row already named as ignored, so it is said once, not every poll."""
 
-    def _no_volume_moved_yet(self) -> None:
+    def _no_volume_moved_yet(self, *, idle_minute_s: float) -> None:
         """Every volume this service takes away or moves, at its empty start.
 
         One group for the same reason as the presses below: they are one subject, and it is the
@@ -494,6 +489,11 @@ class ServiceState:
         """The one question for its volume per box that is on and whose level nobody has heard."""
         self._level_asked_at: dict[str, float] = {}
         """``time.monotonic()`` when each box was last asked for its volume that way."""
+        self.idle_minute_s = idle_minute_s
+        """How long one minute of ``membership.idle_off_min`` lasts: 60 seconds, outside a test.
+
+        The idle time is a whole number of minutes of at least one, so a test that must see the
+        house switch its speakers off in seconds shortens the minute here instead."""
         self._paused_at: float | None = None
         """``time.monotonic()`` when the page's Stop paused the house, None while it is not paused.
 
