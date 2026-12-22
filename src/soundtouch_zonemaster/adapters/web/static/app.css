@@ -1649,6 +1649,27 @@ button.speaker-tile:hover {
   color: var(--amber-ink);
 }
 
+/* the ways a volume bar may be moved: one per line, their names are longer than a language's */
+.mode-buttons {
+  display: grid;
+  gap: 8px;
+}
+
+.mode-button {
+  min-height: 52px;
+  padding: 6px 16px;
+  border-radius: 16px;
+  background: var(--surface);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: start;
+}
+
+.mode-button[aria-pressed="true"] {
+  background: var(--amber);
+  color: var(--amber-ink);
+}
+
 .settings-cards {
   display: flex;
   flex-direction: column;

@@ -780,6 +780,63 @@ const scenarios = {
     const nothing = [none.disabled, none.parentNode.classList.contains("is-off"), value()];
     return { shown, dragged, firstUp, climbed, quieter, pressedUp, overtaken, speakerLabel, oneSpeaker, nothing };
   },
+  // The three ways a volume bar may be moved (backlog [311]), on the main screen, in the tablet's
+  // column and on the speakers screen: whether the bar is shown, and what a tap away from the handle,
+  // a drag that starts on it and the arrow keys ask for. The bar is 200 px wide; at 30 its handle
+  // is at x 60. Every move is quieter, so it is asked at once, with no climb to wait for.
+  async sliderModes() {
+    heldTimers(); // the status reads after a change; each gesture reads it itself
+    const { sliderMode, useSliderMode } = await page("slidermode.js");
+    const speaker = { id: "AABBCC0000A1", name: "Room1", protected: false, state: "in_multiroom", power: "on", volume: 30 };
+    const status = statusOf({ house_on: true, volume: 30, volume_step: 2, speakers: [speaker] });
+    const nothingKept = sliderMode();
+    localStorage.setItem("zonemaster.volumeSlider", "sideways");
+    const nonsenseKept = sliderMode();
+    await startPage(status, "#/");
+    house = () => ({ changed: true });
+    const gesture = async (slider, from, to, keys = false) => {
+      asked.length = 0;
+      answers["/api/v1/status"] = status;
+      await refreshStatus();
+      slider.box = { left: 0, right: 200, width: 200 };
+      if (keys) slider.fire("keydown", { key: "ArrowLeft" });
+      else slider.fire("pointerdown", { clientX: from });
+      slider.value = String(to);
+      slider.fire("input");
+      const shown = slider.parentNode.byClass("volume-level")[0].properties.get("--level");
+      slider.value = String(to); // the browser's own slider is where the finger was lifted
+      slider.fire("change");
+      await settled();
+      return { shown, back: slider.value, asked: asked.map(([, path, , body]) => `${path.replace("/api/v1/", "")} ${body.step}`) };
+    };
+    const hidden = (region) => region.byClass("volume-track").map((track) => track.getAttribute("hidden") !== null);
+    const result = { nothingKept, nonsenseKept };
+    for (const mode of ["buttons", "drag", "tap"]) {
+      useSliderMode(mode);
+      document.dispatchEvent(new Event("slidermodechange")); // what the settings page sends
+      await open("#/");
+      const one = { main: hidden(regions.app), column: hidden(regions.aside) };
+      const [slider] = regions.app.byClass("volume-slider");
+      one.tapAway = await gesture(slider, 20, 10);
+      one.keys = await gesture(slider, 0, 25, true); // right after a refused tap: the keys still move it
+      one.dragFromHandle = await gesture(slider, 70, 20);
+      await open("#/speakers");
+      one.speakers = hidden(regions.app);
+      one.speakerTapAway = await gesture(regions.app.byClass("volume-slider")[0], 20, 10);
+      one.kept = localStorage.getItem("zonemaster.volumeSlider");
+      result[mode] = one;
+    }
+    return result;
+  },
+  // The settings page offers the three, marks the one in use, and keeps the one chosen.
+  async sliderChoice() {
+    await startPage(statusOf(PLAYING), "#/settings");
+    const buttons = () => regions.app.byClass("mode-button").map((node) => [node.textContent, pressed(node)]);
+    const offered = buttons();
+    regions.app.byClass("mode-button")[1].click();
+    await settled();
+    return { offered, after: buttons(), kept: localStorage.getItem("zonemaster.volumeSlider") };
+  },
   // A station row is its play button: a tap anywhere on it plays, or stops the station that plays;
   // a tap on the button itself acts once; the heart only stars; a row that cannot play does nothing.
   async rowsPlay() {

@@ -1,14 +1,18 @@
 // A volume bar that a finger can also drag: the house's, or one speaker's. Dragging shows the level
 // it will set; letting go asks for it. Quieter is asked at once; louder climbs in steps of at most
 // MAX_STEP a moment apart, so a slip to the top is no shock and can still be caught: a new release,
-// or a press of - or +, ends a climb.
+// or a press of - or +, ends a climb. Whether the bar is there at all, and whether a tap on it or
+// only a drag of its handle moves it, is the person's choice (slidermode.js), read as it is used.
 import { el } from "./dom.js";
 import { lookAgain } from "./house.js";
+import { sliderMode } from "./slidermode.js";
 import { sayFailure } from "./toast.js";
 
 export const MAX_STEP = 10; // the most the service takes in one request, either way (MAX_PAGE_STEP)
 export const CLIMB_MS = 300; // between two steps up
 const REPORTED_BY_MS = [600, 2500]; // the speakers say their new level, the slowest one a little later
+// The round handle is 26 px wide: a finger that lands on it, or just beside it, has grabbed it.
+const HANDLE_REACH_PX = 24;
 
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -24,12 +28,15 @@ export function volumeSlider({ value, level, label, send }) {
   let editing = false; // a finger or a key is on the slider: the status does not move it
   let climb = 0; // which climb is running; a new one, or stop(), ends the one before
   let climbing = false;
+  let offTheHandle = false; // the finger on the bar did not start on its handle, where only a drag counts
 
   const show = (volume) => {
     value.textContent = volume === null ? "-" : String(volume);
     level.style.setProperty("--level", `${volume ?? 0}%`);
   };
   const paint = (volume) => {
+    if (sliderMode() === "buttons") track.setAttribute("hidden", "");
+    else track.removeAttribute("hidden");
     if (editing || climbing) return;
     known = volume;
     show(volume);
@@ -64,11 +71,32 @@ export function volumeSlider({ value, level, label, send }) {
     }
   };
 
+  // Where the handle is drawn, in the page's x: the level's share of the bar, from its start.
+  const onTheHandle = (event) => {
+    const box = slider.getBoundingClientRect();
+    if (!box.width) return true; // a bar with no width cannot say; the finger is believed
+    const share = ((known ?? 0) * box.width) / 100;
+    const at = document.documentElement.dir === "rtl" ? box.right - share : box.left + share;
+    return Math.abs(event.clientX - at) <= HANDLE_REACH_PX;
+  };
+  slider.addEventListener("pointerdown", (event) => {
+    offTheHandle = sliderMode() === "drag" && !onTheHandle(event);
+  });
+  slider.addEventListener("keydown", () => (offTheHandle = false)); // the arrow keys always move it
+  // The browser has already moved its own (invisible) slider to the finger; that is put back, and
+  // nothing is shown or asked.
+  const refused = () => {
+    if (!offTheHandle) return false;
+    slider.value = String(known ?? 0);
+    return true;
+  };
   slider.addEventListener("input", () => {
+    if (refused()) return;
     editing = true;
     show(Number(slider.value));
   });
   slider.addEventListener("change", () => {
+    if (refused()) return;
     editing = false;
     goTo(Number(slider.value));
   });

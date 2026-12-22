@@ -27,10 +27,14 @@ async function start() {
   followHouse();
   const screens = [["main", renderMain], ["browse", renderBrowse], ["shelf", renderShelf], ["search", renderSearch], ["favourites", renderFavourites], ["own", renderOwn], ["speakers", renderSpeakers], ["settings", renderSettings]];
   for (const [name, render] of screens) route(name, render);
-  document.addEventListener("languagechange", () => {
+  // A choice on the settings page that changes how everything looks: the screen is built again, and
+  // the tablet's column is painted again, in the language or with the volume bars just chosen.
+  const chosen = () => {
     show();
-    repaint(); // the tablet's column, in the language just chosen
-  });
+    repaint();
+  };
+  document.addEventListener("languagechange", chosen);
+  document.addEventListener("slidermodechange", chosen);
   wireSwipe(document.getElementById("app"));
   startRouter();
   refreshStatus();

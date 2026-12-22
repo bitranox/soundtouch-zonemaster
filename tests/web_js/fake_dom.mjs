@@ -161,6 +161,12 @@ export class FakeNode {
 
   setSelectionRange() {}
 
+  // Where the element is drawn; a scenario that needs it sets ``box`` ({left, right, width}), and an
+  // element nobody placed has no size, the way a browser answers for one that is not shown.
+  getBoundingClientRect() {
+    return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, ...this.box };
+  }
+
   get textContent() {
     return this.childNodes.map((child) => child.textContent).join("");
   }

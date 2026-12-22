@@ -172,6 +172,33 @@ def test_no_outcome_is_left_without_words(tmp_path: Path) -> None:
     assert {outcome.value for outcome in PlayOutcome} - said == set()
 
 
+def test_the_volume_bar_is_moved_only_the_way_this_browser_chose(tmp_path: Path) -> None:
+    """Backlog [311]: buttons only by default; a bar only its handle drags; or a bar a tap moves."""
+    shown = _run(tmp_path, "sliderModes")
+    kept = (shown["nothingKept"], shown["nonsenseKept"])
+    assert kept == ("buttons", "buttons"), "the default, and for a value it never wrote"
+    untouched: dict[str, object] = {"shown": "30%", "back": "30", "asked": []}
+    buttons, drag, tap = shown["buttons"], shown["drag"], shown["tap"]
+    assert (buttons["main"], buttons["column"], buttons["speakers"]) == ([True], [True], [True]), "no bar anywhere"
+    assert (drag["main"], drag["column"], drag["speakers"]) == ([False], [False], [False])
+    assert (tap["main"], tap["column"], tap["speakers"]) == ([False], [False], [False])
+    assert drag["tapAway"] == untouched, "a tap beside the handle moves nothing, and asks for nothing"
+    assert drag["speakerTapAway"] == untouched, "nor on a speaker's bar"
+    assert drag["dragFromHandle"] == {"shown": "20%", "back": "20", "asked": ["volume -10"]}
+    assert drag["keys"] == {"shown": "25%", "back": "25", "asked": ["volume -5"]}, "the keyboard always moves it"
+    assert tap["tapAway"] == {"shown": "10%", "back": "10", "asked": ["volume -10", "volume -10"]}, "as before"
+    assert tap["speakerTapAway"]["asked"] == ["speakers/AABBCC0000A1/volume -10"] * 2
+    assert [shown[mode]["kept"] for mode in ("buttons", "drag", "tap")] == ["buttons", "drag", "tap"]
+
+
+def test_the_settings_page_offers_the_three_volume_bars_and_keeps_the_choice(tmp_path: Path) -> None:
+    shown = _run(tmp_path, "sliderChoice")
+    names = ["Buttons only", "Buttons and a slider you drag", "Buttons and a slider you tap"]
+    assert shown["offered"] == [[names[0], "true"], [names[1], "false"], [names[2], "false"]]
+    assert shown["after"] == [[names[0], "false"], [names[1], "true"], [names[2], "false"]]
+    assert shown["kept"] == "drag"
+
+
 def test_every_reason_to_wait_has_words_of_its_own(tmp_path: Path) -> None:
     """The page knows each reason the house can give; one it does not know reads as no speaker on."""
     texts = _run(tmp_path, "playTexts")

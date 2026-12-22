@@ -8,6 +8,7 @@ import { icon } from "../icons.js";
 import { lastStatus, loadStatus } from "../house.js";
 import { oncePerDoubleTap } from "../press.js";
 import { consolePlays, consoles, letConsolePlay, loadSettings, putAllBack, runningVersion, settingsKnown, shownValue, stepped, STEPPERS, stepSetting, watchSettings } from "../settings.js";
+import { SLIDER_MODES, sliderMode, useSliderMode } from "../slidermode.js";
 import { say, sayFailure } from "../toast.js";
 import { soon } from "./overlay.js";
 import { eachSpeaker } from "./speakers.js";
@@ -53,6 +54,7 @@ async function overviewPage() {
   const house = el("span", { class: "row-meta" });
   const release = el("p", { class: "settings-note settings-version" });
   const languages = languageGroup();
+  const sliders = sliderGroup();
   const speakers = new Map(); // by id: paints the speaker's line from the settings
   const speakerRow = (speaker) => {
     const meta = el("span", { class: "row-meta" });
@@ -68,11 +70,12 @@ async function overviewPage() {
     group(t("settings.wholeHouse"), row(`${OVERVIEW}/house`, t("settings.house"), house), planned("display"), planned("sound"), planned("alarm")),
     group(t("settings.eachSpeaker"), eachSpeaker({ class: "settings-rows" }, speakerRow), planned("group")),
     group(t("settings.sources"), el("div", { class: "settings-later" }, el("p", {}, t("settings.sources.later")), badge())),
+    sliders.node,
     languages.node,
     release,
     page.line,
   );
-  returnToLanguage(languages.current);
+  returnToChoice(picked?.group === "slider" ? sliders.current : languages.current);
   watchSettings(() => {
     house.textContent = houseLine();
     const running = runningVersion();
@@ -104,11 +107,11 @@ function speakerLine(speaker) {
   return t(consolePlays(speaker.id) ? "settings.console.in" : "settings.console.out");
 }
 
-let picked = null; // {y}: a language was just chosen, and where the page was scrolled to
+let picked = null; // {group, y}: a language or a volume bar was just chosen, and where the page was scrolled to
 
 function languageGroup() {
   const choose = async (code) => {
-    picked = { y: window.scrollY };
+    picked = { group: "language", y: window.scrollY };
     await use(code);
     document.dispatchEvent(new Event("languagechange"));
   };
@@ -121,8 +124,24 @@ function languageGroup() {
   return { node: group(t("settings.language"), el("div", { class: "lang-buttons" }, buttons)), current: buttons[offered.indexOf(language())] };
 }
 
-// Another language builds the screen anew: the person stays where they were, at the button they pressed.
-function returnToLanguage(button) {
+// How the volume bars on this page are moved; kept by this browser, like the language.
+function sliderGroup() {
+  const choose = (mode) => {
+    picked = { group: "slider", y: window.scrollY };
+    useSliderMode(mode);
+    document.dispatchEvent(new Event("slidermodechange"));
+  };
+  const button = (mode) => {
+    const here = mode === sliderMode();
+    return el("button", { type: "button", class: "mode-button", "aria-pressed": here ? "true" : "false", onclick: () => choose(mode) }, t(`settings.slider.${mode}`));
+  };
+  const buttons = SLIDER_MODES.map(button);
+  const node = group(t("settings.slider"), el("div", { class: "mode-buttons" }, buttons), el("p", { class: "settings-note" }, t("settings.slider.hint")));
+  return { node, current: buttons[SLIDER_MODES.indexOf(sliderMode())] };
+}
+
+// A choice that builds the screen anew: the person stays where they were, at the button they pressed.
+function returnToChoice(button) {
   if (!picked) return;
   window.scrollTo(0, picked.y);
   picked = null;
