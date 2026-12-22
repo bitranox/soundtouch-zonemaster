@@ -156,6 +156,21 @@ def test_channels_export_writes_atomically(
     assert not exported.with_name(exported.name + TEMP_SUFFIX).exists()
 
 
+def test_an_imported_channel_with_no_name_to_show_is_stored_by_its_number_and_said(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    database = created_by_the_service(tmp_path / "db.sqlite")
+    source = tmp_path / "edited.json"
+    channel = {"number": "14", "name": chr(0x1B), "kind": "radio", "url": "http://192.0.2.1/a"}
+    source.write_text(json.dumps({"channels": [channel]}), encoding="utf-8")
+
+    assert _run(monkeypatch, "--json", "--database", str(database), "channels", "import", str(source)) == 0
+    assert "channel 14: no name that can be shown, named by its number" in capsys.readouterr().err
+
+    assert _run(monkeypatch, "--database", str(database), "channels", "export", "--output", str(source)) == 0
+    assert json.loads(source.read_text(encoding="utf-8"))["channels"][0]["name"] == "14"
+
+
 def test_an_unusable_import_is_could_not_run_and_names_the_file(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:

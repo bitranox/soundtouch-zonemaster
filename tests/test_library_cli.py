@@ -397,13 +397,19 @@ def test_shelves_counts_by_the_configured_country_floor(
     assert said["countries_left_out"] == 1
 
 
+@pytest.mark.parametrize("left_out", [(100, "1 more country has"), (1000, "2 more countries have")])
 def test_shelves_human_output_says_how_many_countries_it_leaves_out(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    isolated_config_layers: Path,
+    tmp_path: Path,
+    left_out: tuple[int, str],
 ) -> None:
-    argv = ("--database", _with_a_library(tmp_path), "--set", "library.country_floor=100", "library", "shelves")
+    floor, said = left_out
+    argv = ("--database", _with_a_library(tmp_path), "--set", f"library.country_floor={floor}", "library", "shelves")
     assert _run(monkeypatch, *argv) == 0
     assert capsys.readouterr().out.splitlines()[-1] == (
-        "1 more countries have a number and no station of 100 votes or more (library.country_floor)"
+        f"{said} a number and no station of {floor} votes or more (library.country_floor)"
     )
 
 

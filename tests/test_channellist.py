@@ -264,6 +264,16 @@ class TestSeeding:
         assert found is not None
         assert (found.name, found.url, found.kind) == ("Orion", ORION_RELATIVE, ChannelKind.RADIO)
 
+    def test_a_preset_with_no_name_to_show_seeds_a_channel_named_by_its_number(self) -> None:
+        have = seed_from_presets(
+            {1: PresetStation(name="A", url="http://x/a"), 4: PresetStation(name="", url="http://x/d")}
+        )
+        assert [(one.number, one.name) for one in have.seeded.channels] == [("1", "A"), ("4", "4")]
+        assert have.said == (
+            "preset 4: no name that can be shown, so channel 4 is named by its number",
+            "seeded 2 channel(s) from presets",
+        )
+
     def test_seeding_nothing_is_an_empty_list_and_says_so(self) -> None:
         have = seed_from_presets(dict.fromkeys(range(1, 7)))
         assert have.seeded.channels == ()

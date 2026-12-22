@@ -118,7 +118,8 @@ All notable changes to this project are documented here. The format follows
   answer is no".
 - A channel name is read without its control characters, from an imported list, the database and a
   speaker's presets alike, and the address of a library station that gives no audio is logged escaped.
-  An escape sequence in one reached the terminal that reads the service's log.
+  An escape sequence in one reached the terminal that reads the service's log. A channel left with no
+  name that way is named by its number, and one line says so.
 - A command whose answer could not be written, on a full disk for example, exits 2. With `--json` it
   exited 0 and the envelope was gone; in text it exited 28, which is no exit code of these programs.
   So it does when standard error is full as well (`> /dev/full 2>&1`).

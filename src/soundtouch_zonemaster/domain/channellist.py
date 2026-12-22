@@ -434,8 +434,11 @@ def seed_from_presets(presets: Mapping[int, PresetStation | None]) -> SeedingRep
         if preset is None:
             said.append(f"preset {number}: no preset there, so channel {number} stays free")
             continue
+        if not preset.name:
+            said.append(f"preset {number}: no name that can be shown, so channel {number} is named by its number")
+        name = preset.name or str(number)
         try:
-            seeded.append(Channel(number=str(number), name=preset.name, kind=ChannelKind.RADIO, url=preset.url))
+            seeded.append(Channel(number=str(number), name=name, kind=ChannelKind.RADIO, url=preset.url))
         except ChannelNumberError as exc:
             raise SeedingError(tuple(said), exc) from exc
     said.append(f"seeded {len(seeded)} channel(s) from presets")

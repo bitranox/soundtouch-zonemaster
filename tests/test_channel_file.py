@@ -278,6 +278,20 @@ class TestLoading:
 
         assert [one.name for one in load_channels(path, log=_log_to([])).channels] == ["Jazz [2J 1m FM"]
 
+    def test_a_name_with_nothing_to_show_is_the_channel_s_number_and_that_is_said_once(self, tmp_path: Path) -> None:
+        """Its bare number still says which channel plays; an empty name says nothing anywhere."""
+        path = tmp_path / "channels.json"
+        names = {"1": chr(0x1B) + chr(0x9B), "2": "Jazz", "3": "\t\n"}
+        fields = [{"number": n, "name": s, "kind": "radio", "url": "http://192.0.2.1/1"} for n, s in names.items()]
+        path.write_text(json.dumps({"channels": fields}), encoding="utf-8")
+        lines: list[tuple[str, str]] = []
+
+        assert [one.name for one in load_channels(path, log=_log_to(lines)).channels] == ["1", "Jazz", "3"]
+        assert lines == [
+            ("channels", f"{path}: channel 1, 3: no name that can be shown, named by its number"),
+            ("channels", f"{path}: 3 channel(s)"),
+        ]
+
     def test_a_file_written_with_a_byte_order_mark_loads(self, tmp_path: Path) -> None:
         """Windows writes "UTF-8 with BOM", and this file is edited over SMB from there.
 

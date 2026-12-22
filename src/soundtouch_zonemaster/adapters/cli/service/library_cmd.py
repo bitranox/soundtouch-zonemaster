@@ -319,10 +319,12 @@ def _shelves_table(report: LibraryShelvesReport, *, country_floor: int) -> str:
     dialled = f"dial a shelf's number and a rank, {first}1 for the first station of shelf {first}"
     heading = "shelf   kind     stations  name"
     if report.countries_left_out:
-        rows.append(
-            f"{report.countries_left_out} more countries have a number and no station of {country_floor} votes "
-            "or more (library.country_floor)"
+        left_out = (
+            "1 more country has"
+            if report.countries_left_out == 1
+            else f"{report.countries_left_out} more countries have"
         )
+        rows.append(f"{left_out} a number and no station of {country_floor} votes or more (library.country_floor)")
     return "\n".join([f"{report.database}: {len(report.shelves)} shelves; {dialled}", heading, *rows])
 
 

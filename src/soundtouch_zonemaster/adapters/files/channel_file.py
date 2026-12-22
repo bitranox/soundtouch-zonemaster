@@ -16,7 +16,7 @@ into one; two field validators calling :func:`a_number_a_key_can_press` and
 :func:`a_url_the_master_can_fetch` keep the count and keep the rule in one place.
 """
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator, model_validator
@@ -73,7 +73,7 @@ class ChannelDocument(BaseModel):
     @classmethod
     def _a_name_that_can_be_logged(cls, value: str) -> str:
         """Mended, not refused: the stored rows are read through this too, and a control character in
-        a name is no reason for a house not to start."""
+        a name is no reason for a house not to start. One that leaves nothing is ``to_channel``'s."""
         return printable_station_name(value)
 
     @field_validator("url")
@@ -101,7 +101,13 @@ class ChannelDocument(BaseModel):
         return cls(**asdict(channel))
 
     def to_channel(self) -> Channel:
-        return Channel(**self.model_dump())
+        """The channel this row describes, named by its number when it has no name that can be shown.
+
+        A station of the library falls back to its id for the same reason (``stored_station_name``):
+        an empty name says nothing in the log, on a speaker's display or on the page.
+        """
+        channel = Channel(**self.model_dump())
+        return channel if channel.name else replace(channel, name=channel.number)
 
 
 class ChannelListDocument(BaseModel):
@@ -161,6 +167,8 @@ def parse_channels(data: bytes, *, origin: str, log: LogFn) -> ChannelList:
     except ValidationError as exc:
         raise ChannelFileError(f"{origin}: unusable ({exc.error_count()} problem(s))") from exc
     channels = parsed.to_channel_list()
+    if nameless := ", ".join(one.number for one in parsed.channels if not one.name):
+        log("channels", f"{origin}: channel {nameless}: no name that can be shown, named by its number")
     log("channels", f"{origin}: {len(channels.channels)} channel(s)")
     return channels
 
