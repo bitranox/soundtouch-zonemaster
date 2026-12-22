@@ -11,9 +11,8 @@ import { endingPause, goingOn, HOUSE_WAIT_MS, isPaused, isPausing, openPause, wi
 import { spinning } from "../pressmode.js";
 import { oncePerDoubleTap } from "../press.js";
 import { say, sayFailure } from "../toast.js";
-import { drop, granted, hold, leftAsItIs, openWish, release, speakerKey, speakerWish, spins, wish } from "../wishes.js";
+import { drop, granted, hold, leftAsItIs, ON_ITS_WAY_MS, openWish, release, speakerKey, speakerWish, spins, wish } from "../wishes.js";
 
-const JOINED_BY_MS = 3000; // a speaker taken in for the play shows in the status about then
 const FOLLOWED_BY_MS = [1500, 4000]; // the speakers have taken a pause or a power off, then reported it
 
 // What a press asks of the whole house: to go on, with a number or without (pausing.js holds the pause).
@@ -120,7 +119,7 @@ async function dial({ name, asking, ask, wanted }) {
   if (newest !== mine) return;
   newest = null;
   tell();
-  lookAgain(0, JOINED_BY_MS);
+  lookAgain(0, ON_ITS_WAY_MS); // a speaker taken in for the play shows in the status about then
 }
 
 // What an answer changed stands in for the status until that says it as well; a play that came to

@@ -188,9 +188,11 @@ const someDue = (when) => [...wishes.values()].some((one) => one.dueSince !== nu
 // WAKE_WINDOW_S (domain/membership.py): for so long the service still counts a speaker's switching on
 // as the reason to take it into the zone. One that is not in by then is not coming.
 const SPEAKER_WAIT_MS = 20000;
-// A speaker on its way in or out when the house was asked shows as there within about this time. One
-// that plays its own source looks the same in the status, so it is taken for that no longer.
-const ON_ITS_WAY_MS = 3000;
+/**
+ * A speaker on its way in or out when the house was asked shows as there within about this time. One
+ * that plays its own source looks the same in the status, so it is taken for that no longer.
+ */
+export const ON_ITS_WAY_MS = 3000;
 
 export const speakerKey = (id) => `speaker/${id}`;
 
