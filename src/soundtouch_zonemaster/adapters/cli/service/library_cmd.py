@@ -1,17 +1,19 @@
-"""``library status`` and ``library show``: the station library, read from the command line.
+"""``library status``, ``library show`` and ``library shelves``: the station library, read from the command line.
 
-Both open the database WITHOUT the writer lock, like ``switch``, so they answer while the service
-runs; neither writes anything. The library is replaced only by the running service's daily update,
+All three open the database WITHOUT the writer lock, like ``switch``, so they answer while the
+service runs; none writes anything. The library is replaced only by the running service's daily update,
 so there is no verb here that changes it.
 
 ``show`` answers with what a number plays NOW: a short rank names the shelf's current top six, so
 its answer depends on the shelf order the configuration gives (``library.house_countries`` and the
-two floors). That order is read through the same config layers the service reads.
+two floors). That order is read through the same config layers the service reads, and so is the
+one ``shelves`` counts stations by: which style sits on which style shelf and which country got which
+country number is otherwise written only in the data repo's ``styles.json`` and one log line.
 """
 
 import unicodedata
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import rich_click as click
 from pydantic import BaseModel
@@ -19,7 +21,7 @@ from pydantic import BaseModel
 from ....__init__conf__ import service_command
 from ....application.errors import StoreError
 from ....application.outcome import ExitCode, OptionsError
-from ....domain.library import PickReason, StationStatus, is_library_number, is_stale
+from ....domain.library import PickReason, ShelfKind, StationStatus, is_library_number, is_stale
 from ...config.errors import ConfigInputError
 from .. import safe_console
 from ..boundary import configured_settings, layered_shelf_order
@@ -29,10 +31,25 @@ from ..typed_click import argument
 from .store_cmd import open_store_or_exit
 
 if TYPE_CHECKING:
+    from ....domain.browse import ShelfSummary
     from ....domain.library import LibraryPick, LibraryStatus, ShelfOrder
     from ..context import Shared
 
-__all__ = ["LibraryShowReport", "LibraryStatusReport", "LibraryStatusView", "PickView", "StationView", "cli_library"]
+__all__ = [
+    "LibraryShelvesReport",
+    "LibraryShowReport",
+    "LibraryStatusReport",
+    "LibraryStatusView",
+    "PickView",
+    "ShelfView",
+    "StationView",
+    "cli_library",
+]
+
+ShelfKindWord = Literal["style", "country"]
+"""How a shelf's kind is named outside the program: the digit a number starts with is the wire value."""
+
+_KIND_WORDS: dict[ShelfKind, ShelfKindWord] = {ShelfKind.STYLE: "style", ShelfKind.COUNTRY: "country"}
 
 _SHORT_SHA = 7
 
@@ -90,6 +107,27 @@ class LibraryShowReport(BaseModel):
     pick: PickView | None
 
 
+class ShelfView(BaseModel):
+    """One shelf: the number that dials it, a style's name or a country's code, and its station count."""
+
+    number: str
+    kind: ShelfKindWord
+    name: str
+    stations: int
+
+
+class LibraryShelvesReport(BaseModel):
+    """What ``library shelves`` reports: every named style shelf in slot order, then every country
+    shelf in number order; empty before the first update."""
+
+    database: str
+    shelves: list[ShelfView]
+
+
+def _shelf_view(tile: ShelfSummary) -> ShelfView:
+    return ShelfView(number=tile.number, kind=_KIND_WORDS[tile.shelf.kind], name=tile.name, stations=tile.stations)
+
+
 def _status_view(status: LibraryStatus, *, now: datetime) -> LibraryStatusView:
     return LibraryStatusView(
         sha=status.sha,
@@ -116,7 +154,7 @@ def _pick_view(pick: LibraryPick) -> PickView:
 
 @click.group("library", context_settings={"help_option_names": ["-h", "--help"]})
 def cli_library() -> None:
-    """The station library: which one the house holds, and what a library number plays now."""
+    """The station library: which one the house holds, its shelves, and what a library number plays now."""
 
 
 @cli_library.command("status", context_settings={"help_option_names": ["-h", "--help"]})
@@ -173,6 +211,29 @@ def cli_library_show(ctx: click.Context, *, number: str) -> None:
         ctx.exit(ExitCode.REFUSED)
 
 
+@cli_library.command("shelves", context_settings={"help_option_names": ["-h", "--help"]})
+@click.pass_context
+def cli_library_shelves(ctx: click.Context) -> None:
+    """Every style and country shelf, its number and its station count; exit 1 before a library is loaded."""
+    shared = shared_of(ctx)
+    command = f"{service_command} library shelves"
+    order = _order_or_exit(ctx, shared, command=command)
+    store = open_store_or_exit(ctx, shared, exclusive=False, command=command)
+    try:
+        tiles = store.library_shelves(order=order)
+        where = store.where
+    except StoreError as exc:
+        report_failure(exc, command=command, mode=shared.mode)
+        ctx.exit(ExitCode.ERROR)
+        return
+    finally:
+        store.close()
+    report = LibraryShelvesReport(database=where, shelves=[_shelf_view(tile) for tile in tiles])
+    _write(shared, command=command, report=report, ok=bool(report.shelves), human=_shelves_table(report))
+    if not report.shelves:
+        ctx.exit(ExitCode.REFUSED)
+
+
 def _order_or_exit(ctx: click.Context, shared: Shared, *, command: str) -> ShelfOrder:
     try:
         return layered_shelf_order(configured_settings(config_for(shared).config))
@@ -225,13 +286,30 @@ def _show_line(report: LibraryShowReport) -> str:
     )
 
 
+def _shelves_table(report: LibraryShelvesReport) -> str:
+    """One line naming the database, then a table: number, kind, station count, name (escaped)."""
+    if not report.shelves:
+        return f"{report.database}: no library yet, so no shelves"
+    rows = [
+        f"{shelf.number:<6}  {shelf.kind:<7}  {shelf.stations:>8}  {_shown(shelf.name)}" for shelf in report.shelves
+    ]
+    return "\n".join([f"{report.database}: {len(report.shelves)} shelves", "number  kind     stations  name", *rows])
+
+
 def _write(
-    shared: Shared, *, command: str, report: LibraryStatusReport | LibraryShowReport, ok: bool, human: str
+    shared: Shared,
+    *,
+    command: str,
+    report: LibraryStatusReport | LibraryShowReport | LibraryShelvesReport,
+    ok: bool,
+    human: str,
 ) -> None:
     if shared.mode.machine:
         if isinstance(report, LibraryStatusReport):
             write_envelope(Envelope[LibraryStatusReport](ok=ok, command=command, data=report), mode=shared.mode)
-        else:
+        elif isinstance(report, LibraryShowReport):
             write_envelope(Envelope[LibraryShowReport](ok=ok, command=command, data=report), mode=shared.mode)
+        else:
+            write_envelope(Envelope[LibraryShelvesReport](ok=ok, command=command, data=report), mode=shared.mode)
         return
     safe_console.echo(human)

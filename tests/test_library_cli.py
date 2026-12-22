@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from library_archive import UNPACKED_CAP, Archive, Line, library_of, write_archive
+from library_archive import UNPACKED_CAP, Archive, Line, library_of, styles_json, write_archive
 from pydantic import BaseModel, ValidationError
 from service_database import created_by_the_service
 
@@ -193,7 +193,7 @@ def test_the_config_text_names_the_first_country_numbers_as_they_are_given() -> 
     assert list(match.groups()) == [f"{ShelfKind.COUNTRY.value}{key}" for key in SHELF_KEYS[:2]]
 
 
-@pytest.mark.parametrize("verb", [("status",), ("show", "2111")], ids=["status", "show"])
+@pytest.mark.parametrize("verb", [("status",), ("show", "2111"), ("shelves",)], ids=["status", "show", "shelves"])
 def test_both_verbs_read_while_the_service_holds_the_database(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -353,3 +353,110 @@ def test_a_library_verb_on_a_missing_database_creates_nothing(
     envelope = _envelope(capsys)
     assert (envelope["ok"], envelope["command"]) == (False, "soundtouch-zonemaster-service library status")
     assert "only the service creates the house database" in envelope["message"]
+
+
+SHELVES = [
+    {"number": "211", "kind": "style", "name": "Rock", "stations": 2},
+    {"number": "212", "kind": "style", "name": "Jazz", "stations": 0},
+    {"number": "213", "kind": "style", "name": "News", "stations": 0},
+    {"number": "221", "kind": "style", "name": "Classical", "stations": 0},
+    {"number": "311", "kind": "country", "name": "AT", "stations": 1},
+    {"number": "312", "kind": "country", "name": "DE", "stations": 1},
+]
+"""What ``library shelves`` names for :data:`LINES`: every named style slot (a style with no
+station still has its number), then each country with a station, in number order."""
+
+
+def test_shelves_lists_every_style_and_country_shelf_with_its_number(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    database = _with_a_library(tmp_path)
+    assert _run(monkeypatch, "--json", "--database", database, "library", "shelves") == 0
+    envelope = _envelope(capsys)
+    assert (envelope["ok"], envelope["command"]) == (True, "soundtouch-zonemaster-service library shelves")
+    assert envelope["data"] == {"database": database, "shelves": SHELVES}
+
+
+def test_shelves_counts_by_the_configured_country_floor(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    """The counts are the service's own: a country floor above a station's votes takes it off its
+    country shelf, so the verb reads the shelf order through the same config layers."""
+    database = _with_a_library(tmp_path)
+    argv = ("--json", "--database", database, "--set", "library.country_floor=100", "library", "shelves")
+    assert _run(monkeypatch, *argv) == 0
+    countries = [shelf for shelf in _envelope(capsys)["data"]["shelves"] if shelf["kind"] == "country"]
+    assert countries == [{"number": "312", "kind": "country", "name": "DE", "stations": 1}]
+
+
+def test_shelves_without_a_library_answers_no(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    database = str(created_by_the_service(tmp_path / "db.sqlite"))
+    assert _run(monkeypatch, "--json", "--database", database, "library", "shelves") == 1
+    envelope = _envelope(capsys)
+    assert (envelope["ok"], envelope["data"]) == (False, {"database": database, "shelves": []})
+
+
+def test_shelves_on_a_missing_database_creates_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    missing = tmp_path / "nothing-here.sqlite"
+    assert _run(monkeypatch, "--json", "--database", str(missing), "library", "shelves") == 2
+    assert not missing.exists()
+    assert "only the service creates the house database" in _envelope(capsys)["message"]
+
+
+def test_shelves_human_output_is_a_table(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    database = _with_a_library(tmp_path)
+    assert _run(monkeypatch, "--database", database, "library", "shelves") == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"{database}: 6 shelves",
+        "number  kind     stations  name",
+        "211     style           2  Rock",
+        "212     style           0  Jazz",
+        "213     style           0  News",
+        "221     style           0  Classical",
+        "311     country         1  AT",
+        "312     country         1  DE",
+    ]
+
+
+def test_shelves_human_output_without_a_library_says_so(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    database = str(created_by_the_service(tmp_path / "db.sqlite"))
+    assert _run(monkeypatch, "--database", database, "library", "shelves") == 1
+    assert capsys.readouterr().out == f"{database}: no library yet, so no shelves\n"
+
+
+def test_shelves_human_output_escapes_control_characters_in_a_style_name(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], isolated_config_layers: Path, tmp_path: Path
+) -> None:
+    """A style's name comes from the data repo's styles.json, the same outside boundary as a
+    station's name, so it is escaped in the table the same way and kept as it is in the envelope."""
+    database = str(created_by_the_service(tmp_path / "db.sqlite"))
+    store = SqlHouseStore(database, log=lambda _k, _t: None)
+    store.open(exclusive=True)
+    try:
+        archive = write_archive(
+            tmp_path / "library.tar.gz",
+            Archive(lines=library_of(LINES), styles=styles_json({"11": _HOSTILE_NAME})),
+        )
+        store.replace_library(
+            archive,
+            sha=SHA,
+            order=ShelfOrder(house_countries=(), world_floor=50, country_floor=5),
+            max_bad_fraction=MAX_BAD_FRACTION,
+            max_unpacked_bytes=UNPACKED_CAP,
+        )
+    finally:
+        store.close()
+    assert _run(monkeypatch, "--database", database, "library", "shelves") == 0
+    out = capsys.readouterr().out
+    assert not any(ord(character) < 0x20 or 0x7F <= ord(character) < 0xA0 for character in out.replace("\n", ""))
+    assert "211     style           2  Rock \\x1b]0;x\\x07\\x1b[2J FM" in out
+    assert _run(monkeypatch, "--json", "--database", database, "library", "shelves") == 0
+    assert _envelope(capsys)["data"]["shelves"][0]["name"] == _HOSTILE_NAME
