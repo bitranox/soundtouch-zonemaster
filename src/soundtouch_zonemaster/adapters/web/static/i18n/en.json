@@ -105,6 +105,7 @@
   "play.switchedOff": "The house was switched off in the meantime.",
   "play.switchedOn": "The house is switched on.",
   "play.waiting": "{name} plays as soon as a speaker is switched on.",
+  "play.waitingPort": "{name} plays as soon as the zone can start: another program is using a port it needs.",
   "search.none": "Nothing found",
   "settings.alarm": "Alarm",
   "settings.alarm.intro": "Defaults for new alarms. Every alarm may differ from them.",

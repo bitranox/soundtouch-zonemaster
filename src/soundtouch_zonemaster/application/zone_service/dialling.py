@@ -550,10 +550,13 @@ class Dialling(HousePause):
             # blind to every other deadline while it fetches. Both were measured in the flat on
             # 2026-09-20 as a key acting 4.67 s after its window (OPEN-WORK rank 172).
             self._start_the_channel_soon(master, channel)
-        outcome = PlayOutcome.PLAYING if self._somebody_hears_the_house() else PlayOutcome.WAITING
+        waiting_for = self._why_nobody_hears_the_house()
+        outcome = PlayOutcome.PLAYING if waiting_for is None else PlayOutcome.WAITING
         # Last, once the number is saved: a house that comes on must not come on without it.
         switched_on = dial.switch_on and await self._switched_on_by_the_page(dial)
-        return PlayAnswer(outcome=outcome, number=channel.number, name=channel.name, switched_on=switched_on)
+        return PlayAnswer(
+            outcome=outcome, number=channel.number, name=channel.name, switched_on=switched_on, waiting_for=waiting_for
+        )
 
     async def _switched_on_by_the_page(self, dial: Dial) -> bool:
         """Write the switch row on; say whether it moved. The service acts on the row at its next poll."""

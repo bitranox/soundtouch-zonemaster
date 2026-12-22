@@ -110,7 +110,9 @@ function outcomeText(answer, tapped) {
   const name = answer.name ?? tapped;
   const texts = {
     playing: () => t(answer.instead ? "play.instead" : "play.playing", { name }),
-    waiting: () => t("play.waiting", { name }),
+    // Nobody hears it yet: no speaker is on, or another program holds a port the zone needs, when
+    // switching a speaker on would not help.
+    waiting: () => t(answer.waiting_for === "zone_port_held" ? "play.waitingPort" : "play.waiting", { name }),
     no_audio: () => t("play.noAudio", { name }),
     overtaken: () => t("play.overtaken"),
     switched_off: () => t(tapped === null ? "step.houseOff" : "play.switchedOff"),

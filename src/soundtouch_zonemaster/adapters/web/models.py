@@ -244,6 +244,7 @@ def play_json(answer: PlayAnswer) -> dict[str, object]:
         "name": answer.name,
         "instead": answer.instead,
         "switched_on": answer.switched_on,
+        "waiting_for": None if answer.waiting_for is None else answer.waiting_for.value,
     }
 
 

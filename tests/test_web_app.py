@@ -34,6 +34,7 @@ from soundtouch_zonemaster.domain.browse import (
     SpeakerRefusal,
     SpeakerRefusedError,
     SpeakerState,
+    WaitReason,
 )
 from soundtouch_zonemaster.domain.channellist import Channel
 from soundtouch_zonemaster.domain.enums import ChannelKind
@@ -466,8 +467,18 @@ async def test_a_play_is_answered_with_what_came_of_it() -> None:
         "name": "Second <b>FM</b>",
         "instead": True,
         "switched_on": True,
+        "waiting_for": None,
     }
     assert house.asked == [f"play 2111 {INSIDE[0]}"], "the browser's address goes with it, for the log"
+
+
+@pytest.mark.parametrize("reason", list(WaitReason))
+async def test_a_waiting_play_says_why_nobody_hears_it(reason: WaitReason) -> None:
+    """Backlog [273]: a held zone port is no "switch a speaker on"; the page needs to tell the two apart."""
+    house = FakeHouse(played=PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve", waiting_for=reason))
+    async with _client(house) as client:
+        answer = await client.post("/api/v1/play", json={"number": "12"})
+    assert (answer.json()["outcome"], answer.json()["waiting_for"]) == ("waiting", reason.value)
 
 
 async def test_a_number_nothing_has_is_no_such_number() -> None:

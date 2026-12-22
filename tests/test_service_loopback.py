@@ -94,6 +94,7 @@ from soundtouch_zonemaster.domain.browse import (
     SpeakerPower,
     SpeakerRefusal,
     SpeakerRefusedError,
+    WaitReason,
 )
 from soundtouch_zonemaster.domain.channellist import Channel, ChannelList, reserved_for_the_library
 from soundtouch_zonemaster.domain.dialling import WINDOW_DEFAULT_S, WINDOW_FLOOR_S
@@ -8059,7 +8060,9 @@ async def test_a_play_while_another_program_holds_a_zone_port_answers_waiting(wo
 
             answer = await service.play("12", asked_by=PEER)
 
-            assert answer == PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve")
+            assert answer == PlayAnswer(
+                outcome=PlayOutcome.WAITING, number="12", name="Twelve", waiting_for=WaitReason.ZONE_PORT_HELD
+            ), "switching a speaker on would not help, and the page says so"
             assert joins(world.studio) == [], "and nobody was taken into a zone"
             assert _state_of(options).channel == "12", "it is booked all the same"
 
@@ -8073,6 +8076,32 @@ async def test_a_play_while_another_program_holds_a_zone_port_answers_waiting(wo
     await nothing_answers_on(MASTER, 40002)
 
 
+async def test_a_play_while_the_only_box_on_refuses_to_join_answers_what_the_house_believes(
+    world: World, tmp_path: Path
+) -> None:
+    """Backlog [273] (c): a box that refused its join is still on and still belongs, and is tried again.
+
+    The house counts it as on its way in, as it counts any box it is about to take in, so the page
+    hears "playing" and not "waiting"; the retry (``JOIN_RETRY_S``) then takes it in without a press.
+    The hallway stays asleep, so the refusing studio is the only box that could hear the number.
+    """
+    options = _options(world, tmp_path)
+    _one_and_twelve(world, options)
+    world.studio.refuse = frozenset({"/setZone"})
+    logs: list[str] = []
+    async with _running(options, logs) as service:
+        await _wake_on_preset(world.studio, STUDIO_ID, 1)
+        await eventually(lambda: any("did not join" in line for line in logs), "the studio refused")
+
+        answer = await service.play("12", asked_by=PEER)
+
+        assert answer == PlayAnswer(outcome=PlayOutcome.PLAYING, number="12", name="Twelve")
+        world.studio.refuse = frozenset()
+        await eventually(
+            lambda: any("joined;" in line for line in logs), "it is taken in by the retry", timeout=JOIN_RETRY_S + 10.0
+        )
+
+
 async def test_a_house_number_from_no_box_with_no_speaker_on_is_booked_and_answers_waiting(
     world: World, tmp_path: Path
 ) -> None:
@@ -8082,7 +8111,9 @@ async def test_a_house_number_from_no_box_with_no_speaker_on_is_booked_and_answe
     async with _dialling_for_no_box(options, logs) as service:
         await eventually(lambda: service.master is not None, "the zone stands, empty")
         answer = await service.dialled("12")
-        assert answer == PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve")
+        assert answer == PlayAnswer(
+            outcome=PlayOutcome.WAITING, number="12", name="Twelve", waiting_for=WaitReason.NO_SPEAKER
+        )
         assert world.fetches == [], "a zone nobody is in pulls no station"
         assert joins(world.studio) == [], "and no box is taken in for the page"
         await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
@@ -8191,7 +8222,9 @@ async def test_a_play_on_a_house_switched_off_books_the_number_and_switches_it_o
     async with _running(options, logs) as service:
         await eventually(lambda: any("registry" in line for line in logs), "the service started")
         answer = await service.play("12", asked_by=PEER)
-        assert answer == PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve", switched_on=True)
+        assert answer == PlayAnswer(
+            outcome=PlayOutcome.WAITING, number="12", name="Twelve", switched_on=True, waiting_for=WaitReason.NO_SPEAKER
+        )
         dialled = next(n for n, line in enumerate(logs) if f"{PEER} on the page dialled 12: Twelve" in line)
         switched = next(n for n, line in enumerate(logs) if f"{PEER} on the page switched the house on" in line)
         assert dialled < switched
@@ -8242,7 +8275,9 @@ async def test_a_play_before_the_released_boxes_report_standby_answers_waiting(
 
         answer = await service.play("12", asked_by=PEER)
 
-        assert answer == PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve", switched_on=True)
+        assert answer == PlayAnswer(
+            outcome=PlayOutcome.WAITING, number="12", name="Twelve", switched_on=True, waiting_for=WaitReason.NO_SPEAKER
+        )
         await asyncio.sleep(0.3)
         await _both_fall_asleep(world)
         await eventually(lambda: service.master is not None and not _slaves(service), "the house is on, and silent")
@@ -8268,7 +8303,9 @@ async def test_a_stray_word_of_our_stream_after_the_off_does_not_make_a_play_hea
 
         answer = await service.play("12", asked_by=PEER)
 
-        assert answer == PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve", switched_on=True)
+        assert answer == PlayAnswer(
+            outcome=PlayOutcome.WAITING, number="12", name="Twelve", switched_on=True, waiting_for=WaitReason.NO_SPEAKER
+        )
 
 
 async def test_a_play_with_one_box_asleep_and_one_that_never_left_answers_playing(world: World, tmp_path: Path) -> None:
@@ -8336,7 +8373,9 @@ async def test_a_play_between_an_off_seen_and_the_zone_dissolved_answers_waiting
 
         answer = await service.play("12", asked_by=PEER)
 
-        assert answer == PlayAnswer(outcome=PlayOutcome.WAITING, number="12", name="Twelve", switched_on=True)
+        assert answer == PlayAnswer(
+            outcome=PlayOutcome.WAITING, number="12", name="Twelve", switched_on=True, waiting_for=WaitReason.NO_SPEAKER
+        )
         await eventually(lambda: len(dissolves(world.studio)) == 1, "the Off was acted on after it")
 
 

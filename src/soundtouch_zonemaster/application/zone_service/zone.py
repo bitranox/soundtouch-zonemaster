@@ -20,7 +20,15 @@ import time
 from typing import TYPE_CHECKING, Final
 
 from ...domain import zonexml
-from ...domain.browse import PlayOutcome, SpeakerMode, SpeakerPower, SpeakerRefusal, SpeakerRefusedError, power_of
+from ...domain.browse import (
+    PlayOutcome,
+    SpeakerMode,
+    SpeakerPower,
+    SpeakerRefusal,
+    SpeakerRefusedError,
+    WaitReason,
+    power_of,
+)
 from ...domain.channellist import reserved_for_the_library
 from ...domain.enums import BoxKey, ChannelEnd, ChannelKind
 from ...domain.logfn import ERROR_KIND
@@ -264,20 +272,21 @@ class ZoneReconcile(VolumeGuard):
         """
         return self.policy.target_members(list(self._speakers.values())) - self._out_of_multiroom
 
-    def _somebody_hears_the_house(self) -> bool:
-        """Whether a box is in the zone to stay, or on its way in: what makes a booked number heard.
+    def _why_nobody_hears_the_house(self) -> WaitReason | None:
+        """None when a box is in the zone to stay, or on its way in: what makes a booked number heard.
 
-        Not the same question as who belongs. A box the house has just let go belongs until it
-        reports standby, and so does every box of a zone whose Off the service has seen and the
-        next pass acts on. Neither hears a number booked now. And nobody does while the last pass
-        found a port held by another program: there is no zone then, whoever is on.
+        Otherwise why not. Not the same question as who belongs. A box the house has just let go
+        belongs until it reports standby, and so does every box of a zone whose Off the service has
+        seen and the next pass acts on. Neither hears a number booked now. And nobody does while the
+        last pass found a port held by another program: there is no zone then, whoever is on, and
+        switching a speaker on would not help, which is why that reason is a reason of its own.
         """
         if self._last_reported.ports_busy:
-            return False
+            return WaitReason.ZONE_PORT_HELD
         hearing = {device_id for device_id in self._who_belongs() if not self.policy.is_let_go(device_id)}
         if not self._on:
             hearing -= self._joined.keys()
-        return bool(hearing)
+        return None if hearing else WaitReason.NO_SPEAKER
 
     async def _follow_a_move(self, master: ZoneMasterPort) -> None:
         """Let go of a box that is on a new address, so it can be taken back at the new one.

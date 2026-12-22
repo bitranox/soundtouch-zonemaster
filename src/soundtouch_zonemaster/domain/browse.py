@@ -37,6 +37,7 @@ __all__ = [
     "SpeakerRefusal",
     "SpeakerRefusedError",
     "SpeakerState",
+    "WaitReason",
     "fold",
     "power_of",
     "query_or_refuse",
@@ -294,6 +295,15 @@ class PlayOutcome(StrEnum):
     """No result yet. The asking goes on, and books the station when it answers."""
 
 
+class WaitReason(StrEnum):
+    """Why a booked number is ``WAITING``: what has to happen before somebody hears it."""
+
+    NO_SPEAKER = "no_speaker"
+    """No speaker is on (or every one is on its way out): it plays as soon as one is switched on."""
+    ZONE_PORT_HELD = "zone_port_held"
+    """Another program holds a port the zone needs, so there is no zone, whoever is on."""
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PlayAnswer:
     """What came of it, and the station it is about.
@@ -301,7 +311,8 @@ class PlayAnswer:
     ``number`` is the one the house is on now when something was booked (a library station's own
     number, the fallback's included), and the one asked for when nothing was; empty when the house
     is on nothing. ``instead`` says that another station than the one asked for was booked, and
-    ``switched_on`` that the house was off and this turned it on.
+    ``switched_on`` that the house was off and this turned it on. ``waiting_for`` says why nobody
+    hears it yet, for a ``WAITING`` answer and no other.
     """
 
     outcome: PlayOutcome
@@ -309,6 +320,7 @@ class PlayAnswer:
     name: str | None
     instead: bool = False
     switched_on: bool = False
+    waiting_for: WaitReason | None = None
 
 
 def speaker_lines(

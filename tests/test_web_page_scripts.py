@@ -16,7 +16,7 @@ import pytest
 
 from soundtouch_zonemaster.adapters.web.static import STATIC_ROOT
 from soundtouch_zonemaster.application.zone_service.page import PAGE_READ_BOUND_S
-from soundtouch_zonemaster.domain.browse import PlayOutcome
+from soundtouch_zonemaster.domain.browse import PlayOutcome, WaitReason
 from soundtouch_zonemaster.domain.preferences import PreferenceName, checked
 
 PAUSED = "The house is paused. Play goes on from here."
@@ -153,6 +153,7 @@ def test_every_answer_to_a_play_has_its_words(tmp_path: Path) -> None:
         "playing": "Playing Wahl",
         "instead": "No sound from the station you chose. Playing Second.",
         "waiting": "Wahl plays as soon as a speaker is switched on.",
+        "waitingPort": "Wahl plays as soon as the zone can start: another program is using a port it needs.",
         "switchedOn": "The house is switched on. Wahl plays as soon as a speaker is switched on.",
         "no_audio": "Wahl gives no sound right now. Nothing was changed.",
         "overtaken": "Another station was chosen in the meantime.",
@@ -168,6 +169,14 @@ def test_no_outcome_is_left_without_words(tmp_path: Path) -> None:
     """An outcome the page does not know throws in the middle of a tap, and the person reads nothing."""
     said = set(_run(tmp_path / "play", "playTexts")) | set(_run(tmp_path / "step", "steps")["texts"])
     assert {outcome.value for outcome in PlayOutcome} - said == set()
+
+
+def test_every_reason_to_wait_has_words_of_its_own(tmp_path: Path) -> None:
+    """The page knows each reason the house can give; one it does not know reads as no speaker on."""
+    texts = _run(tmp_path, "playTexts")
+    by_reason = {WaitReason.NO_SPEAKER: texts["waiting"], WaitReason.ZONE_PORT_HELD: texts["waitingPort"]}
+    assert set(by_reason) == set(WaitReason), "a new reason needs a text on the page and a case in playTexts"
+    assert len(set(by_reason.values())) == len(by_reason)
 
 
 def test_of_two_stations_tapped_only_the_later_one_is_spoken_of(tmp_path: Path) -> None:

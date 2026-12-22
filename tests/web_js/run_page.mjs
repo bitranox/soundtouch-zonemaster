@@ -176,8 +176,9 @@ const scenarios = {
     const cases = {
       playing: played("playing"),
       instead: played("playing", { name: "Second", instead: true }),
-      waiting: played("waiting"),
-      switchedOn: played("waiting", { switched_on: true }),
+      waiting: played("waiting", { waiting_for: "no_speaker" }),
+      waitingPort: played("waiting", { waiting_for: "zone_port_held" }),
+      switchedOn: played("waiting", { switched_on: true, waiting_for: "no_speaker" }),
       no_audio: played("no_audio"),
       overtaken: played("overtaken"),
       switched_off: played("switched_off"),
