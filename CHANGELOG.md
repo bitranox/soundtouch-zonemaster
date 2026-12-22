@@ -93,6 +93,9 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- On the web page's main screen, a speaker tile shows the whole of "Not in multiroom" and "Not heard
+  from yet"; on a small phone, and in German on a wider one too, the end was cut off. On the smallest
+  phones the settings' labels stand above their buttons, so their words no longer break in the middle.
 - On the web page's main screen, a speaker playing on its own that is switched off now shows its dot
   as a ring and loses its amber edge; it kept both while it slept.
 - The links in the README now work on the PyPI project page: they name the guide pages, the
