@@ -7,6 +7,7 @@ import { el, paintBusy, replace } from "../dom.js";
 import { follow, houseSaid, lastStatus, loadStatus, lookAgain, zonePlays } from "../house.js";
 import { t } from "../i18n.js";
 import { icon } from "../icons.js";
+import { endingPause, goingOn, HOUSE_WAIT_MS, isPaused, isPausing, openPause, wishPaused } from "../pausing.js";
 import { spinning } from "../pressmode.js";
 import { oncePerDoubleTap } from "../press.js";
 import { say, sayFailure } from "../toast.js";
@@ -14,12 +15,10 @@ import { drop, granted, openWish, speakerKey, speakerWish, spins, wish } from ".
 
 const JOINED_BY_MS = 3000; // a speaker taken in for the play shows in the status about then
 const FOLLOWED_BY_MS = [1500, 4000]; // the speakers have taken a pause or a power off, then reported it
-const HOUSE_WAIT_MS = [5000]; // the house's own state follows its answer a moment later
 
-// What a press asks of the whole house: to go on, with a number or without, or to pause. A play is laid
-// over a pause the house has answered already, so a play that comes to nothing leaves the pause.
+// What a press asks of the whole house: to go on, with a number or without (pausing.js holds the pause).
+// A play is laid over a pause the house has answered already, so one that comes to nothing leaves it.
 const PLAY = "play";
-const PAUSE = "pause";
 
 let newest = null; // the newest tap that asks the house for something: only its answer is said
 let changes = 0; // counts every play, pause and power off: an older answer changes nothing after one
@@ -31,7 +30,7 @@ function beingAsked(number) {
 }
 
 /** Whether the buttons that pause the house turn their spinner. */
-export const pausing = () => spinning() && openWish(PAUSE) !== null;
+export const pausing = () => spinning() && openPause() !== null;
 
 // The outcomes that end a pause: the house is on a number again, or a step moved inside its channel.
 const ENDS_A_PAUSE = new Set(["playing", "waiting", "stepped"]);
@@ -81,8 +80,12 @@ async function dial({ name, asking, ask, wanted }) {
   try {
     // Only the house knows how long it may ask stations; a page that has not heard from it yet asks.
     const { play_bound_s: boundS } = lastStatus() ?? (await loadStatus());
-    const answer = await ask(boundS);
-    if (changesSoFar === changes) houseAnswered(answer, wanted); // also for a play a step has overtaken: it did change the house
+    let paused = false;
+    const answer = await endingPause(() => ask(boundS), ({ outcome }) => {
+      paused = isPaused();
+      return ENDS_A_PAUSE.has(outcome);
+    });
+    if (changesSoFar === changes) houseAnswered(answer, wanted, paused); // also for a play a step has overtaken: it did change the house
     tell = () => say(outcomeText(answer, name));
   } catch (error) {
     if (wanted) drop(wanted);
@@ -95,35 +98,27 @@ async function dial({ name, asking, ask, wanted }) {
 }
 
 // What an answer changed stands in for the status until that says it as well; a play that came to
-// nothing takes its wish back.
-function houseAnswered(answer, wanted) {
-  const goes = ENDS_A_PAUSE.has(answer.outcome) && isPaused();
+// nothing takes its wish back. ``paused`` is whether the page knew of a pause when the answer came.
+function houseAnswered(answer, wanted, paused) {
+  const goes = ENDS_A_PAUSE.has(answer.outcome) && paused;
   const fields = {
     ...(answer.switched_on ? { house_on: true } : {}),
     ...(goes ? { paused: false } : {}),
   };
-  if (goes) drop(openWish(PAUSE));
   const playing = answer.outcome === "playing" && wanted !== null ? answer.number : null;
   if (playing || Object.keys(fields).length > 0) granted(goesOn(playing, fields));
   else if (wanted) drop(wanted);
 }
 
-const isPaused = () => Boolean(houseSaid()?.paused) || openWish(PAUSE) !== null;
-
 // The page's stop: every speaker in multiroom goes quiet and keeps its place, and Play goes on from
 // there. It also ends a play still being asked, whose answer would be old news. The house's switch is
 // never the page's to write.
 export async function pauseHouse() {
-  if (openWish(PAUSE) && !openWish(PLAY)) return; // asked already
+  if (isPausing()) return; // asked already
   changes += 1;
   drop(openWish(PLAY));
-  const wanted = wish(PAUSE, {
-    show: (status) => ({ ...status, paused: true }),
-    agrees: (status) => Boolean(status.paused),
-    patience: HOUSE_WAIT_MS,
-    name: t("main.title"),
-  });
-  await ask({ request: api.pause, wanted: [wanted], done: "pause.done", nothing: "pause.nothing" });
+  const wanted = wishPaused();
+  await ask({ request: api.pause, wanted: [wanted], done: "pause.done", nothing: "pause.nothing", stands: () => openPause() === wanted });
 }
 
 // The power button: every speaker in multiroom goes to standby, each keeping its level; a speaker
@@ -142,7 +137,9 @@ export async function allOff() {
     if (off && reported.has(speaker.id)) wanted.push(off);
     else if (off) ask({ request: () => api.speakerPower(speaker.id, false), wanted: [off] });
   }
-  await ask({ request: api.allOff, wanted, done: "off.done", nothing: "off.nothing" });
+  // With nobody left to switch off the house changes nothing, but its pause is over all the same.
+  const request = () => goingOn(api.allOff, (answer) => answer.changed || wanted.length === 0);
+  await ask({ request, wanted, done: "off.done", nothing: "off.nothing" });
 }
 
 const allGoingOff = (speaker) => spins(speakerKey(speaker.id), "all");
@@ -151,16 +148,18 @@ const allGoingOff = (speaker) => spins(speakerKey(speaker.id), "all");
 export const housePowerSpins = (status) => Boolean(status?.speakers.some(allGoingOff));
 
 // Asks the house and settles what was wished: a refusal, and an answer that nothing was changed, take
-// it back. Of two taps only the newest one's answer is said; without words of its own, only a refusal.
-async function ask({ request, wanted, done = null, nothing = null }) {
+// it back. Of two taps only the newest one's answer is said; without words of its own, only a refusal,
+// and no answer once a later press has made it old news (``stands``).
+async function ask({ request, wanted, done = null, nothing = null, stands = () => true }) {
   const mine = {};
   if (done) newest = mine;
   let tell = () => {};
   try {
     const answer = await request();
     const changed = !done || answer.changed;
+    const news = stands();
     for (const one of wanted) (changed ? granted : drop)(one);
-    if (done) tell = () => say(t(changed ? done : nothing));
+    if (done && news) tell = () => say(t(changed ? done : nothing));
   } catch (error) {
     const stood = wanted.filter((one) => drop(one)).length > 0;
     if (done || stood) tell = () => sayFailure(error);

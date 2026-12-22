@@ -2080,8 +2080,188 @@ const scenarios = {
   },
 };
 
+// A press that may end a pause: how it is made, what the house answers when it takes it, and the
+// speakers it changes, first on their way and then arrived.
+const joining = [{}, { power: "on" }];
+const joined = [{}, { power: "on", state: "in_multiroom", volume: 20 }];
+const everyoneOff = [{ power: "standby", state: "not_in_multiroom", volume: null }];
+const rowGroup = (index) => regions.aside.byClass("speaker-row")[index].byClass("group")[0].click();
+const PRESSES = {
+  power: { press: () => regions.app.byClass("power")[0].click(), taken: { changed: true }, zones: [everyoneOff, everyoneOff] },
+  speakerOn: { press: () => regions.app.byClass("speaker-tile")[1].click(), taken: { changed: true }, zones: [joining, joined] },
+  multiroom: { press: () => rowGroup(1), taken: { changed: true }, zones: [joining, joined] },
+  play: { press: () => play("12", "Twelve"), taken: played("playing", { number: "12", name: "Twelve" }), zones: [[], []], number: "12" },
+  step: { press: () => regions.app.byClass("step")[1].click(), taken: played("stepped", { number: "6", name: "Radio" }), zones: [[], []] },
+  lastOff: { press: () => regions.app.byClass("speaker-tile")[0].click(), taken: { changed: true }, zones: [everyoneOff, everyoneOff] },
+  alone: { press: () => rowGroup(0), taken: { changed: true }, zones: [[{ state: "on_its_own" }], [{ state: "on_its_own" }]] },
+};
+
+// A pause the house has answered and not reported yet, then ``name`` a second later; ``look()`` is the
+// main button (its icon, whether it is busy), the now card's label and the notice since the last look.
+async function pauseThen(mode, name) {
+  const later = heldTimers();
+  keepPressMode(mode);
+  const { press, taken, zones, number = "6" } = PRESSES[name];
+  const start = { number: "6", name: "Radio" };
+  await startPage(statusOf(roomsZone(), start), "#/");
+  const held = heldAnswers();
+  const main = regions.app.byClass("play-stop")[0];
+  const look = () => {
+    const seen = [playIcon(main), busyOf(main), regions.app.byClass("now-label")[0].textContent, toast()];
+    regions.toast.click();
+    return seen;
+  };
+  const tap = async (act) => {
+    passTime(1000);
+    act();
+    await settled();
+  };
+  const reports = (paused, zone) => read({ ...roomsZone(...zone), paused }, { number, name: number === "6" ? "Radio" : "Twelve" });
+  await tap(() => main.click());
+  await held.next({ changed: true });
+  look();
+  return { later, held, look, tap, reports, press: () => tap(press), taken, zones };
+}
+
+const PAUSE_CASES = {
+  // The house takes the press at once, and its status never shows the pause.
+  async taken({ later, held, look, reports, press, taken, zones }) {
+    await press();
+    await held.at(1, taken);
+    look();
+    await reports(false, zones[0]);
+    const onItsWay = look();
+    await later.pass(5000);
+    const timeUp = look();
+    await reports(false, zones[1]);
+    await later.pass(5000);
+    return { onItsWay, timeUp, arrived: look() };
+  },
+  // The house takes it, but answers only after the time the pause had is up.
+  async slow({ later, held, look, reports, press, taken, zones }) {
+    await press();
+    look();
+    await reports(false, zones[0]);
+    await later.pass(5000);
+    const waiting = look();
+    await held.at(1, taken);
+    look();
+    await later.pass(5000);
+    return { waiting: waiting[3], after: look() };
+  },
+  // The house refuses it, and the pause never comes true either.
+  async refused({ later, held, look, press }) {
+    await press();
+    await held.refuse(1);
+    const refused = look();
+    await later.pass(5000);
+    return { refused, timeUp: look() };
+  },
+  // The house refuses it only after the time the pause had is up: from then on the pause has it again.
+  async refusedLate({ later, held, look, press }) {
+    await press();
+    await later.pass(5000);
+    look();
+    await held.refuse(1);
+    const refused = look();
+    await later.pass(5000);
+    return { refused, timeUp: look() };
+  },
+  // Pause once more before the press is answered, which the house does after all.
+  async pausedAgain({ later, held, look, tap, reports, press, taken, zones }) {
+    await press();
+    await tap(() => pauseHouse());
+    const pauses = asked.filter(([, path]) => path.endsWith("/pause")).length;
+    if (pauses < 2) return { pauses };
+    await held.at(2, { changed: true });
+    look();
+    await held.at(1, taken);
+    const answered = look().slice(0, 3);
+    await reports(true, zones[0]);
+    const reported = look();
+    await later.pass(5000);
+    return { answered, reported, timeUp: look(), pauses };
+  },
+  // The house's own reading after the press is that it is paused, as before.
+  async stillPaused({ later, held, look, reports, press, taken, zones }) {
+    await press();
+    await held.at(1, taken);
+    look();
+    await reports(true, zones[0]);
+    const reported = look();
+    await later.pass(5000);
+    return { reported, timeUp: look() };
+  },
+  // A status read that was under way when the house ended the pause still tells of it.
+  async lateStatus({ held, look, reports, press, taken, zones }) {
+    await press();
+    await held.at(1, taken);
+    look();
+    await reports(true, zones[0]);
+    const late = look();
+    await reports(false, zones[0]);
+    await reports(true, zones[0]); // somebody paused elsewhere: the house is believed again
+    return { late, elsewhere: look() };
+  },
+  // The house answers that it changed nothing: it was so already.
+  async nothing({ later, held, look, press }) {
+    await press();
+    await held.at(1, { changed: false });
+    const answered = look();
+    await later.pass(5000);
+    return { answered: answered.slice(0, 3), timeUp: look() };
+  },
+};
+
+for (const mode of ["immediate", "spinner"]) {
+  for (const name of Object.keys(PRESSES)) {
+    for (const [end, run] of Object.entries(PAUSE_CASES)) scenarios[`${end}/${name}/${mode}`] = async () => run(await pauseThen(mode, name));
+  }
+  // The pause is answered only after a speaker switched on behind it: it is over by then, and not said.
+  scenarios[`pauseAnsweredLast/${mode}`] = async () => {
+    const later = heldTimers();
+    keepPressMode(mode);
+    await startPage(statusOf(roomsZone(), { number: "6", name: "Radio" }), "#/");
+    const held = heldAnswers();
+    pauseHouse();
+    await tapTile(1);
+    await held.at(1, { changed: true });
+    await held.at(0, { changed: true });
+    const said = toast();
+    await later.pass(5000);
+    return [said, toast()];
+  };
+  // The last speaker is switched off, then the house: nobody was left to switch off, and the pause is over all the same.
+  scenarios[`emptyHouseOff/${mode}`] = async () => {
+    const { later, held, look, press } = await pauseThen(mode, "lastOff");
+    await press();
+    await held.at(1, { changed: true });
+    if (mode === "spinner") await read(roomsZone(...everyoneOff), { number: "6", name: "Radio" });
+    passTime(1000);
+    PRESSES.power.press();
+    await settled();
+    await held.at(2, { changed: false });
+    look();
+    await later.pass(5000);
+    return look()[3];
+  };
+  // Two stations tapped: the first ends the pause but is answered after the second tap, which finds no sound.
+  scenarios[`pauseEndedByTheEarlierPlay/${mode}`] = async () => {
+    const { later, held, look, press, taken } = await pauseThen(mode, "play");
+    await press();
+    play("13", "Thirteen");
+    await settled();
+    await held.at(1, taken);
+    await held.at(2, played("no_audio", { number: "13", name: "Thirteen" }));
+    const answered = look().slice(0, 3);
+    await later.pass(5000);
+    return { answered, timeUp: look()[3] };
+  };
+}
+
 // Scenarios that start the language themselves.
 const ownStart = new Set([
+  ...Object.keys(scenarios).filter((name) => name.includes("/")),
   ...["language", "playHit", "playTexts", "playTwo", "playEverywhere", "power", "stop", "steps", "volume"],
   ...["held", "columnLanguage", "afterPause", "pauseThenPlay", "agreed", "whileAsking", "unanswered"],
   ...["playUnknown", "paused", "lastWordHolds", "halfAnAnswer", "heartHeld", "starSaved", "starOvertaken", "starInARow", "speakersHeld", "nowLabel"],

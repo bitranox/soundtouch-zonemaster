@@ -7,6 +7,7 @@ import { icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { header, mount, sayError, statusLine } from "../chrome.js";
 import { follow, loadStatus, lookAgain } from "../house.js";
+import { goingOn } from "../pausing.js";
 import { oncePerDoubleTap } from "../press.js";
 import { sayFailure } from "../toast.js";
 import { pressVolume, slideVolume, speakerLevel, turning, volumeKey } from "../turns.js";
@@ -51,12 +52,22 @@ async function ask(wanted, request) {
   lookAgain(...REPORTED_BY_MS);
 }
 
-export function switchSpeaker(speaker) {
-  const on = speaker.power !== "on";
-  return ask(speakerWish(speaker, on ? "on" : "off", "power"), () => api.speakerPower(speaker.id, on));
+// Into multiroom, which ends a pause when the speaker slept; one that plays already joins it quietly.
+function wake(speaker, request) {
+  return speaker.power === "on" ? request() : goingOn(request, (answer) => answer.changed);
 }
 
-export const putSpeaker = (speaker, mode) => ask(speakerWish(speaker, mode === "alone" ? "alone" : "on", mode), () => api.speakerMode(speaker.id, mode));
+export function switchSpeaker(speaker) {
+  const on = speaker.power !== "on";
+  const request = () => api.speakerPower(speaker.id, on);
+  return ask(speakerWish(speaker, on ? "on" : "off", "power"), on ? () => wake(speaker, request) : request);
+}
+
+export function putSpeaker(speaker, mode) {
+  const alone = mode === "alone";
+  const request = () => api.speakerMode(speaker.id, mode);
+  return ask(speakerWish(speaker, alone ? "alone" : "on", mode), alone ? request : () => wake(speaker, request));
+}
 
 export const turnSpeaker = (speaker, direction) => pressVolume(speakerLevel(speaker), direction);
 

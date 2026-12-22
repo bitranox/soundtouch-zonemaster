@@ -1000,3 +1000,96 @@ def test_the_settings_page_offers_both_answers_to_a_press_and_keeps_the_choice(t
     assert shown["picked"] == [[[at_once, "false"], [spinner, "true"]], True, "spinner"]
     assert shown["focus"] is True, "the keyboard stays at the button it pressed"
     assert shown["after"] == ["off", "false", True], "a press under way turns its spinner from here on"
+
+
+MODES = pytest.mark.parametrize("mode", ["immediate", "spinner"])
+ENDS_A_PAUSE = pytest.mark.parametrize("press", ["power", "speakerOn", "multiroom", "play", "step"])
+KEEPS_A_PAUSE = pytest.mark.parametrize("press", ["lastOff", "alone"])
+PLAYS = ["pause", False, "Now playing", ""]
+SELECTED = ["play", False, "Selected", ""]
+IS_PAUSED = ["play", False, "Paused", ""]
+
+
+def _pause_under_way(mode: str) -> list[object]:
+    """What a pause shows that the house has not reported: the wished state, or a spinner in its button."""
+    return ["play", False, "Paused"] if mode == "immediate" else ["pause", True, "Now playing"]
+
+
+@MODES
+@ENDS_A_PAUSE
+def test_a_press_that_ends_a_pause_ends_what_the_page_showed_of_it(tmp_path: Path, press: str, mode: str) -> None:
+    """The house never reports that pause, so it is neither shown again nor said to have failed."""
+    shown = _run(tmp_path, f"taken/{press}/{mode}")
+    over = SELECTED if press == "power" else PLAYS
+    assert shown == {"onItsWay": over, "timeUp": over, "arrived": over}
+
+
+@MODES
+@ENDS_A_PAUSE
+def test_a_pause_is_not_said_to_have_failed_while_a_press_that_may_end_it_waits(
+    tmp_path: Path, press: str, mode: str
+) -> None:
+    """The house may take longer to answer the press than the page gives a pause to show in the status."""
+    shown = _run(tmp_path, f"slow/{press}/{mode}")
+    assert shown["waiting"] == ""
+    assert shown["after"] == (SELECTED if press == "power" else PLAYS)
+
+
+@MODES
+@ENDS_A_PAUSE
+def test_a_refused_press_leaves_the_pause_and_its_own_failure_to_be_said(tmp_path: Path, press: str, mode: str) -> None:
+    """Also when the refusal comes after the time the pause had: it has that time again from there."""
+    stood = {"refused": [*_pause_under_way(mode), UNAVAILABLE], "timeUp": [*PLAYS[:3], UNDONE("Multiroom")]}
+    assert _run(tmp_path, f"refused/{press}/{mode}") == stood
+    assert _run(tmp_path / "late", f"refusedLate/{press}/{mode}") == stood
+
+
+@MODES
+@ENDS_A_PAUSE
+def test_a_pause_pressed_after_it_is_not_ended_by_the_older_press_s_answer(
+    tmp_path: Path, press: str, mode: str
+) -> None:
+    """Also once the house has reported the later pause while a speaker is still on its way in."""
+    shown = _run(tmp_path, f"pausedAgain/{press}/{mode}")
+    assert shown["pauses"] == 2, "the second pause is asked for: the press before it may have ended the first"
+    assert shown["answered"] == _pause_under_way(mode)
+    assert (shown["reported"], shown["timeUp"]) == (IS_PAUSED, IS_PAUSED)
+
+
+@pytest.mark.parametrize("press", ["power", "speakerOn", "multiroom"])
+def test_a_late_status_does_not_bring_back_a_pause_that_is_over(tmp_path: Path, press: str) -> None:
+    """Shown at once, that is; with the spinner chosen the page shows what the house reports, as it comes."""
+    shown = _run(tmp_path, f"lateStatus/{press}/immediate")
+    assert shown == {"late": SELECTED if press == "power" else PLAYS, "elsewhere": IS_PAUSED}
+
+
+@MODES
+@KEEPS_A_PAUSE
+def test_a_speaker_taken_out_of_a_paused_house_leaves_it_paused(tmp_path: Path, press: str, mode: str) -> None:
+    """The last one switched off, or put on its own: the house goes on reporting its pause."""
+    assert _run(tmp_path, f"stillPaused/{press}/{mode}") == {"reported": IS_PAUSED, "timeUp": IS_PAUSED}
+
+
+@MODES
+@pytest.mark.parametrize("press", ["power", "speakerOn", "multiroom"])
+def test_a_press_that_changed_nothing_leaves_the_pause(tmp_path: Path, press: str, mode: str) -> None:
+    """The house wakes nobody and switches nobody off then, so its pause goes on, and one that fails is said."""
+    shown = _run(tmp_path, f"nothing/{press}/{mode}")
+    assert shown["answered"] == _pause_under_way(mode)
+    assert shown["timeUp"][3] == UNDONE("Multiroom")
+
+
+@MODES
+def test_a_pause_that_is_over_before_it_is_answered_is_not_announced(tmp_path: Path, mode: str) -> None:
+    assert _run(tmp_path, f"pauseAnsweredLast/{mode}") == ["", ""]
+
+
+@MODES
+def test_the_power_button_ends_a_pause_in_a_house_nobody_is_left_in(tmp_path: Path, mode: str) -> None:
+    assert _run(tmp_path, f"emptyHouseOff/{mode}") == ""
+
+
+@MODES
+def test_an_earlier_play_that_was_played_ended_the_pause_too(tmp_path: Path, mode: str) -> None:
+    shown = _run(tmp_path, f"pauseEndedByTheEarlierPlay/{mode}")
+    assert shown == {"answered": PLAYS[:3], "timeUp": ""}

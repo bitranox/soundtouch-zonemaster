@@ -28,7 +28,7 @@ export const now = () => (moment += 1);
  */
 export function wish(key, { show = (status) => status, agrees = () => true, near = () => false, patience = [], name = null, by = null, always = false, ...more }) {
   end(wishes.get(key));
-  const made = { key, show, agrees, near, patience, name, by, always, answeredAt: null, timer: null, ...more };
+  const made = { key, show, agrees, near, patience, name, by, always, answeredAt: null, timer: null, holds: 0, ...more };
   wishes.set(key, made);
   house.paint();
   return made;
@@ -68,6 +68,23 @@ export function drop(one) {
   return true;
 }
 
+/** Every open wish whose key begins with ``kind`` is over. */
+export function dropAll(kind) {
+  for (const one of [...wishes.values()]) if (one.key.startsWith(kind)) end(one);
+}
+
+/** The wish does not run out until it is released: a press still to be answered may have ended it. */
+export function hold(one) {
+  if (isOpen(one)) one.holds += 1;
+}
+
+/** That press changed nothing, so the time of the wish runs again, from here. */
+export function release(one) {
+  if (!isOpen(one)) return;
+  one.holds -= 1;
+  if (one.holds === 0 && one.answeredAt !== null) runOut(one, 0);
+}
+
 function end(one) {
   if (!one) return;
   clearTimeout(one.timer);
@@ -105,7 +122,7 @@ async function timeIsUp(one, wait) {
   if (due.size === 0) return;
   const failed = [];
   for (const { one, wait } of due) {
-    if (!isOpen(one) || one.answeredAt === null) continue; // over, or asked again meanwhile
+    if (!isOpen(one) || one.answeredAt === null || one.holds > 0) continue; // over, asked again meanwhile, or held
     const near = one.near(house.said());
     if (!near && one.patience.length > wait + 1) {
       runOut(one, wait + 1);
@@ -147,10 +164,9 @@ export function speakerWish(speaker, want, by) {
   const { fields, agrees } = WANTS[want];
   const show = (status) => {
     const speakers = status.speakers.map((one) => (one.id === speaker.id ? { ...one, ...fields(one) } : one));
-    // Switching a speaker on switches the house on as well, and one that slept ends a pause.
-    const wakes = want === "on" && status.speakers.some((one) => one.id === speaker.id && one.power !== "on");
     const nobody = !speakers.some((one) => one.state === "in_multiroom");
-    return { ...status, speakers, ...(want === "on" ? { house_on: true } : {}), ...(wakes ? { paused: false } : {}), ...(nobody ? { volume: null } : {}) };
+    // Switching a speaker on switches the house on as well.
+    return { ...status, speakers, ...(want === "on" ? { house_on: true } : {}), ...(nobody ? { volume: null } : {}) };
   };
   return wish(key, {
     want,
