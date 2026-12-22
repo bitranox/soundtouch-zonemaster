@@ -17,7 +17,7 @@ import functools
 import time
 from typing import TYPE_CHECKING
 
-from ...domain.housevolume import kept_of, owe, stepped
+from ...domain.housevolume import owe, stepped
 from ...domain.logfn import ERROR_KIND
 from .constants import FADE_STEPS, MUTE_HOLD_S
 from .speakers import SpeakerBook
@@ -110,8 +110,8 @@ class VolumeGuard(SpeakerBook):
             return -1
         if level < 0:
             return -1
+        target = self._with_what_it_missed(speaker, level)
         owed = self._owed_volume.pop(speaker.device_id, 0)
-        target = self._with_what_it_missed(speaker, level, owed)
         if target <= 0:
             await self._join_silent(speaker, level, owed)
             return -1
@@ -126,19 +126,21 @@ class VolumeGuard(SpeakerBook):
             return -1
         return target
 
-    def _with_what_it_missed(self, speaker: Speaker, level: int, owed: int) -> int:
+    def _with_what_it_missed(self, speaker: Speaker, level: int) -> int:
         """The level a joining box is put back to: its own, moved by the house steps it missed.
 
         Taken at the join because the join already turns the box down and fades it back up, so the
         steps land without a jump the room can hear and without a write to a box that was asleep.
         Steps the boxes that heard them were turned back from since, each on its own, are left out.
+        From here on this box is one of those for every box that is still off.
         """
+        owed = self._owed_volume.get(speaker.device_id, 0)
+        levels = self._known_levels() | {speaker.device_id: level}
+        kept = self._missed_steps.kept(speaker.device_id, owed=self._owed_volume, levels=levels)
+        target = stepped(level, kept)
+        self._missed_steps.joined(speaker.device_id, target, owed=self._owed_volume, levels=levels)
         if not owed:
             return level
-        then = self._levels_before_it_missed.get(speaker.device_id, {})
-        now = {box: going for box in then if (going := self._level_it_is_going_to(box)) is not None}
-        kept = kept_of(owed, then=then, now=now)
-        target = stepped(level, kept)
         self.log(
             "zone",
             f"{speaker.name} missed {owed:+d} of house volume while it was off"
@@ -345,7 +347,7 @@ class VolumeGuard(SpeakerBook):
         those presses when it joins. A step from a box was made there already, so it always counts.
         """
         heard = source_id is not None or any(self._can_move(box, step) for box in self._in_multiroom())
-        before = self._levels_before(source_id, step)
+        before = self._known_levels()
         if source_id is None:
             for device_id in self._speakers:
                 self._house_volume.close(device_id)
@@ -364,7 +366,8 @@ class VolumeGuard(SpeakerBook):
                 written.append(device_id)
             elif heard:
                 owed.append(device_id)
-        self._owe_the_step(owed, step, before=before)
+        if heard:
+            self._owe_the_step(owed, step, source_id=source_id, before=before)
         if noted or owed:
             self._queue_the_state()
         self.log(
@@ -374,26 +377,23 @@ class VolumeGuard(SpeakerBook):
             + (f", {self._names(owed)} when it joins" if owed else ""),
         )
 
-    def _levels_before(self, source_id: str | None, step: int) -> dict[str, int]:
-        """Where each box in multiroom stands before ``step``, as far as anybody knows.
+    def _owe_the_step(self, missed_by: list[str], step: int, *, source_id: str | None, before: dict[str, int]) -> None:
+        """Book a step for the boxes that could not hear it, and how far it moved each box that could.
 
-        The box a person turned has made the step already, so it is counted back.
+        ``before`` is where every box stood when the step was asked for. The box a person turned had
+        made it already by then, so it is counted back.
         """
-        before: dict[str, int] = {}
-        for device_id in self._in_multiroom():
-            level = self._level_it_is_going_to(device_id)
-            if level is not None:
-                before[device_id] = level - step if device_id == source_id else level
-        return before
+        if source_id in before:
+            before = before | {source_id: before[source_id] - step}
+        hearing = self._in_multiroom()
+        after = {box: level for box, level in self._known_levels().items() if box in hearing}
+        self._missed_steps.stepped(step, missed_by=missed_by, owed=self._owed_volume, before=before, after=after)
+        self._owed_volume = owe(self._owed_volume, missed_by, step)
 
-    def _owe_the_step(self, device_ids: list[str], step: int, *, before: dict[str, int]) -> None:
-        """Book a step for the boxes that could not hear it, with where the others stood before the first."""
-        since = {box: then for box, then in self._levels_before_it_missed.items() if box in self._owed_volume}
-        for device_id in device_ids:
-            if device_id not in self._owed_volume:
-                since[device_id] = before
-        self._levels_before_it_missed = since
-        self._owed_volume = owe(self._owed_volume, device_ids, step)
+    def _known_levels(self) -> dict[str, int]:
+        """The level each box ends at once everything on its way to it has landed, where anybody knows it."""
+        going = {device_id: self._level_it_is_going_to(device_id) for device_id in self._speakers}
+        return {device_id: level for device_id, level in going.items() if level is not None}
 
     def _one_box_stepped(self, device_id: str, step: int, *, asked_by: str) -> None:
         """Move one box by ``step`` for the web page, whether it is in the zone or on its own.

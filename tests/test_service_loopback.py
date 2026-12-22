@@ -3635,6 +3635,24 @@ async def test_a_box_that_was_off_counts_the_step_the_turned_box_made_itself(wor
         assert STUDIO_IP in _slaves(service)
 
 
+async def test_steps_a_box_made_itself_are_taken_back_when_it_is_turned_back_alone(
+    world: World, tmp_path: Path
+) -> None:
+    """Twice up by five at the studio's own knob, then down by ten on the page: nothing is left of it."""
+    options = _options(world, tmp_path)
+    world.hallway.volume = 20
+    async with _running(options, []) as service:
+        assert await _comes_in(options, world.studio, STUDIO_ID) == 30
+        await _tap_key(STUDIO_IP, KeyName.THUMBS_UP)
+        for level, owed in ((35, 5), (40, 10)):
+            await world.studio.turn_the_knob(level)
+            await eventually(lambda owed=owed: owed_volume(options) == {HALLWAY_ID: owed}, f"{owed} owed")
+        service.speaker_turn(STUDIO_ID, -10, asked_by=PEER)
+        await eventually(lambda: world.studio.volume == 30, "the studio alone back at 30")
+
+        assert await _comes_in(options, world.hallway, HALLWAY_ID) == 20
+
+
 async def test_a_step_missed_after_a_box_took_its_others_is_measured_afresh(world: World, tmp_path: Path) -> None:
     """Owed again after a join, the hallway is compared with where the studio stood before THIS step."""
     options = _options(world, tmp_path)
@@ -3660,6 +3678,91 @@ async def test_a_step_missed_after_a_box_took_its_others_is_measured_afresh(worl
         await eventually(lambda: world.studio.volume == 36, "up again")
         await world.hallway.notify(now_playing_frame(device_id=HALLWAY_ID, source=RADIO))
         await eventually(lambda: _faded_back(world.hallway, 34), "the studio kept all of this one")
+
+
+async def _comes_in(options: ServiceOptions, box: FakeSpeaker, device_id: str) -> int:
+    """Switch one box on, and answer the level it is left at once it is in and its fade has ended."""
+    box.volumes.clear()
+    await box.notify(now_playing_frame(device_id=device_id, source=RADIO))
+    await eventually(
+        lambda: 0 in box.volumes and box.volume > 0 and _box_is_quiet(options, box), f"{device_id} joined and quiet"
+    )
+    return box.volume
+
+
+@pytest.mark.parametrize(("sign", "off_at", "joins_at"), [(+1, 14, 39), (-1, 50, 25)], ids=["up", "down"])
+async def test_a_box_that_joined_after_the_first_missed_step_counts_too(
+    world: World, tmp_path: Path, sign: int, off_at: int, joins_at: int
+) -> None:
+    """The studio heard the first five and went off; the console heard all 25 and kept them."""
+    options = replace(_options(world, tmp_path), consoles_allowed=(CONSOLE_ID,))
+    world.hallway.volume, world.console.volume = off_at, 50
+    async with _running(options, []) as service:
+        assert await _comes_in(options, world.studio, STUDIO_ID) == 30
+        assert service.turn(5 * sign, asked_by=PEER)
+        await eventually(lambda: world.studio.volume == 30 + 5 * sign, "the first step")
+        assert await _comes_in(options, world.console, CONSOLE_ID) == 50 + 5 * sign
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=SourceName.STANDBY))
+        await eventually(lambda: _slaves(service) == (CONSOLE_IP,), "the studio is off")
+        for level in (50 + 15 * sign, 50 + 25 * sign):
+            assert service.turn(10 * sign, asked_by=PEER)
+            await eventually(lambda level=level: world.console.volume == level, f"the console at {level}")
+
+        assert await _comes_in(options, world.hallway, HALLWAY_ID) == joins_at
+
+
+async def test_steps_after_a_restart_are_compared_like_any_others(world: World, tmp_path: Path) -> None:
+    """One step owed from before the restart counts in full; the fifty after it were all taken back."""
+    options = _options(world, tmp_path)
+    world.studio.volume, world.hallway.volume = 31, 14
+    _save_state(options, ZoneState(owed_volume={HALLWAY_ID: 1}))
+    async with _running(options, []) as service:
+        assert await _comes_in(options, world.studio, STUDIO_ID) == 31
+        for level in range(41, 82, 10):
+            assert service.turn(10, asked_by=PEER)
+            await eventually(lambda level=level: world.studio.volume == level, f"the house at {level}")
+        for level in range(71, 30, -10):
+            service.speaker_turn(STUDIO_ID, -10, asked_by=PEER)
+            await eventually(lambda level=level: world.studio.volume == level, f"the studio alone at {level}")
+
+        assert await _comes_in(options, world.hallway, HALLWAY_ID) == 15
+
+
+@pytest.mark.parametrize(("stands", "step", "stops"), [(5, -10, 0), (95, 10, 100)])
+async def test_a_step_cut_off_at_the_end_of_the_scale_is_missed_whole(
+    world: World, tmp_path: Path, stands: int, step: int, stops: int
+) -> None:
+    """The studio could go only half the way; nobody turned it back, so the hallway takes the whole step."""
+    options = _options(world, tmp_path)
+    world.studio.volume, world.hallway.volume = stands, 30
+    async with _running(options, []) as service:
+        assert await _comes_in(options, world.studio, STUDIO_ID) == stands
+        assert service.turn(step, asked_by=PEER)
+        await eventually(lambda: world.studio.volume == stops, f"the studio at {stops}")
+
+        assert await _comes_in(options, world.hallway, HALLWAY_ID) == 30 + step
+
+
+@pytest.mark.parametrize(("turned_back", "joins_at"), [(("studio",), 34), (("studio", "console"), 14)])
+async def test_the_steps_are_taken_back_only_when_every_box_that_heard_them_was_turned_back(
+    world: World, tmp_path: Path, turned_back: tuple[str, ...], joins_at: int
+) -> None:
+    """The console took the twenty as it joined, and no step was made after that."""
+    options = replace(_options(world, tmp_path), consoles_allowed=(CONSOLE_ID,))
+    world.hallway.volume, world.console.volume = 14, 50
+    boxes = {"studio": (world.studio, STUDIO_ID), "console": (world.console, CONSOLE_ID)}
+    async with _running(options, []) as service:
+        assert await _comes_in(options, world.studio, STUDIO_ID) == 30
+        for level in (40, 50):
+            assert service.turn(10, asked_by=PEER)
+            await eventually(lambda level=level: world.studio.volume == level, f"the house at {level}")
+        assert await _comes_in(options, world.console, CONSOLE_ID) == 70
+        for box, device_id in (boxes[name] for name in turned_back):
+            alone = box.volume - 20
+            service.speaker_turn(device_id, -20, asked_by=PEER)
+            await eventually(lambda box=box, alone=alone: box.volume == alone, f"{device_id} alone at {alone}")
+
+        assert await _comes_in(options, world.hallway, HALLWAY_ID) == joins_at
 
 
 async def test_a_box_owed_below_zero_joins_silent_and_is_not_faded(world: World, tmp_path: Path) -> None:

@@ -16,6 +16,7 @@ from soundtouch_zonemaster.domain.housevolume import (
     OWN_REPORT_S,
     RENEW_S,
     HouseVolume,
+    MissedSteps,
     kept_of,
     mean_level,
     owe,
@@ -268,6 +269,87 @@ def test_a_box_takes_no_more_of_what_it_missed_than_the_others_kept(
     owed: int, then: dict[str, int], now: dict[str, int], kept: int
 ) -> None:
     assert kept_of(owed, then=then, now=now) == kept
+
+
+@pytest.mark.parametrize(
+    ("before", "step", "after", "alone", "kept"),
+    [
+        (5, -10, 0, 0, -10),
+        (95, +10, 100, 0, 10),
+        (5, -10, 0, +3, -7),  # turned up by three on its own: three of the ten are taken back
+        (95, +10, 100, -4, 6),
+        (40, +10, 50, -10, 0),
+    ],
+)
+def test_the_end_of_the_scale_takes_no_step_back_and_a_hand_does(
+    before: int, step: int, after: int, alone: int, kept: int
+) -> None:
+    missed = MissedSteps()
+    missed.stepped(step, missed_by=[ROOM2], owed={}, before={ROOM1: before}, after={ROOM1: after})
+
+    assert missed.kept(ROOM2, owed={ROOM2: step}, levels={ROOM1: after + alone}) == kept
+
+
+def test_steps_cut_off_and_steps_back_add_up_like_the_ones_that_are_owed() -> None:
+    """Down ten from 5, up four: six are owed, and nobody turned the box that heard them."""
+    missed = MissedSteps()
+    missed.stepped(-10, missed_by=[ROOM2], owed={}, before={ROOM1: 5}, after={ROOM1: 0})
+    missed.stepped(+4, missed_by=[ROOM2], owed={ROOM2: -10}, before={ROOM1: 0}, after={ROOM1: 4})
+
+    assert missed.kept(ROOM2, owed={ROOM2: -6}, levels={ROOM1: 4}) == -6
+
+
+def test_a_box_that_went_off_stands_where_it_will_once_it_has_joined() -> None:
+    """Room 1 heard the first five and went off; room 4 heard the twenty after that."""
+    missed = MissedSteps()
+    missed.stepped(+5, missed_by=[ROOM2], owed={}, before={ROOM1: 30}, after={ROOM1: 35})
+    owed = {ROOM2: 5}
+    missed.stepped(+20, missed_by=[ROOM1, ROOM2], owed=owed, before={ROOM1: 35, ROOM4: 50}, after={ROOM4: 70})
+    owed = {ROOM1: 20, ROOM2: 25}
+    assert missed.kept(ROOM2, owed=owed, levels={ROOM1: 35, ROOM4: 70}) == 25
+    assert missed.kept(ROOM2, owed=owed, levels={ROOM1: 35, ROOM4: 50}) == 5, "room 4 turned back on its own"
+    assert missed.kept(ROOM2, owed=owed, levels={ROOM1: 35}) == 25, "room 1 will take its twenty"
+
+    missed.joined(ROOM1, 55, owed=owed, levels={ROOM1: 35, ROOM4: 70})
+    assert missed.kept(ROOM2, owed={ROOM2: 25}, levels={ROOM1: 55, ROOM4: 50}) == 25, "room 1 took them and kept them"
+    assert missed.kept(ROOM2, owed={ROOM2: 25}, levels={ROOM1: 30, ROOM4: 50}) == 5, "and was turned back too"
+
+
+def test_a_box_that_joins_cut_off_at_the_top_took_nothing_back() -> None:
+    missed = MissedSteps()
+    missed.stepped(+5, missed_by=[ROOM2], owed={}, before={ROOM1: 90}, after={ROOM1: 95})
+    levels = {ROOM1: 95, ROOM4: 50}
+    missed.stepped(+20, missed_by=[ROOM1, ROOM2], owed={ROOM2: 5}, before=levels, after={ROOM4: 70})
+    missed.joined(ROOM1, 100, owed={ROOM1: 20, ROOM2: 25}, levels={ROOM1: 95, ROOM4: 70})
+
+    assert missed.kept(ROOM2, owed={ROOM2: 25}, levels={ROOM1: 100}) == 25
+
+
+def test_a_box_that_joins_counts_as_having_kept_what_was_kept_so_far() -> None:
+    """Up by 73 and the one box that heard it back down by 71: the next box takes two of them."""
+    missed = MissedSteps()
+    missed.stepped(+73, missed_by=[ROOM2], owed={}, before={ROOM1: 20}, after={ROOM1: 93})
+    missed.joined(ROOM4, 42, owed={ROOM2: 73, ROOM4: 73}, levels={ROOM1: 22, ROOM4: 40})
+
+    assert missed.kept(ROOM2, owed={ROOM2: 73}, levels={ROOM4: 42}) == 2
+
+
+def test_a_box_first_heard_at_a_later_step_is_compared_from_that_step_on() -> None:
+    """One is owed from before a restart, and the box that hears the next ten joined without a level."""
+    missed = MissedSteps()
+    missed.stepped(+10, missed_by=[ROOM2], owed={ROOM2: 1}, before={ROOM1: 31}, after={ROOM1: 41})
+
+    assert missed.kept(ROOM2, owed={ROOM2: 11}, levels={ROOM1: 41}) == 11
+    assert missed.kept(ROOM2, owed={ROOM2: 11}, levels={ROOM1: 31}) == 1
+
+
+def test_two_boxes_that_heard_each_other_s_steps_are_not_asked_in_a_circle() -> None:
+    """Room 2 could not take what it was owed at its join, so it is owed still while it hears a step."""
+    missed = MissedSteps()
+    missed.stepped(+5, missed_by=[ROOM2], owed={}, before={ROOM1: 30}, after={ROOM1: 35})
+    missed.stepped(+5, missed_by=[ROOM1], owed={ROOM2: 5}, before={ROOM1: 35, ROOM2: 20}, after={ROOM2: 25})
+
+    assert missed.kept(ROOM2, owed={ROOM1: 5, ROOM2: 5}, levels={ROOM1: 35, ROOM2: 25}) == 5
 
 
 def test_a_box_that_is_off_is_owed_every_step_it_missed() -> None:

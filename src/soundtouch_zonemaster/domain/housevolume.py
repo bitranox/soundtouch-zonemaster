@@ -35,6 +35,7 @@ __all__ = [
     "PAGE_STEP",
     "RENEW_S",
     "HouseVolume",
+    "MissedSteps",
     "kept_of",
     "mean_level",
     "owe",
@@ -112,7 +113,7 @@ def owe(owed: Mapping[str, int], device_ids: Iterable[str], step: int) -> dict[s
 def kept_of(owed: int, *, then: Mapping[str, int], now: Mapping[str, int]) -> int:
     """How much of ``owed`` the boxes that took those steps have kept: the rest was taken back.
 
-    ``then`` is where they stood before the first of the steps, ``now`` where they stand. The house
+    ``then`` is where each would stand with none of the steps, ``now`` where it stands. The house
     turned up by 73 at the one box playing, and that box turned down again on its own by 71, leaves
     a box that was off owing 73 that nobody hears any more. So it takes no more of the steps than
     the box that kept the most. A box whose level is not known, then or now, says nothing, and with
@@ -122,6 +123,88 @@ def kept_of(owed: int, *, then: Mapping[str, int], now: Mapping[str, int]) -> in
     if not moved:
         return owed
     return max(0, min(owed, max(moved))) if owed > 0 else min(0, max(owed, min(moved)))
+
+
+class MissedSteps:
+    """Which boxes heard the steps another box is owed, and how much of those steps they have kept.
+
+    Per box that is owed steps, and per box that heard any of them: the level the second would stand
+    at if it had taken none. How far it stands from that is what it kept. The level is moved by
+    whatever the end of the scale cut off a step, because nobody took that part back.
+
+    Not in the saved state: after a restart nobody can say what became of the steps before it. A box
+    takes those in full, and the ones after it are compared as always.
+    """
+
+    def __init__(self) -> None:
+        self._without: dict[str, dict[str, int]] = {}
+
+    def kept(
+        self,
+        device_id: str,
+        *,
+        owed: Mapping[str, int],
+        levels: Mapping[str, int],
+        asked_for: frozenset[str] = frozenset(),
+    ) -> int:
+        """How much of what this box is owed it takes, were it to join now (:func:`kept_of`).
+
+        A box that heard some of the steps and is off itself by now is owed the later ones. It stands
+        where it would once it had joined, or its level would say that those were taken back.
+        ``asked_for`` holds the boxes this is being worked out for, so two boxes never ask each other.
+        """
+        without = self._without.get(device_id, {})
+        asking = asked_for | {device_id}
+        now = {
+            box: levels[box] + self.kept(box, owed=owed, levels=levels, asked_for=asking)
+            for box in without
+            if box in levels and box not in asking
+        }
+        return kept_of(owed.get(device_id, 0), then=without, now=now)
+
+    def stepped(
+        self,
+        step: int,
+        *,
+        missed_by: Iterable[str],
+        owed: Mapping[str, int],
+        before: Mapping[str, int],
+        after: Mapping[str, int],
+    ) -> None:
+        """The house made a step. Asked BEFORE it is added to ``owed``.
+
+        ``before`` is every known level, ``after`` that of each box that heard the step. One that
+        hears its first step for a box already owed some counts as having kept what was kept so far:
+        it took them at its own join, or the service was started again since.
+        """
+        without: dict[str, dict[str, int]] = {}
+        for device_id in {*owed, *missed_by}:
+            known = self._without.get(device_id, {}) if device_id in owed else {}
+            kept = self.kept(device_id, owed=owed, levels=before) if device_id in owed else 0
+            without[device_id] = dict(known)
+            for box, level in after.items():
+                if box != device_id and box in before:
+                    cut_off = step - (level - before[box])
+                    without[device_id][box] = known.get(box, before[box] - kept) - cut_off
+        self._without = without
+
+    def joined(self, device_id: str, level: int, *, owed: Mapping[str, int], levels: Mapping[str, int]) -> None:
+        """A box is put at ``level`` as it joins, with what it was owed. Asked BEFORE that leaves ``owed``.
+
+        From here on it is one of the boxes that heard what every other box is still owed.
+        """
+        without: dict[str, dict[str, int]] = {}
+        for other in owed:
+            known = self._without.get(other, {})
+            without[other] = dict(known)
+            if other == device_id:
+                continue
+            if device_id in known:
+                cut_off = levels[device_id] + self.kept(device_id, owed=owed, levels=levels) - level
+                without[other][device_id] = known[device_id] - cut_off
+            else:
+                without[other][device_id] = level - self.kept(other, owed=owed, levels=levels)
+        self._without = without
 
 
 class HouseVolume:
