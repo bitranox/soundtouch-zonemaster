@@ -11578,6 +11578,52 @@ async def test_a_start_overtaken_while_mpd_says_where_it_was_loads_nothing(world
             assert 'load "kids"' not in fake.seen, fake.seen
 
 
+async def test_a_file_step_queued_behind_a_play_never_steps_the_channel_being_left(
+    world: World, tmp_path: Path
+) -> None:
+    """Backlog rank 272 R1: Next pressed while a page Play of another MPD channel is being booked.
+
+    The step reads the channel already booked and waits for the pass lock. It used to talk to MPD
+    without the MPD lock, while the start was loading the new book: it found no channel in MPD and
+    was lost, or interleaved its commands with the load. It now waits for the load and steps in
+    the book the Play put on.
+    """
+    async with _mpd(status_lines=PLAYING_AT_61_5) as fake:
+        options = _with_mpd(_options(world, tmp_path, seed=True, dial_window_s=0.5), fake)
+        one_output = f"{world.station_url}?c=mpd"
+        _save_channels(
+            options,
+            ChannelList(
+                channels=(
+                    Channel(number="1", name="One", kind=ChannelKind.RADIO, url=f"{world.station_url}?c=1"),
+                    Channel(number="2", name="Hoerbuecher", kind=ChannelKind.MPD, url=one_output, mpd_entry="books"),
+                    Channel(number="3", name="Kindermusik", kind=ChannelKind.MPD, url=one_output, mpd_entry="kids"),
+                )
+            ),
+        )
+        logs: list[str] = []
+        async with _running_on_a_slow_store(options, logs, stall_s=0.0) as (service, store):
+            await _both_wake(world)
+            await _press_preset(world.studio, STUDIO_ID, 2)
+            await eventually(lambda: _station_name(service) == "Hoerbuecher", "the house is on the first book")
+            gate = store.gates["save_state"] = threading.Event()
+            saves = len(store.named("save_state"))
+            try:
+                playing = asyncio.create_task(service.play("3"))
+                await eventually(lambda: len(store.named("save_state")) > saves, "the play is saving its number")
+                await _next()
+                await eventually(lambda: _said(logs, "stepped +1 file inside 3"), "the step waits behind the play")
+                mark = len(fake.seen)
+            finally:
+                gate.set()
+            await playing
+            await eventually(lambda: 'load "kids"' in fake.seen[mark:], "the second book was loaded")
+            loaded = fake.seen.index('load "kids"', mark)
+            assert not [line for line in fake.seen[mark:loaded] if line.startswith("play ")], "the first book stepped"
+            await eventually(lambda: "play 3" in fake.seen[loaded:], "the step moved one file on in the second book")
+            assert not _said(logs, "there is no file to step"), "the step was not lost"
+
+
 async def test_an_idle_time_of_zero_never_switches_anybody_off(world: World, tmp_path: Path) -> None:
     options = replace(_options(world, tmp_path), idle_off_min=0.0)
     _one_and_twelve(world, options)
