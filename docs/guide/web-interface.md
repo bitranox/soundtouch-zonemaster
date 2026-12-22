@@ -231,11 +231,26 @@ page; the page cannot tell them apart.
   speaker the service has not heard from yet is refused until it says whether it is on.
 
 A phone that closes the page, or loses its network, while a station is being asked does not cancel
-it: the station still plays. The page shows the new state a moment later, because the speakers
-follow a pause or a power off and then report it. Until then, for at most 5 seconds, the page's
-buttons act on the pause it was just answered, so Play right after Pause is a play and not a
-second pause. After the power button the speakers are going to sleep: the house stays on its
-station, and it plays once you switch a speaker on.
+it: the station still plays.
+
+**Every button answers at once, also when the house needs a moment.** A speaker switched on shows as
+on in the same instant, everywhere on the page, although it needs a second or more to join; the
+volume number goes with every press of - and +, never below 0 or above 100; a heart fills. A
+second press acts on what the page shows: on, and right after it off. The page then goes by what the
+house reports, and takes the change back, with a notice, when it does not come:
+
+- the house refuses it: at once;
+- a speaker is not on, or not in multiroom, 20 seconds after the house said it would do it. For so
+  long the service counts the switching on as the reason to take the speaker in;
+- a volume has not moved at all after 8 seconds. One that moved less than you pressed is shown as it
+  is: each speaker stops at its own end of the scale;
+- the house's play or pause is not in its status after 5 seconds.
+
+Play says no more than it knows: the button of the station you pressed changes at once, the page
+says "Asking ...", and the station counts as playing once the house has answered. With no speaker on
+the button stays a Play button. Next and previous have nothing to show in advance, so they pulse until the
+house has answered. In the settings you can choose a spinner instead: the button keeps the state it
+has, and a ring turns in it until the house reports the change.
 
 The page does not wait for ever for an answer. It gives up on a play or a step a little after the
 longest time these settings let one take (`library.no_audio_s` for each station asked, plus 5
@@ -266,6 +281,8 @@ the left. A change holds in the house at once and after a restart, because it is
   sideways; a tap changes nothing, and neither does a scroll that starts there), or buttons and a
   slider you tap (a tap anywhere on the bar sets the volume there). For this browser only, like the
   language.
+- **When you press a button**: show the change at once (the default), or show a spinner in the button
+  until it is done. For this browser only.
 - **Language**: English, French, German, Italian, Russian or Spanish, for this browser only.
 
 The foot of the settings page names the version of the service that answers it.

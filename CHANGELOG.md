@@ -19,6 +19,8 @@ All notable changes to this project are documented here. The format follows
 - The page for combined speakers shows ten layouts, from Stereo (2.0) to 7.1, and draws
   where each speaker of the chosen one stands in the room. Combining speakers is still not
   built, and the choice is not kept.
+- Every button of the web page answers at once: it shows the change while the house is still at it, and
+  takes it back with a notice if it does not come. The settings offer a spinner in the button instead.
 - `GET /api/v1/settings` and `PUT` and `DELETE /api/v1/settings/{name}` in the page's JSON API.
 - `membership.idle_off_min` (default 30 minutes, 0 never): a house paused from the page, or on a
   music channel that played to its end, for that long switches every speaker in multiroom off, the
