@@ -89,6 +89,9 @@ async function overviewPage() {
   await readSettings(page);
 }
 
+// A row of buttons of which one is chosen, with the name a screen reader gives it.
+const choice = (name, title, buttons) => el("div", { class: name, role: "group", "aria-label": title }, buttons);
+
 const group = (title, ...rows) => el("section", { class: "settings-group" }, el("h2", { class: "settings-group-title" }, title), ...rows);
 
 function row(href, name, meta) {
@@ -125,7 +128,7 @@ function languageGroup() {
   };
   const offered = offeredLanguages();
   const buttons = offered.map(button);
-  return { node: group(t("settings.language"), el("div", { class: "lang-buttons" }, buttons)), current: buttons[offered.indexOf(language())] };
+  return { node: group(t("settings.language"), choice("lang-buttons", t("settings.language"), buttons)), current: buttons[offered.indexOf(language())] };
 }
 
 // How the volume bars on this page are moved, and what a pressed button shows while the house is at
@@ -143,7 +146,7 @@ function modeGroup({ name, modes, current, use }) {
   const button = (mode) =>
     el("button", { type: "button", class: "mode-button", "aria-pressed": mode === current ? "true" : "false", onclick: () => choose(mode) }, t(`settings.${name}.${mode}`));
   const buttons = modes.map(button);
-  const node = group(t(`settings.${name}`), el("div", { class: "mode-buttons" }, buttons), el("p", { class: "settings-note" }, t(`settings.${name}.hint`)));
+  const node = group(t(`settings.${name}`), choice("mode-buttons", t(`settings.${name}`), buttons), el("p", { class: "settings-note" }, t(`settings.${name}.hint`)));
   return { node, current: buttons[modes.indexOf(current)] };
 }
 
@@ -352,7 +355,7 @@ function layoutChoice() {
     replace(plan, inTheRoom(layout).map(roomCell));
   };
   choose(LAYOUTS[0]);
-  return [el("div", { class: "layout-buttons" }, buttons), said, plan];
+  return [choice("layout-buttons", t("settings.layout"), buttons), said, plan];
 }
 
 const layoutName = ({ number }) => (number === "2.0" ? t("settings.stereo") : number);

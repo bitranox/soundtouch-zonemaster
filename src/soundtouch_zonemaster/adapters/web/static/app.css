@@ -1944,22 +1944,57 @@ body:not(.press-spinner) button[aria-busy="true"] {
   color: var(--muted);
 }
 
+/* Phones: a long word in a tile gets smaller with the screen before it would break in the middle. */
+@media (max-width: 411px) {
+  .mine-tile {
+    padding: 12px 8px;
+  }
+
+  .mine-name {
+    font-size: min(16px, 3.8vw);
+  }
+
+  .country-tile {
+    padding: 14px 10px;
+  }
+
+  .country-name {
+    font-size: min(17px, 4vw);
+  }
+
+  .genre-tile {
+    padding: 8px 6px;
+  }
+
+  .genre-name {
+    font-size: min(15px, 3.9vw);
+  }
+}
+
 /* The smallest phones: a word that fits on a wider one would break in the middle here. */
-@media (max-width: 359px) {
+@media (max-width: 369px) {
+  .page-title {
+    font-size: min(28px, 7.5vw);
+  }
+
+  .row-station {
+    padding: 8px;
+  }
+
+  .row-main {
+    gap: 4px;
+  }
+
+  .row-meta {
+    font-size: 12px;
+  }
+
   .stepper-row {
     flex-wrap: wrap;
   }
 
   .stepper-row .stepper-label {
     flex-basis: 100%;
-  }
-
-  .mine-tile {
-    padding: 12px 8px;
-  }
-
-  .mine-name {
-    font-size: 14px;
   }
 
   .place {

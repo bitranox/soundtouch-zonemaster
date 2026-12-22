@@ -40,6 +40,50 @@ def test_no_inline_style_the_csp_would_block() -> None:
     assert found == []
 
 
+def _declarations(css: str, selector: str) -> dict[str, str]:
+    """What the stylesheet says of ``selector``, alone or in a list, outside any width of screen."""
+    said: dict[str, str] = {}
+    for selectors, body in re.findall(r"^([^\s{}@/][^{}@/]*)\{([^}]*)\}", css, re.MULTILINE):
+        if selector in [one.strip() for one in selectors.split(",")]:
+            said |= dict(re.findall(r"([\w-]+): ([^;]+);", body))
+    return said
+
+
+def test_the_chosen_layout_and_the_bass_speaker_look_different_from_the_others() -> None:
+    css = (STATIC_ROOT / "app.css").read_text(encoding="utf-8")
+    chosen = _declarations(css, '.layout-button[aria-pressed="true"]')
+    assert chosen == {"border-color": "var(--amber)", "background": "var(--amber)", "color": "var(--amber-ink)"}
+    place, bass = _declarations(css, ".place"), _declarations(css, ".place.at-bass")
+    assert "dashed" in place["border"]
+    assert "background" not in place
+    assert (bass.get("border-style"), bass.get("background")) == ("solid", "var(--raised)")
+    assert int(bass["border-radius"].removesuffix("px")) * 2 == int(bass["min-height"].removesuffix("px")), "round"
+
+
+def _smaller_up_to(css: str, selector: str) -> int:
+    """The widest screen, in pixels, on which the stylesheet still says something else of ``selector``."""
+    widths = re.findall(r"^@media \(max-width: (\d+)px\) \{\n(.*?)^\}", css, re.MULTILINE | re.DOTALL)
+    return max((int(width) for width, body in widths if f"\n  {selector} {{" in f"\n{body}"), default=0)
+
+
+@pytest.mark.parametrize(
+    ("selector", "breaks_up_to"),
+    [
+        (".page-title", 330),
+        (".row-meta", 340),
+        (".place", 368),
+        (".stepper-row", 369),
+        (".genre-name", 369),
+        (".country-name", 400),
+        (".mine-name", 400),
+    ],
+)
+def test_a_long_word_gets_smaller_on_every_screen_it_would_break_on(selector: str, breaks_up_to: int) -> None:
+    """The widths are measured in Chromium with every catalog: up to there a word broke at the full size."""
+    css = (STATIC_ROOT / "app.css").read_text(encoding="utf-8")
+    assert _smaller_up_to(css, selector) >= breaks_up_to
+
+
 def test_every_place_of_the_room_plan_has_a_cell_of_its_own() -> None:
     """Left is drawn left in every layout, and in a language read from right to left too."""
     css = (STATIC_ROOT / "app.css").read_text(encoding="utf-8")

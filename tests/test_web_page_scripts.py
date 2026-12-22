@@ -794,7 +794,7 @@ def _plan(name: str) -> dict[str, object]:
     return {
         "chosen": [name],
         "places": [[place, [PLACE_CELLS[place]]] for place in LAYOUT_PLACES[name]],
-        "seats": 1,
+        "seats": ["place-seat at-seat"],
         "label": says,
         "said": [[says, "polite"]],
         "kept": True,
@@ -810,6 +810,17 @@ def test_each_speaker_layout_draws_its_own_places(tmp_path: Path) -> None:
         assert one == {**_plan(name), "focus": True, "notice": ""}, name
     assert shown["raised"] == [8, 8], "a place still says that it is not built"
     assert (shown["outside"], shown["asked"]) == ([], [])
+
+
+def test_a_screen_reader_hears_what_each_row_of_choices_is_for(tmp_path: Path) -> None:
+    """Else it says "2.1, pressed" and "Deutsch, not pressed", and not what is being chosen."""
+    groups = _run(tmp_path, "choiceGroups")
+    assert groups == [
+        ["group", "Language of this page", 2],
+        ["group", "Volume control on this page", 3],
+        ["group", "When you press a button", 2],
+        ["group", "Layout", 10],
+    ]
 
 
 # ---- what a press shows before the house has done it ----

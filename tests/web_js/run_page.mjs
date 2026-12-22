@@ -1442,6 +1442,14 @@ const scenarios = {
     const nobody = [regions.app.byClass("page-title")[0].textContent, regions.app.byClass("card").length];
     return { shown, asked, nobody };
   },
+  // What a screen reader calls each row of buttons of which one is chosen, and how many it holds.
+  async choiceGroups() {
+    const named = (name) => regions.app.byClass(name).map((node) => [node.getAttribute("role"), node.getAttribute("aria-label"), node.childNodes.length]);
+    await startPage({ ...statusOf(PLAYING), languages: ["en", "it"] }, "#/settings");
+    const choices = [...named("lang-buttons"), ...named("mode-buttons")];
+    await open("#/settings/group");
+    return [...choices, ...named("layout-buttons")];
+  },
   // Every layout pressed in turn, then the first one again: which places the plan shows, which button
   // is marked, what the plan says of itself, and whether anything was asked for or kept.
   async settingsLayouts() {
@@ -1456,7 +1464,7 @@ const scenarios = {
       return {
         chosen: buttons.filter((one) => one.getAttribute("aria-pressed") === "true").map((one) => one.textContent),
         places,
-        seats: plan.byClass("place-seat").length,
+        seats: plan.byClass("place-seat").map((one) => one.className),
         label: plan.getAttribute("aria-label"),
         said: regions.app.byClass("layout-said").map((one) => [one.textContent, one.getAttribute("aria-live")]),
         kept: regions.app.byClass("layout-button").every((one, index) => one === buttons[index]),
