@@ -11,7 +11,7 @@ import { endingPause, goingOn, HOUSE_WAIT_MS, isPaused, isPausing, openPause, wi
 import { spinning } from "../pressmode.js";
 import { oncePerDoubleTap } from "../press.js";
 import { say, sayFailure } from "../toast.js";
-import { drop, granted, hold, leftAsItIs, ON_ITS_WAY_MS, openWish, release, speakerKey, speakerWish, spins, wish } from "../wishes.js";
+import { drop, granted, hold, leftAsItIs, now, ON_ITS_WAY_MS, openWish, release, speakerKey, speakerWish, spins, wish } from "../wishes.js";
 
 const FOLLOWED_BY_MS = [1500, 4000]; // the speakers have taken a pause or a power off, then reported it
 
@@ -21,7 +21,8 @@ const PLAY = "play";
 
 let newest = null; // the newest tap that asks the house for something: only its answer is said
 let stepped = 0; // counts every step: what number the house is on after one is the step's answer to say
-let changes = 0; // counts every play, pause and power off: an older answer changes nothing after one
+let playCount = 0; // counts every play: a later one is what the house is asked for
+let stopCount = 0; // counts every pause and power off: an older answer changes nothing after one
 
 /** Whether the house is being asked for ``number``: until it answers, or with a spinner until its status says so. */
 function beingAsked(number) {
@@ -41,36 +42,40 @@ const MOVES_ON = new Set(["playing", "waiting"]);
 const STOPS_THE_HOUSE = new Set(["stopped", "switched_off"]);
 
 // The house on and going on, with ``asking`` the number it is asked for, if a play names one.
-// ``earlier`` is the play answered before this one that no status had shown yet (``takeBack``).
-function goesOn(asking, fields = { house_on: true, paused: false }, earlier = null) {
+function goingOnWith(asking, fields) {
   const before = houseSaid()?.now.number ?? null;
-  return wish(PLAY, {
+  return {
     asking,
     fields,
-    earlier,
     show: (status) => ({ ...status, ...fields, ...(asking ? { asking } : {}) }),
     // A status that does not name a field says it is false: an older house sends no ``paused``. Another
     // number than before counts as well: somebody has dialled since, and that is what plays.
     agrees: (status) => Object.entries(fields).every(([name, value]) => Boolean(status[name]) === value) && (!asking || status.now.number === asking || status.now.number !== before),
     patience: HOUSE_WAIT_MS,
     name: t("main.title"),
-  });
+  };
 }
+
+const goesOn = (asking, fields) => wish(PLAY, goingOnWith(asking, fields));
+
+// What the house has answered of itself and no status has shown yet: the open play once it is
+// answered, else the one answered before it.
+const answeredBefore = (open) => (open?.answeredAt === null ? open.earlier : open);
 
 export function play(number, name) {
   if (beingAsked(number)) return;
-  changes += 1;
-  const open = openWish(PLAY);
-  const wanted = goesOn(number, undefined, open?.answeredAt === null ? open.earlier : open);
+  playCount += 1;
+  const earlier = answeredBefore(openWish(PLAY));
+  const wanted = wish(PLAY, { ...goingOnWith(number, { house_on: true, paused: false }), earlier });
   dial({ name, asking: t("play.asking", { name }), ask: (boundS) => api.play(number, boundS), wanted });
 }
 
 // A play that came to nothing changed nothing: what the answer before it said of the house holds
-// again, unless a status has shown it meanwhile.
+// again, unless a status has shown it meanwhile (``settle``).
 function takeBack(wanted) {
   if (openWish(PLAY) !== wanted) return; // a later press has replaced it
   const { earlier } = wanted;
-  if (earlier && !earlier.agrees(houseSaid())) granted(goesOn(earlier.asking, earlier.fields));
+  if (earlier) granted(goesOn(earlier.asking, earlier.fields));
   else drop(wanted);
 }
 
@@ -96,7 +101,8 @@ export async function step(steps) {
 
 async function dial({ name, asking, ask, wanted }) {
   const mine = {};
-  const changesSoFar = changes;
+  const playsSoFar = playCount;
+  const stopsSoFar = stopCount;
   const steppedSoFar = stepped;
   newest = mine;
   say(asking, { stay: true });
@@ -109,8 +115,8 @@ async function dial({ name, asking, ask, wanted }) {
       paused = isPaused();
       return ENDS_A_PAUSE.has(outcome);
     });
-    // Also for a play a step has overtaken: it did change the house, but its number is old news.
-    if (changesSoFar === changes) houseAnswered(answer, wanted, { paused, overtaken: steppedSoFar !== stepped });
+    // Also for a play that a step or another play has overtaken: it did change the house.
+    if (stopsSoFar === stopCount) houseAnswered(answer, wanted, { paused, overtaken: steppedSoFar !== stepped, replaced: playsSoFar !== playCount });
     tell = () => say(outcomeText(answer, name));
   } catch (error) {
     if (wanted) takeBack(wanted);
@@ -124,27 +130,32 @@ async function dial({ name, asking, ask, wanted }) {
 
 // What an answer changed stands in for the status until that says it as well; a play that came to
 // nothing takes its wish back. ``wanted`` is the play's wish, null for a step; ``paused`` is whether the
-// page knew of a pause when the answer came, and ``overtaken`` whether a step was pressed since the press.
+// page knew of a pause when the answer came, ``overtaken`` whether a step was pressed since the press,
+// and ``replaced`` whether a play was: while that one is asked, this answer is what it falls back to.
 // What an answer before this one said, and no status has shown yet, still holds; only its number does
 // not once a step has put the house on another.
-function houseAnswered(answer, wanted, { paused, overtaken }) {
+function houseAnswered(answer, wanted, { paused, overtaken, replaced }) {
   const open = openWish(PLAY);
-  const before = open !== null && open.answeredAt !== null ? open : null;
+  const before = answeredBefore(open);
+  const later = replaced && open?.answeredAt === null ? open : null;
   const goes = ENDS_A_PAUSE.has(answer.outcome) && paused;
   const fields = {
     ...(answer.switched_on ? { house_on: true } : {}),
     ...(goes ? { paused: false } : {}),
   };
-  const movedOn = wanted === null && MOVES_ON.has(answer.outcome);
-  const playing = answer.outcome === "playing" && wanted !== null && !overtaken ? answer.number : null;
+  // The number before this answer is old news. Once a later play is answered it is that one's that holds.
+  const movedOn = MOVES_ON.has(answer.outcome) && (replaced ? later !== null : wanted === null || open === wanted);
+  const playing = answer.outcome === "playing" && wanted !== null && !overtaken && !replaced ? answer.number : null;
   if (!playing && !movedOn && Object.keys(fields).length === 0) {
     if (wanted) (STOPS_THE_HOUSE.has(answer.outcome) ? drop : takeBack)(wanted);
     return;
   }
   const number = playing ?? (movedOn ? null : (before?.asking ?? null));
   const known = { ...before?.fields, ...fields };
-  if (number !== null || Object.keys(known).length > 0) granted(goesOn(number, known));
-  else drop(before);
+  const holds = number !== null || Object.keys(known).length > 0;
+  if (later) later.earlier = holds ? { ...goingOnWith(number, known), answeredAt: now() } : null;
+  else if (holds) granted(goesOn(number, known));
+  else drop(open);
 }
 
 // The page's stop: every speaker in multiroom goes quiet and keeps its place, and Play goes on from
@@ -152,7 +163,7 @@ function houseAnswered(answer, wanted, { paused, overtaken }) {
 // never the page's to write.
 export async function pauseHouse() {
   if (isPausing()) return; // asked already
-  changes += 1;
+  stopCount += 1;
   drop(openWish(PLAY));
   const wanted = wishPaused();
   await ask({ request: api.pause, wanted: [wanted], done: "pause.done", nothing: "pause.nothing", stands: () => openPause() === wanted });
@@ -166,7 +177,7 @@ export async function allOff() {
   const comingOn = (speaker) => openWish(speakerKey(speaker.id))?.want === "on";
   const shown = lastStatus()?.speakers.filter((one) => one.state === "in_multiroom" || comingOn(one)) ?? [];
   if (spinning() && shown.some(allGoingOff) && !shown.some(comingOn)) return; // asked already
-  changes += 1;
+  stopCount += 1;
   drop(openWish(PLAY));
   const reported = new Set(houseSaid()?.speakers.filter((one) => one.state === "in_multiroom").map((one) => one.id));
   const wanted = [];

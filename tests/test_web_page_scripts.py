@@ -1378,6 +1378,43 @@ def test_a_play_that_comes_to_nothing_leaves_what_the_one_before_did(tmp_path: P
     assert _run(tmp_path, f"playAfterPlay/{second}/immediate") == [on, on]
 
 
+@pytest.mark.parametrize("second", ["playing", "waiting"])
+def test_a_play_that_works_keeps_what_the_one_before_did(tmp_path: Path, second: str) -> None:
+    """Only the first says that it switched the house on: it was on when the second came."""
+    on = ["pause", "1 speaker in multiroom"]
+    assert _run(tmp_path, f"playAfterPlay/{second}/immediate") == [on, on]
+
+
+def test_a_play_nobody_hears_ends_what_the_one_before_asked_for(tmp_path: Path) -> None:
+    """The house is on 13 now, so the page names 12 no more."""
+    assert _run(tmp_path, "playAfterPlay/numberWaiting/immediate") is None
+
+
+@MODES
+def test_a_play_a_status_has_shown_is_over_also_when_the_house_has_left_it(tmp_path: Path, mode: str) -> None:
+    """12 worked and was seen, so a later play that comes to nothing does not ask for it again."""
+    assert _run(tmp_path, f"playAfterPlay/shownAndLeft/{mode}") == ""
+
+
+@pytest.mark.parametrize(
+    ("order", "numbers"), [("inTurn", ["13", "13"]), ("lastFirst", ["13", "13"]), ("noAudio", ["13", None])]
+)
+def test_what_a_play_did_counts_also_when_another_was_tapped_before_its_answer(
+    tmp_path: Path, order: str, numbers: list[str | None]
+) -> None:
+    """The first switched the house on, and the second's answer says nothing of that. Which
+    number plays after a second one without sound is the next status's to say."""
+    shown = _run(tmp_path, f"playOverPlay/{order}/immediate")
+    assert shown[-1] == ["pause", "1 speaker in multiroom", numbers[-1]]
+    assert shown[0][2] == numbers[0], "the later tap is what is asked for"
+
+
+@MODES
+def test_a_second_house_volume_press_counts_a_speaker_that_joined_since_the_first(tmp_path: Path, mode: str) -> None:
+    shown = _run(tmp_path, f"joiner/secondPress/{mode}")
+    assert shown == {"said": "", "level": ["31", False]}
+
+
 def test_a_play_answered_with_the_house_switched_off_ends_what_the_one_before_did(tmp_path: Path) -> None:
     assert _run(tmp_path / "off", "playAfterPlay/switchedOff/immediate")[1] == ["play", "The house is off"]
     assert _run(tmp_path / "reported", "playAfterPlay/reported/immediate") == "Now playing"

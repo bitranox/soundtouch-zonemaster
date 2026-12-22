@@ -83,6 +83,7 @@ async function turn(level, status, step, { by = null, slid = false }) {
   pressed.always ||= slid;
   const moved = [pressed, ...rooms];
   for (const one of moved) {
+    one.pressed();
     one.steps.push(step);
     one.waiting += 1;
     asking(one);
@@ -106,12 +107,16 @@ function answered(one) {
 
 function levelWish({ key, name, of, shown, parts = () => new Map() }, from) {
   const steps = [];
-  const before = parts(houseSaid());
+  const before = new Map();
   const aimedAt = (start) => steps.reduce((level, step) => within(level + step), start);
   const target = () => aimedAt(from);
   // One quiet room of several hardly moves their mean, and rounded it may not move at all, while one
   // that joins or leaves does move it. So a press is proved at the speakers that were in multiroom
-  // when it was made and still are: [level then, level now] of each.
+  // when it was made and still are: [level then, level now] of each. One that joined between two
+  // presses counts from the later one.
+  const pressedNow = () => {
+    for (const [id, level] of parts(houseSaid())) if ((before.get(id) ?? null) === null) before.set(id, level);
+  };
   const rooms = (status) => [...parts(status)].filter(([id, level]) => level !== null && (before.get(id) ?? null) !== null).map(([id, level]) => [before.get(id), level]);
   // Also when none of them can go further, and when there is none to prove it.
   const proved = (status) => rooms(status).some(([then, level]) => level !== then) || rooms(status).every(([then]) => aimedAt(then) === then);
@@ -119,6 +124,7 @@ function levelWish({ key, name, of, shown, parts = () => new Map() }, from) {
     from,
     steps,
     waiting: 0,
+    pressed: pressedNow,
     name,
     patience: LEVEL_WAIT_MS,
     // A speaker switched off meanwhile has no level to show.

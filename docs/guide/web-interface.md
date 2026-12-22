@@ -257,8 +257,9 @@ status. If that is not what you asked for, such as a speaker that is on but play
 page shows what is so and says that the house had nothing to change. A speaker that may still be on
 its way into or out of multiroom gets 3 seconds first.
 
-A press made while the house cannot be reached is taken back at once, and the page says that the house
-is not answering. When the house took the press and cannot be asked afterwards, the page does not say
+A press made while the house cannot be reached is taken back, and the page says that the house is not
+answering: at once when the network refuses the request, and otherwise when the page stops waiting for
+an answer, which takes the times given below. When the house took the press and cannot be asked afterwards, the page does not say
 that something failed, because it cannot know: it keeps showing what you pressed, says why the house
 tells it nothing, and decides by the first status it gets again. A volume that has not moved in that
 status gets 5 seconds more.

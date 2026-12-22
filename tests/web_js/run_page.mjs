@@ -31,7 +31,7 @@ const { renderBrowse } = await page("views/browse.js");
 const { refreshStatus } = await page("views/main.js");
 const { play, pauseHouse } = await page("views/play.js");
 const { api } = await page("api.js");
-const { zonePlays } = await page("house.js");
+const { lastStatus, zonePlays } = await page("house.js");
 
 async function settled() {
   for (let turn = 0; turn < 5; turn += 1) await settle();
@@ -2709,6 +2709,23 @@ for (const mode of ["immediate", "spinner"]) {
     };
   }
 
+  // + with Room1 alone in multiroom, and once more when Room2 has joined: only Room2 moves, by one step.
+  scenarios[`joiner/secondPress/${mode}`] = async () => {
+    const later = await begin(roomsZone());
+    house = () => ({});
+    const both = (level) => ({ ...roomsZone({}, { ...IN_ZONE, volume: level }), volume: (20 + level) / 2 });
+    const press = async () => {
+      regions.app.byClass("volume-step")[1].click();
+      await settled();
+    };
+    await press();
+    await read(both(40), RADIO);
+    await press();
+    answers["/api/v1/status"] = statusOf(both(42), RADIO);
+    for (const ms of [600, 3000, 5000]) await later.pass(ms);
+    return { said: said(), level: houseLook().volume };
+  };
+
   // ---- the look at the house once a press's time is up ----
 
   scenarios[`busyWhenDue/${mode}`] = async () => {
@@ -2763,6 +2780,12 @@ for (const mode of ["immediate", "spinner"]) {
   scenarios[`playAfterPlay/noAudio/${mode}`] = playAfterPlay(played("no_audio", { number: "13", name: "Thirteen" }));
   scenarios[`playAfterPlay/refused/${mode}`] = playAfterPlay(new Refusal(503, "busy"));
   scenarios[`playAfterPlay/step/${mode}`] = playAfterPlay(null, { step: true });
+  scenarios[`playAfterPlay/playing/${mode}`] = playAfterPlay(played("playing", { number: "13", name: "Thirteen" }));
+  scenarios[`playAfterPlay/waiting/${mode}`] = playAfterPlay(played("waiting", { number: "13", name: "Thirteen", waiting_for: "no_speaker" }));
+  scenarios[`playAfterPlay/numberWaiting/${mode}`] = async () => {
+    await playAfterPlay(played("waiting", { number: "13", name: "Thirteen", waiting_for: "no_speaker" }))();
+    return lastStatus().asking ?? null;
+  };
   scenarios[`playAfterPlay/switchedOff/${mode}`] = playAfterPlay(played("switched_off", { number: "13", name: "Thirteen" }));
   // The house has reported 12 and somebody's 14 by the time 13 is answered: neither is asked for any more.
   scenarios[`playAfterPlay/reported/${mode}`] = async () => {
@@ -2770,6 +2793,43 @@ for (const mode of ["immediate", "spinner"]) {
     await playAfterPlay(played("no_audio", { number: "13", name: "Thirteen" }), { between })();
     return houseLook().label;
   };
+  // The house has reported 12 and gone back to 11 by the time 13 is answered.
+  scenarios[`playAfterPlay/shownAndLeft/${mode}`] = async () => {
+    const eleven = { number: "11", name: "Eleven" };
+    const later = await begin(roomsZone(), eleven);
+    const held = heldAnswers();
+    play("12", "Twelve");
+    await held.next(played("playing", { number: "12", name: "Twelve" }));
+    play("13", "Thirteen");
+    await settled();
+    await read(roomsZone(), { number: "12", name: "Twelve" });
+    await read(roomsZone(), eleven);
+    await held.next(played("overtaken", { number: "13", name: null }));
+    said();
+    await later.pass(5000);
+    return said();
+  };
+  // The house is off on 11 and 13 is tapped before 12, which switches it on, is answered. ``given`` are
+  // the answers in turn, 0 for 12's and 1 for 13's; gives the look after each.
+  const playOverPlay = (...given) => async () => {
+    await begin({ ...roomsZone(), house_on: false }, { number: "11", name: "Eleven" });
+    const held = heldAnswers();
+    play("12", "Twelve");
+    await settled();
+    play("13", "Thirteen");
+    await settled();
+    const seen = [];
+    for (const [index, answer] of given) {
+      await held.at(index, answer);
+      seen.push([houseLook().main[0], roomLook(0).house[0], lastStatus().asking ?? null]);
+    }
+    return seen;
+  };
+  const TWELVE_ON = [0, played("playing", { number: "12", name: "Twelve", switched_on: true })];
+  const THIRTEEN = [1, played("playing", { number: "13", name: "Thirteen" })];
+  scenarios[`playOverPlay/inTurn/${mode}`] = playOverPlay(TWELVE_ON, THIRTEEN);
+  scenarios[`playOverPlay/lastFirst/${mode}`] = playOverPlay(THIRTEEN, TWELVE_ON);
+  scenarios[`playOverPlay/noAudio/${mode}`] = playOverPlay(TWELVE_ON, [1, played("no_audio", { number: "13", name: "Thirteen" })]);
 }
 
 // Scenarios that start the language themselves.
