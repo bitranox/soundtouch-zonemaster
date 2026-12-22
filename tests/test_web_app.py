@@ -12,7 +12,7 @@ from lib_cli_exit_tools import SigIntInterrupt, SigTermInterrupt
 
 from soundtouch_zonemaster import __init__conf__
 from soundtouch_zonemaster.adapters.web.app import build_app
-from soundtouch_zonemaster.adapters.web.budget import VOLUME_BURST, VOLUME_PER_S, StepBudget
+from soundtouch_zonemaster.adapters.web.budget import MAX_PEERS, VOLUME_BURST, VOLUME_PER_S, PeerBudgets
 from soundtouch_zonemaster.adapters.web.guard import MAX_BODY_BYTES
 from soundtouch_zonemaster.adapters.web.lines import MAX_REFUSED_PEERS, OncePer
 from soundtouch_zonemaster.adapters.web.models import status_json
@@ -42,6 +42,7 @@ from soundtouch_zonemaster.domain.channellist import Channel
 from soundtouch_zonemaster.domain.enums import ChannelKind
 from soundtouch_zonemaster.domain.favourites import Favourite, FavouriteRefusal, FavouriteRefusedError, FavouriteRow
 from soundtouch_zonemaster.domain.housesettings import HouseConsole, HouseSetting, HouseSettings
+from soundtouch_zonemaster.domain.housevolume import MAX_PAGE_STEP
 from soundtouch_zonemaster.domain.library import (
     MAX_NUMBER_DIGITS,
     LibraryStation,
@@ -606,21 +607,75 @@ class _Clock:
         return self.now
 
 
+PAGE_CLIMB_S = 0.3
+"""The page's own wait between two steps up: ``CLIMB_MS`` in static/js/volume.js, whose ``MAX_STEP``
+is ``MAX_PAGE_STEP``. Python cannot import the script, so this one number mirrors it by hand."""
+
+
 def test_the_volume_budget_lets_a_climb_of_the_page_s_own_bar_through_and_no_faster() -> None:
     """Up costs its size and down costs 1; what is spent comes back at ``VOLUME_PER_S``."""
     clock = _Clock()
-    budget = StepBudget(clock=clock)
-    assert [budget.spend(10) for _ in range(3)] == [True] * 3
-    assert budget.spend(-10), "a step down costs 1, not its size"
-    assert not budget.spend(10), "9 left: a burst is four of the largest step at most"
-    clock.now += 0.3  # the page's own climb: 10 every 300 ms
-    assert [budget.spend(10) for _ in range(3)] == [True, True, False], "0.3 s brought 12 back"
+    budgets = PeerBudgets(clock=clock)
+    assert [budgets.spend("a", MAX_PAGE_STEP) for _ in range(3)] == [True] * 3
+    assert budgets.spend("a", -MAX_PAGE_STEP), "a step down costs 1, not its size"
+    assert not budgets.spend("a", MAX_PAGE_STEP), "9 left: a burst is four of the largest step at most"
+    clock.now += PAGE_CLIMB_S
+    assert [budgets.spend("a", MAX_PAGE_STEP) for _ in range(3)] == [True, True, False], "0.3 s brought 12 back"
     clock.now += 10.0
-    assert [budget.spend(1) for _ in range(int(VOLUME_BURST))] == [True] * int(VOLUME_BURST), "it fills to the burst"
-    assert not budget.spend(1), "and no further, however long it waited"
+    assert [budgets.spend("a", 1) for _ in range(int(VOLUME_BURST))] == [True] * int(VOLUME_BURST), "it fills"
+    assert not budgets.spend("a", 1), "and no further, however long it waited"
     clock.now -= 5.0
-    assert not budget.spend(1), "a clock that went back gives nothing back"
-    assert VOLUME_PER_S > 10 / 0.3, "the page's own climb (MAX_STEP every CLIMB_MS) never meets the bound"
+    assert not budgets.spend("a", 1), "a clock that went back gives nothing back"
+    assert VOLUME_PER_S > MAX_PAGE_STEP / PAGE_CLIMB_S, "the page's own climb never meets the bound"
+
+
+def test_two_browsers_climbing_at_the_page_s_own_rate_are_never_refused() -> None:
+    """Two phones, or a house bar beside a speaker bar on two pages, each climb within their own budget."""
+    clock = _Clock()
+    budgets = PeerBudgets(clock=clock)
+    paid: list[bool] = []
+    for _ in range(40):  # 12 s of both climbing at once
+        paid += [budgets.spend("192.0.2.5", MAX_PAGE_STEP), budgets.spend("192.0.2.6", MAX_PAGE_STEP)]
+        clock.now += PAGE_CLIMB_S
+    assert paid == [True] * 80
+
+
+def test_one_browser_over_the_rate_is_refused_while_another_is_not() -> None:
+    clock = _Clock()
+    budgets = PeerBudgets(clock=clock)
+    flood = [budgets.spend("192.0.2.5", MAX_PAGE_STEP) for _ in range(20)]
+    assert flood.count(False) == 16, "four of the largest step, then busy"
+    assert budgets.spend("192.0.2.6", MAX_PAGE_STEP), "the other browser still has its whole burst"
+    assert not budgets.spend("192.0.2.5", MAX_PAGE_STEP), "the flooding one is still busy"
+
+
+def test_the_budgets_track_no_more_than_max_peers_and_keep_the_recently_active_one() -> None:
+    """Memory stays bounded however many addresses ask; the least recently seen spent bucket goes first."""
+    clock = _Clock()
+    budgets = PeerBudgets(clock=clock)
+    for n in range(MAX_PEERS):
+        budgets.spend(f"peer{n}", int(VOLUME_BURST))  # each one spent to nothing
+    assert not budgets.spend("peer0", 1), "peer0, spent, asks again and is now the most recently seen"
+    budgets.spend("newcomer", int(VOLUME_BURST))
+    assert len(budgets) == MAX_PEERS
+    assert not budgets.spend("peer0", 1), "the newcomer pushed out peer1, not the busy peer0"
+    for n in range(MAX_PEERS, 3 * MAX_PEERS):
+        budgets.spend(f"peer{n}", int(VOLUME_BURST))
+        assert len(budgets) <= MAX_PEERS
+
+
+def test_a_bucket_filled_again_is_dropped_before_a_spent_one() -> None:
+    """A full bucket is what a new browser gets anyway, so dropping it first takes nothing from anyone."""
+    clock = _Clock()
+    budgets = PeerBudgets(clock=clock)
+    budgets.spend("peer0", int(VOLUME_BURST))  # the least recently seen, and spent
+    budgets.spend("refilled", 1)
+    for n in range(1, MAX_PEERS - 1):
+        budgets.spend(f"peer{n}", int(VOLUME_BURST))
+    clock.now += 0.1  # "refilled" is full again; every spent one has 4
+    budgets.spend("newcomer", 1)
+    assert len(budgets) == MAX_PEERS
+    assert not budgets.spend("peer0", MAX_PAGE_STEP), "peer0 kept its spent bucket; the full one went"
 
 
 @pytest.mark.parametrize("path", ["/api/v1/volume", "/api/v1/speakers/AABBCC0000A1/volume"])
@@ -636,6 +691,20 @@ async def test_volume_steps_faster_than_a_person_are_refused_busy_before_the_hou
     assert {answer.json()["error"] for answer in answers if answer.status_code == 429} == {"busy"}
     assert len(house.asked) == codes.count(204), "a refused step never reaches the house"
     assert 10 * len(house.asked) <= VOLUME_BURST + VOLUME_PER_S * took + 10, "what got through is within the budget"
+
+
+async def test_one_browser_spending_its_volume_budget_leaves_another_browser_s_untouched() -> None:
+    """The budget is per browser: one host over the rate cannot make every other page answer busy."""
+    app = _app(FakeHouse(), [])
+    flooder = httpx.ASGITransport(app=app, client=INSIDE)
+    other = httpx.ASGITransport(app=app, client=("192.0.2.6", 50000))
+    paths = ("/api/v1/volume", "/api/v1/speakers/AABBCC0000A1/volume")
+    async with httpx.AsyncClient(transport=flooder, base_url="http://192.0.2.1:8400") as client:
+        flood = [(await client.post(paths[n % 2], json={"step": 10})).status_code for n in range(20)]
+    async with httpx.AsyncClient(transport=other, base_url="http://192.0.2.1:8400") as client:
+        answers = [(await client.post(path, json={"step": 10})).status_code for path in paths]
+    assert 429 in flood, "the flooding browser spent its own burst, on both routes together"
+    assert answers == [204, 204], "the other browser has its whole burst, on either route"
 
 
 async def test_each_speaker_control_reaches_the_house_with_the_id_and_who_asked() -> None:

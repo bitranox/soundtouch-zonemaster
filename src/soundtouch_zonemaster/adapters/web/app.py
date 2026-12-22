@@ -21,7 +21,7 @@ from ...domain.browse import SpeakerRefusal, SpeakerRefusedError, query_or_refus
 from ...domain.favourites import FavouriteRefusal, FavouriteRefusedError
 from ...domain.library import ShelfKind
 from ...domain.preferences import PreferenceRefusedError
-from .budget import StepBudget
+from .budget import PeerBudgets
 from .guard import PageGuard
 from .lines import OncePer
 from .models import (
@@ -86,7 +86,7 @@ def build_app(
     *, house: HouseFace, access: AllowedSubnets, address: PageAddress, bundle: StaticBundle, log: LogFn
 ) -> PageGuard:
     """The page as one ASGI app: the guard around Starlette's routes."""
-    pages = _Routes(house=house, bundle=bundle, budget=StepBudget(clock=time.monotonic))
+    pages = _Routes(house=house, bundle=bundle, budget=PeerBudgets(clock=time.monotonic))
     failures = _Failures(log=log, limit=OncePer(window_s=FAILURE_LINE_EVERY_S, clock=time.monotonic))
     routes = [
         Route("/", _answering(pages.index, failures=failures)),
@@ -132,9 +132,9 @@ class _Failures:
 
 
 class _Routes:
-    """One handler per route, over one house and one bundle; one search at a time, volume steps within a budget."""
+    """One handler per route, over one house and one bundle; one search at a time, volume steps per browser budget."""
 
-    def __init__(self, *, house: HouseFace, bundle: StaticBundle, budget: StepBudget) -> None:
+    def __init__(self, *, house: HouseFace, bundle: StaticBundle, budget: PeerBudgets) -> None:
         self._house = house
         self._bundle = bundle
         self._budget = budget
@@ -220,7 +220,7 @@ class _Routes:
 
     async def volume(self, request: Request) -> Response:
         asked = body_or_refuse(VolumeBody, await request.body())
-        if not self._budget.spend(asked.step):
+        if not self._budget.spend(_peer(request), asked.step):
             return _error(429, "busy")  # nothing failed, so nothing is logged
         if not self._house.turn(asked.step, asked_by=_peer(request)):
             return _error(409, "nobody")
@@ -241,7 +241,7 @@ class _Routes:
     async def speaker_volume(self, request: Request) -> Response:
         device_id = device_id_or_refuse(str(request.path_params["id"]))
         asked = body_or_refuse(VolumeBody, await request.body())
-        if not self._budget.spend(asked.step):
+        if not self._budget.spend(_peer(request), asked.step):
             return _error(429, "busy")
         self._house.speaker_turn(device_id, asked.step, asked_by=_peer(request))
         return Response(status_code=204, headers=_NO_STORE)
