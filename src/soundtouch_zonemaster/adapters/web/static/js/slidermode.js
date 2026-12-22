@@ -8,7 +8,7 @@ const STORE_KEY = "zonemaster.volumeSlider";
 export const SLIDER_MODES = ["buttons", "drag", "tap"];
 export const DEFAULT_SLIDER_MODE = "buttons";
 
-let chosen = null; // this visit's choice, for a browser that keeps no storage
+let chosen = null; // this visit's choice, while the browser could not keep it
 
 export function sliderMode() {
   if (chosen) return chosen;
@@ -23,10 +23,10 @@ export function sliderMode() {
 
 export function useSliderMode(mode) {
   if (!SLIDER_MODES.includes(mode)) return;
-  chosen = mode;
   try {
     localStorage.setItem(STORE_KEY, mode);
+    chosen = null; // read from the storage, where another tab may choose after this one
   } catch {
-    // kept for this visit only
+    chosen = mode; // kept for this visit only
   }
 }

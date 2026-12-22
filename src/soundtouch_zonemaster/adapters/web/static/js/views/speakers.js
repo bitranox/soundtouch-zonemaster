@@ -114,7 +114,7 @@ function card(first) {
   const alone = el("button", { type: "button", class: "pair-button is-alone", onclick: () => putSpeaker(speaker, "alone") }, t("speakers.state.on_its_own"));
   const value = el("span", { class: "volume-value" });
   const level = el("div", { class: "volume-level" });
-  const slider = volumeSlider({ value, level, label: t("speakers.volumeOf", { name }), send: (step) => slideVolume(speakerLevel(speaker), step) });
+  const slider = volumeSlider({ key: volumeKey(first.id), value, level, label: t("speakers.volumeOf", { name }), send: (step) => slideVolume(speakerLevel(speaker), step) });
   const press = (direction) => {
     slider.stop();
     turnSpeaker(speaker, direction);

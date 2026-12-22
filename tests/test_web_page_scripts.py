@@ -483,6 +483,18 @@ def test_a_swipe_goes_round_the_three_tabs_and_nothing_else_is_a_swipe(tmp_path:
     )
 
 
+def test_a_press_ends_a_climb_that_was_started_before_the_screen_was_left(tmp_path: Path) -> None:
+    """The screen is built anew, and - on it still means that it gets no louder."""
+    house, speaker = _run(tmp_path, "climbLeftBehind")
+    assert (house[0], house[2:]) == (speaker[0], speaker[2:]) == ([10, 10], [[-2], []])
+    assert "0" not in (house[1], speaker[1]), "the new slider shows the level meanwhile"
+
+
+def test_two_tabs_of_a_browser_go_by_the_same_choice(tmp_path: Path) -> None:
+    """The one made last, in whichever tab; one that could not be kept holds for the visit."""
+    assert _run(tmp_path, "modesOfTwoTabs") == [["tap", "drag", "tap"], ["spinner", "immediate", "spinner"]]
+
+
 def test_a_volume_slider_goes_quieter_at_once_and_climbs_louder_in_steps(tmp_path: Path) -> None:
     """Louder never jumps: at most 10 a request, 0.3 s apart, and a press or a new release ends a climb."""
     shown = _run(tmp_path, "volumeSlide")

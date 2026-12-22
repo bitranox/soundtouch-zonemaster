@@ -6,7 +6,7 @@ const STORE_KEY = "zonemaster.pressFeedback";
 export const PRESS_MODES = ["immediate", "spinner"];
 export const DEFAULT_PRESS_MODE = "immediate";
 
-let chosen = null; // this visit's choice, for a browser that keeps no storage
+let chosen = null; // this visit's choice, while the browser could not keep it
 
 export function pressMode() {
   if (chosen) return chosen;
@@ -21,11 +21,11 @@ export function pressMode() {
 
 export function usePressMode(mode) {
   if (!PRESS_MODES.includes(mode)) return;
-  chosen = mode;
   try {
     localStorage.setItem(STORE_KEY, mode);
+    chosen = null; // read from the storage, where another tab may choose after this one
   } catch {
-    // kept for this visit only
+    chosen = mode; // kept for this visit only
   }
 }
 

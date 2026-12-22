@@ -15,23 +15,27 @@ const REPORTED_BY_MS = [600, 2500]; // the speakers say their new level, the slo
 const HANDLE_REACH_PX = 24;
 const WOBBLE_PX = 4; // a finger that only presses wanders by a pixel or two; that is no drag
 
+// key -> the climb under way there. Outside the slider that started it, which is built anew with its
+// screen: a press on the new one ends the climb as well.
+const climbs = new Map();
+
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
 /**
  * ``value`` shows the number and ``level`` the bar; ``send(step)`` asks for one step and answers
- * once the house has taken it. Gives {track, paint(volume), stop()}: ``track`` holds the bar and the
+ * once the house has taken it. ``key`` names whose volume it is. Gives {track, paint(volume), stop()}: ``track`` holds the bar and the
  * slider, ``paint`` follows the status (null for no level), ``stop`` ends a climb.
  */
-export function volumeSlider({ value, level, label, send }) {
+export function volumeSlider({ key, value, level, label, send }) {
   const slider = el("input", { type: "range", class: "volume-slider", min: "0", max: "100", step: "1", value: "0", "aria-label": label });
   const track = el("div", { class: "volume-track" }, level, slider);
   let known = null; // the level the next request starts from
   let drawn = 0; // where the handle is drawn: the level shown, which during a climb is where it goes
   let editing = false; // a finger or a key is on the browser's slider: the status does not move it
-  let climb = 0; // which climb is running; a new one, or stop(), ends the one before
-  let climbing = false;
+  let climb = null; // the last climb this slider started; a new one, or stop(), ends it
   let grab = null; // the finger dragging the handle: {pointer, x, level, to}, from where it took hold
 
+  const climbing = () => climb !== null && climbs.get(key) === climb;
   const show = (volume) => {
     drawn = volume ?? 0;
     value.textContent = volume === null ? "-" : String(volume);
@@ -43,29 +47,28 @@ export function volumeSlider({ value, level, label, send }) {
     // Dragged by its handle, the bar takes the finger itself (app.css hides the browser's slider from
     // it): that slider would jump to a finger the moment it lands, a scroll's or a tap's included.
     track.classList.toggle("is-drag", sliderMode() === "drag");
-    if (editing || climbing || grab) return;
+    if (editing || climbing() || grab) return;
     known = volume;
     show(volume);
     slider.value = String(volume ?? 0);
     slider.disabled = volume === null;
     track.classList.toggle("is-off", volume === null);
   };
-  const stop = () => {
-    climb += 1;
-    climbing = false;
-  };
+  const stop = () => climbs.delete(key);
   const goTo = async (target) => {
     if (known === null) return;
     stop(); // a release at the level just sent as well: the climb must not go on past it
     if (target === known) return;
-    const mine = climb;
-    climbing = true;
+    const mine = {};
+    climb = mine;
+    climbs.set(key, mine);
+    const goesOn = () => climbs.get(key) === mine;
     let up = false; // a step up has been sent: the next one waits
     try {
-      while (mine === climb && known !== target) {
+      while (goesOn() && known !== target) {
         const step = Math.max(-MAX_STEP, Math.min(MAX_STEP, target - known));
         if (step > 0 && up) await wait(CLIMB_MS);
-        if (mine !== climb) break;
+        if (!goesOn()) break;
         await send(step);
         known += step;
         up = step > 0;
@@ -73,7 +76,7 @@ export function volumeSlider({ value, level, label, send }) {
     } catch (error) {
       sayFailure(error);
     } finally {
-      if (mine === climb) climbing = false;
+      if (goesOn()) stop();
       lookAgain(...REPORTED_BY_MS);
     }
   };
@@ -138,7 +141,7 @@ export function volumeSlider({ value, level, label, send }) {
   track.addEventListener("pointercancel", giveUp); // the browser took the gesture for a scroll
   track.addEventListener("lostpointercapture", giveUp);
   // Nothing was asked: the bar shows the known level again, or where a climb still under way goes.
-  const putBack = (level) => showDragged(climbing ? level : known);
+  const putBack = (level) => showDragged(climbing() ? level : known);
 
   slider.addEventListener("input", () => {
     editing = true;

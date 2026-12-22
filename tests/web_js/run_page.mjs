@@ -918,6 +918,64 @@ const scenarios = {
     const nothing = [none.disabled, none.parentNode.classList.contains("is-off"), value()];
     return { shown, dragged, firstUp, climbed, quieter, pressedUp, overtaken, speakerLabel, oneSpeaker, nothing };
   },
+  // A climb goes on when its screen is left. Back on the screen, a press of - there, on the slider built
+  // anew, ends it: the steps asked for before, the level the new slider shows meanwhile, and the steps
+  // by the press and after it, for the house and a speaker.
+  async climbLeftBehind() {
+    const later = heldTimers(300);
+    const speaker = { id: "AABBCC0000A1", name: "Room1", protected: false, state: "in_multiroom", power: "on", volume: 30 };
+    await startPage(statusOf({ house_on: true, volume: 30, volume_step: 2, speakers: [speaker] }), "#/");
+    house = () => ({ changed: true });
+    const sent = () => {
+      const steps = asked.filter(([, path]) => path.includes("volume")).map(([, , , body]) => body.step);
+      asked.length = 0;
+      return steps;
+    };
+    const seen = [];
+    for (const screen of ["#/", "#/speakers"]) {
+      await open(screen);
+      const [slider] = regions.app.byClass("volume-slider");
+      slider.value = "80";
+      slider.fire("input");
+      slider.fire("change");
+      await settled();
+      await open("#/settings");
+      await later.pass(300);
+      const before = sent();
+      await open(screen);
+      const level = regions.app.byClass("volume-slider")[0].value;
+      regions.app.byClass("volume-step")[0].click();
+      await settled();
+      const press = sent();
+      await later.pass(300);
+      seen.push([before, level, press, sent()]);
+    }
+    later.forget();
+    return seen;
+  },
+  // Another tab of this browser makes its choice after this one did: what this one goes by then.
+  // Without a storage each keeps its own for the visit.
+  async modesOfTwoTabs() {
+    const modes = [
+      [await page("slidermode.js"), "zonemaster.volumeSlider", "tap", "drag"],
+      [await page("pressmode.js"), "zonemaster.pressFeedback", "spinner", "immediate"],
+    ];
+    const seen = modes.map(([module, key, mine, theirs]) => {
+      const [read, use] = [module.sliderMode ?? module.pressMode, module.useSliderMode ?? module.usePressMode];
+      use(mine);
+      const before = read();
+      localStorage.setItem(key, theirs);
+      const after = read();
+      const { setItem } = localStorage;
+      localStorage.setItem = () => {
+        throw new Error("full");
+      };
+      use(mine);
+      localStorage.setItem = setItem;
+      return [before, after, read()];
+    });
+    return seen;
+  },
   // The three ways a volume bar may be moved (backlog [311]), on the main screen, in the tablet's
   // column and on the speakers screen: whether the bar is shown, and what a tap away from the handle,
   // a drag that starts on it and the arrow keys ask for. The bar is 200 px wide; at 30 its handle

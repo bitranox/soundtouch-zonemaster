@@ -34,7 +34,7 @@ export function stepButton(steps) {
 export function houseVolume() {
   const value = el("span", { class: "volume-value" });
   const level = el("div", { class: "volume-level" });
-  const slider = volumeSlider({ value, level, label: t("main.houseVolume"), send: (step) => slideVolume(houseLevel(), step) });
+  const slider = volumeSlider({ key: HOUSE_VOLUME, value, level, label: t("main.houseVolume"), send: (step) => slideVolume(houseLevel(), step) });
   const press = (direction) => {
     slider.stop();
     pressVolume(houseLevel(), direction);
