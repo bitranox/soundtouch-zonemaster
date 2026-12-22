@@ -83,7 +83,7 @@ export function lookAgain(...delays) {
   });
 }
 
-wireWishes({ read: () => refresh(), said: houseSaid, paint: repaint });
+wireWishes({ read: () => refresh(), paint: repaint });
 
 export async function loadShelves() {
   shelves = await api.shelves();

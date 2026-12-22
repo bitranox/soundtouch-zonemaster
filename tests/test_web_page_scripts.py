@@ -1093,3 +1093,36 @@ def test_the_power_button_ends_a_pause_in_a_house_nobody_is_left_in(tmp_path: Pa
 def test_an_earlier_play_that_was_played_ended_the_pause_too(tmp_path: Path, mode: str) -> None:
     shown = _run(tmp_path, f"pauseEndedByTheEarlierPlay/{mode}")
     assert shown == {"answered": PLAYS[:3], "timeUp": ""}
+
+
+@MODES
+@pytest.mark.parametrize("press", ["speaker", "pause", "play", "volume"])
+def test_nothing_is_said_to_have_failed_while_the_house_cannot_be_asked(tmp_path: Path, press: str, mode: str) -> None:
+    """The time of a press runs out unseen: what it shows stands, and the first status that comes decides."""
+    came = _run(tmp_path / "came", f"unreachable/{press}/good/{mode}")
+    failed = _run(tmp_path / "failed", f"unreachable/{press}/bad/{mode}")
+    assert came["away"] == {"same": True, "said": [UNAVAILABLE], "line": UNAVAILABLE}
+    assert failed["away"] == came["away"]
+    assert (came["back"]["said"], came["back"]["line"]) == ("", "")
+    name = {"speaker": "Room2", "volume": "House volume"}.get(press, "Multiroom")
+    assert (failed["back"]["said"], failed["back"]["line"]) == (UNDONE(name), "")
+    result = {"speaker": IN["tile"], "pause": ["play", False], "play": ["pause", False], "volume": ["22", False]}[press]
+    before = {"speaker": OUT["tile"], "pause": ["pause", False], "play": ["pause", False], "volume": ["20", False]}
+    part = {"speaker": "tile", "volume": "volume"}.get(press, "main")
+    assert (came["back"][part], failed["back"][part]) == (result, before[press])
+    for shown in (came, failed):
+        assert shown["lookingOn"] == [True, False], "it is looked for until the house answers, and no longer"
+        assert shown["again"] == ""
+
+
+@MODES
+def test_a_status_begun_before_the_time_was_up_judges_no_press(tmp_path: Path, mode: str) -> None:
+    """Nor one begun before the house's answer; the read the page makes at that moment does."""
+    waiting = ["in_multiroom", "true", False] if mode == "immediate" else ["off", "false", True]
+    shown = _run(tmp_path, f"unreachable/staleRead/{mode}")
+    assert shown == {"wished": waiting, "stale": [[waiting, ""]] * 2, "fresh": [IN["tile"], ""]}
+
+
+@MODES
+def test_presses_that_ran_out_unseen_share_one_notice(tmp_path: Path, mode: str) -> None:
+    assert _run(tmp_path, f"unreachable/two/{mode}") == UNDONE("Room2, Room3")

@@ -4,13 +4,12 @@
 // with it, when its request fails, when a later press replaces it, or when its time runs out.
 import { t } from "./i18n.js";
 import { spinning } from "./pressmode.js";
-import { say } from "./toast.js";
+import { say, sayFailure } from "./toast.js";
 
 const wishes = new Map(); // key -> wish, in the order of the presses: a later one is laid over an earlier one
 let moment = 0; // counts status reads begun and answers taken, to tell which of two came first
-let house = { read: async () => {}, said: () => null, paint: () => {} }; // given once, by house.js
-let due = new Set(); // the wishes whose time has run out and that wait for the read below
-let lastRead = null; // that read, one for all of them
+let house = { read: async () => {}, paint: () => {} }; // given once, by house.js
+let lastLook = null; // the read under way for wishes whose time has run out, one for all: {since, done}
 
 export function wireWishes(given) {
   house = given;
@@ -28,7 +27,7 @@ export const now = () => (moment += 1);
  */
 export function wish(key, { show = (status) => status, agrees = () => true, near = () => false, patience = [], name = null, by = null, always = false, ...more }) {
   end(wishes.get(key));
-  const made = { key, show, agrees, near, patience, name, by, always, answeredAt: null, timer: null, holds: 0, ...more };
+  const made = { key, show, agrees, near, patience, name, by, always, answeredAt: null, dueSince: null, waited: 0, timer: null, holds: 0, ...more };
   wishes.set(key, made);
   house.paint();
   return made;
@@ -48,7 +47,7 @@ export function spins(key, ...by) {
 export function asking(one) {
   if (!isOpen(one)) return;
   one.answeredAt = null;
-  clearTimeout(one.timer);
+  stopTheClock(one);
   house.paint();
 }
 
@@ -87,7 +86,7 @@ export function release(one) {
 
 function end(one) {
   if (!one) return;
-  clearTimeout(one.timer);
+  stopTheClock(one);
   wishes.delete(one.key);
 }
 
@@ -98,42 +97,62 @@ export function laidOver(status) {
   return [...wishes.values()].filter((one) => !spinner || one.always).reduce((shown, one) => one.show(shown), status);
 }
 
-/** Ends every wish that ``status``, read since ``begun``, agrees with. A read begun before the answer proves nothing. */
+/**
+ * Ends every wish that ``status``, read since ``begun``, agrees with, and judges those whose time is
+ * up: one it does not agree with is taken back and said, all of them in one notice. A read begun
+ * before the answer proves nothing, and one begun before the time was up judges nothing.
+ */
 export function settle(status, begun) {
+  const failed = [];
   for (const one of [...wishes.values()]) {
-    if (one.answeredAt !== null && one.answeredAt < begun && one.agrees(status)) end(one);
+    if (one.answeredAt === null || one.answeredAt >= begun) continue;
+    if (one.agrees(status)) end(one);
+    else if (one.dueSince !== null && one.dueSince < begun && one.holds === 0 && !waitsOn(one, status)) failed.push(one);
   }
+  const names = failed.map((one) => one.name).filter((name) => name !== null);
+  if (names.length > 0) say(t("wish.undone", { name: names.join(", ") }));
+}
+
+// A wish whose time is up and that ``status`` does not agree with: false when it has failed. One that
+// came near enough ends without a word, and one with a wait left has that before it is judged again.
+function waitsOn(one, status) {
+  const near = one.near(status);
+  if (!near && one.patience.length > one.waited + 1) {
+    runOut(one, one.waited + 1);
+    return true;
+  }
+  end(one);
+  return near;
 }
 
 /** Whether the house has answered something its status does not show yet. */
 export const stillWaiting = () => [...wishes.values()].some((one) => one.answeredAt !== null);
 
-function runOut(one, wait) {
+function stopTheClock(one) {
   clearTimeout(one.timer);
-  if (one.patience.length > wait) one.timer = setTimeout(() => timeIsUp(one, wait), one.patience[wait]);
+  one.dueSince = null;
+}
+
+function runOut(one, wait) {
+  stopTheClock(one);
+  one.waited = wait;
+  if (one.patience.length > wait) one.timer = setTimeout(() => timeIsUp(one), one.patience[wait]);
 }
 
 // The house may have done it since the last look, so it is asked once more before anything is taken
-// back. Wishes that run out together (every speaker at once) share that read and one notice.
-async function timeIsUp(one, wait) {
-  due.add({ one, wait });
-  lastRead ??= house.read().finally(() => (lastRead = null));
-  await lastRead;
-  if (due.size === 0) return;
-  const failed = [];
-  for (const { one, wait } of due) {
-    if (!isOpen(one) || one.answeredAt === null || one.holds > 0) continue; // over, asked again meanwhile, or held
-    const near = one.near(house.said());
-    if (!near && one.patience.length > wait + 1) {
-      runOut(one, wait + 1);
-      continue;
-    }
-    end(one);
-    if (!near && one.name !== null) failed.push(one.name);
+// back: ``settle`` judges by what that read says. Wishes that run out together (every speaker at
+// once) share it. When the house cannot be asked nobody knows what came of the wish: it stands, the
+// page says why it can tell no more, and the first read that succeeds judges it.
+async function timeIsUp(one) {
+  const mine = lastLook === null;
+  if (mine) {
+    const since = now();
+    lastLook = { since, done: house.read().finally(() => (lastLook = null)) };
   }
-  due = new Set();
-  house.paint();
-  if (failed.length > 0) say(t("wish.undone", { name: failed.join(", ") }));
+  const look = lastLook;
+  one.dueSince = look.since;
+  await look.done;
+  if (mine && [...wishes.values()].some((open) => open.dueSince === look.since && open.holds === 0)) sayFailure(null);
 }
 
 // ---- a speaker switched on or off, into multiroom, or alone ----

@@ -2259,6 +2259,207 @@ for (const mode of ["immediate", "spinner"]) {
   };
 }
 
+// ---- a press the house answers with "nothing changed", a house that cannot be asked, and answers that come late ----
+
+// The house stops answering its status until the function given back is called.
+function unreachable() {
+  const answering = globalThis.fetch;
+  globalThis.fetch = async (path, options) => {
+    if (path === "/api/v1/status") throw new TypeError("no network");
+    return answering(path, options);
+  };
+  return () => (globalThis.fetch = answering);
+}
+const said = () => {
+  const text = toast();
+  regions.toast.click();
+  return text;
+};
+const RADIO = { number: "6", name: "Radio" };
+const AT_AUX = { power: "on", state: "not_in_multiroom", volume: 20 };
+const IN_ZONE = { power: "on", state: "in_multiroom", volume: 20 };
+const OWN = { power: "on", state: "on_its_own", volume: 20 };
+
+// The house has nothing to change: ``press`` on speaker ``index``, then what its status says of that
+// speaker at each look: after 600 and 2500 ms, 3 s and 20 s after the answer.
+const UNCHANGED = {
+  aux: { index: 1, press: () => tapTile(1), reports: [AT_AUX, AT_AUX, AT_AUX, AT_AUX] },
+  onItsOwn: { index: 1, press: () => tapTile(1), reports: [OWN, OWN, OWN, OWN] },
+  joining: { index: 1, press: () => tapTile(1), reports: [AT_AUX, IN_ZONE, IN_ZONE, IN_ZONE] },
+  offAgain: { index: 1, press: () => rowGroup(1), reports: [{}, {}, {}, {}] },
+  leaving: { index: 0, press: () => rowGroup(0), reports: [{}, {}, {}, OWN] },
+  offAlready: { index: 0, press: () => tapTile(0), reports: [{ power: "standby", state: "not_in_multiroom", volume: null }] },
+};
+
+// A press the house takes, whose result it reports only after nobody could ask it for a while.
+const TAKEN = {
+  speaker: { press: () => tapTile(1), wait: [20000], good: () => read(roomsZone({}, IN_ZONE), RADIO), bad: () => read(roomsZone(), RADIO) },
+  pause: { press: () => pauseHouse(), wait: [5000], good: () => read({ ...roomsZone(), paused: true }, RADIO), bad: () => read(roomsZone(), RADIO) },
+  play: { press: () => play("12", "Twelve"), answer: played("playing", { number: "12", name: "Twelve" }), wait: [5000], good: () => read(roomsZone(), { number: "12", name: "Twelve" }), bad: () => read(roomsZone(), RADIO) },
+  volume: { press: () => regions.app.byClass("volume-step")[1].click(), wait: [3000, 5000], good: () => read({ ...roomsZone({ volume: 22 }), volume: 22 }, RADIO), bad: () => read(roomsZone(), RADIO) },
+};
+const houseLook = () => ({
+  tile: roomLook(1).tile,
+  main: [playIcon(regions.app.byClass("play-stop")[0]), busyOf(regions.app.byClass("play-stop")[0])],
+  label: regions.app.byClass("now-label")[0].textContent,
+  volume: [regions.app.byClass("volume-value")[0].textContent, busyOf(regions.app.byClass("volume-step")[1])],
+});
+
+for (const mode of ["immediate", "spinner"]) {
+  const begin = async (zone, now = RADIO) => {
+    const later = heldTimers();
+    keepPressMode(mode);
+    await startPage(statusOf(zone, now), "#/");
+    return later;
+  };
+  for (const [name, { index, press, reports }] of Object.entries(UNCHANGED)) {
+    scenarios[`unchanged/${name}/${mode}`] = async () => {
+      const later = await begin(roomsZone());
+      house = () => ({ changed: false });
+      await press();
+      await settled();
+      const looks = [[roomLook(index).tile, said()]];
+      for (const [at, ms] of [600, 2500, 3000, 20000].entries()) {
+        const changes = index === 0 ? [reports[at] ?? reports.at(-1)] : [{}, reports[at] ?? reports.at(-1)];
+        answers["/api/v1/status"] = statusOf(roomsZone(...changes), RADIO);
+        await later.pass(ms);
+        looks.push([roomLook(index).tile, said()]);
+      }
+      return looks;
+    };
+  }
+  for (const [name, { press, answer = { changed: true }, wait, good, bad }] of Object.entries(TAKEN)) {
+    for (const [end, report] of Object.entries({ good, bad })) {
+      scenarios[`unreachable/${name}/${end}/${mode}`] = async () => {
+        const later = await begin(roomsZone());
+        house = () => answer;
+        await press();
+        await settled();
+        said();
+        const wished = houseLook();
+        const reachable = unreachable();
+        const told = [];
+        for (const ms of wait) {
+          await later.pass(ms);
+          told.push(said());
+        }
+        for (const ms of [600, 1500, 2500, 3000, 4000]) await later.pass(ms); // the reads the press is followed by
+        const lookingOn = [later.delays().includes(2500)];
+        const away = { same: JSON.stringify(houseLook()) === JSON.stringify(wished), said: told.filter(Boolean), line: regions.app.byClass("status-line")[0].textContent };
+        reachable();
+        await report();
+        for (const ms of wait.slice(1)) {
+          await later.pass(ms); // a volume that has not moved yet has its second wait from here
+        }
+        const back = { ...houseLook(), said: said(), line: regions.app.byClass("status-line")[0].textContent };
+        await report();
+        await later.pass(2500);
+        lookingOn.push(later.delays().includes(2500));
+        return { away, back, lookingOn, again: said() };
+      };
+    }
+  }
+  // Two status reads come back after the time was up: one begun before the house's answer, one before
+  // the time was up. Then the read the page makes because it is.
+  scenarios[`unreachable/staleRead/${mode}`] = async () => {
+    const later = await begin(roomsZone());
+    const held = heldAnswers();
+    await tapTile(1);
+    const reads = heldReads();
+    refreshStatus();
+    await settled();
+    await held.next({ changed: true });
+    const wished = roomLook(1).tile;
+    refreshStatus();
+    await settled();
+    await later.pass(20000);
+    const stale = [];
+    for (const index of [0, 1]) {
+      await reads.answer(index, statusOf(roomsZone(), RADIO));
+      stale.push([roomLook(1).tile, said()]);
+    }
+    await reads.answer(2, statusOf(roomsZone({}, IN_ZONE), RADIO));
+    return { wished, stale, fresh: [roomLook(1).tile, said()] };
+  };
+  // Two speakers whose time ran out while nobody could be asked: one notice names both.
+  scenarios[`unreachable/two/${mode}`] = async () => {
+    const later = await begin(roomsZone());
+    house = () => ({ changed: true });
+    await tapTile(1);
+    await tapTile(2);
+    const reachable = unreachable();
+    await later.pass(20000);
+    reachable();
+    await read(roomsZone(), RADIO);
+    return said();
+  };
+
+  // One press of a house volume button with the speakers at ``levels``, which report ``then`` (their
+  // mean as the service rounds it) from the first status read on.
+  const turned = (levels, then, step, at = 0) => async () => {
+    const mean = (of) => Math.floor((2 * of.reduce((sum, one) => sum + one, 0) + of.length) / (2 * of.length));
+    const zone = (of) => ({ house_on: true, volume: mean(of), volume_step: step, speakers: of.map((volume, index) => ({ ...box(index + 1, "in_multiroom"), volume })) });
+    const later = await begin(zone(levels));
+    house = () => ({});
+    const look = () => [regions.app.byClass("volume-value")[0].textContent, busyOf(regions.app.byClass("volume-step")[at]), said()];
+    regions.app.byClass("volume-step")[at].click();
+    await settled();
+    const looks = [look()];
+    answers["/api/v1/status"] = statusOf(zone(then), RADIO);
+    for (const ms of [600, 3000, 5000]) {
+      await later.pass(ms);
+      looks.push(look());
+    }
+    return looks;
+  };
+  scenarios[`turned/oneMoved/${mode}`] = turned([12, 0, 0, 0], [10, 0, 0, 0], 2);
+  scenarios[`turned/twoRooms/${mode}`] = turned([0, 30], [0, 29], 1);
+  scenarios[`turned/partOfTheWay/${mode}`] = turned([12, 0, 0, 0], [11, 0, 0, 0], 2);
+  scenarios[`turned/noneMoved/${mode}`] = turned([12, 0, 0, 0], [12, 0, 0, 0], 2);
+  scenarios[`turned/allAtNothing/${mode}`] = turned([0, 0], [0, 0], 2);
+  scenarios[`turned/allAtFull/${mode}`] = turned([100, 100], [100, 100], 2, 1);
+
+  // A play and a step right after it, answered in either order or the play before the step was pressed;
+  // the house ends where it began. ``zone`` and ``more`` make it one the play switched on.
+  const steppedBack = (order, zone = roomsZone(), more = {}) => async () => {
+    const eleven = { number: "11", name: "Eleven" };
+    const later = await begin(zone, eleven);
+    const held = heldAnswers();
+    const look = () => [...houseLook().main, houseLook().label, roomLook(0).house[0]];
+    const twelve = () => held.at(0, played("playing", { number: "12", name: "Twelve", ...more }));
+    const eleventh = () => held.at(1, played("playing", eleven));
+    play("12", "Twelve");
+    await settled();
+    if (order === "playFirst") await twelve();
+    regions.app.byClass("step")[0].click();
+    await settled();
+    if (order === "playThenStep") await twelve();
+    await eleventh();
+    if (order === "stepThenPlay") await twelve();
+    const answered = [look(), said()];
+    answers["/api/v1/status"] = statusOf({ ...zone, house_on: true, paused: false }, eleven);
+    await later.pass(0);
+    const reported = look();
+    await later.pass(5000);
+    return { answered, reported, timeUp: [look(), said()] };
+  };
+  for (const order of ["playFirst", "playThenStep", "stepThenPlay"]) {
+    scenarios[`steppedBack/${order}/${mode}`] = steppedBack(order);
+    scenarios[`steppedBack/${order}/fromOff/${mode}`] = steppedBack(order, { ...roomsZone(), house_on: false, paused: true }, { switched_on: true });
+  }
+  // The step after a play finds nothing to move: the number the play was answered with stays asked for.
+  scenarios[`steppedBack/nowhere/${mode}`] = async () => {
+    await begin(roomsZone());
+    const held = heldAnswers();
+    play("12", "Twelve");
+    await held.next(played("playing", { number: "12", name: "Twelve" }));
+    regions.app.byClass("step")[0].click();
+    await settled();
+    await held.next(played("nowhere", { number: "12", name: null }));
+    return houseLook().label;
+  };
+}
+
 // Scenarios that start the language themselves.
 const ownStart = new Set([
   ...Object.keys(scenarios).filter((name) => name.includes("/")),
