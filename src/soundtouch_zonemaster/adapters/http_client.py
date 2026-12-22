@@ -39,7 +39,11 @@ importlib.import_module("anyio._backends._asyncio")
 _SSL_CONTEXT = httpx.create_ssl_context()
 """The one SSL context every client shares, built with httpx's own defaults (certifi, or the
 SSL_CERT_FILE / SSL_CERT_DIR the environment names). A client given none builds its own, a few
-milliseconds on the loop for every speaker call; a context is made to be shared."""
+milliseconds on the loop for every speaker call; a context is made to be shared.
+
+Shared means shared state as well: a client built with ``http2=True`` sets the ALPN protocols ON
+this context (httpcore offers "h2" through it), and from then on every client offers HTTP/2 to
+every server. None asks for it today; one that ever does gets a context of its own."""
 
 
 class _BackendTransport(httpx.AsyncHTTPTransport):

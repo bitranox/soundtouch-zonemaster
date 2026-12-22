@@ -28,6 +28,9 @@ dependencies = [
     # 4.16.0 carries the fix for anyio#1214: a native Task.cancel() landing in the loop turn
     # after anyio's own scope cancel was swallowed, so one stop could leave the service running.
     "anyio>=4.16.0",
+    # Imported by name (adapters/http_client.py, adapters/netguard.py), not only through httpx:
+    # a module the code imports is declared, so httpx dropping or replacing it fails at install.
+    "httpcore>=1.0.9",
     "httpx>=0.29.0",
     "lib_cli_exit_tools>=2.5.0",
     "lib_layered_config>=9.2.1",

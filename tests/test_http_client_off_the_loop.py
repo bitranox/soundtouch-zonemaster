@@ -12,6 +12,7 @@ SSL context: both are exact, where a stall in milliseconds depends on the machin
 """
 
 import json
+import os
 import subprocess
 import sys
 import textwrap
@@ -53,10 +54,28 @@ _FIRST_REQUEST = textwrap.dedent(
 )
 
 
+_PROXY_NAMES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY")
+_NOT_INHERITED = frozenset((*_PROXY_NAMES, *(name.lower() for name in _PROXY_NAMES), "SSL_CERT_FILE", "SSL_CERT_DIR"))
+"""What the machine running the tests may set and the measurement must not see: a proxy would send
+the loopback request elsewhere (or import a proxy transport on the loop), and a certificate file
+from the environment is read while the shared SSL context is built."""
+
+
+def _clean_environment() -> dict[str, str]:
+    """This process's environment, less what would make the fresh interpreter measure the machine."""
+    return {name: value for name, value in os.environ.items() if name not in _NOT_INHERITED}
+
+
 def _first_request() -> dict[str, object]:
     """Run the first request in a fresh interpreter, so nothing this test session imported counts."""
     done = subprocess.run(  # noqa: S603 - our own interpreter running our own fixed script
-        [sys.executable, "-c", _FIRST_REQUEST], capture_output=True, text=True, encoding="utf-8", timeout=60, check=True
+        [sys.executable, "-c", _FIRST_REQUEST],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+        check=True,
+        env=_clean_environment(),
     )
     report: dict[str, object] = json.loads(done.stdout)
     return report

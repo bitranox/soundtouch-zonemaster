@@ -1021,6 +1021,7 @@ source = { editable = "." }
 dependencies = [
     { name = "alembic" },
     { name = "anyio" },
+    { name = "httpcore" },
     { name = "httpx" },
     { name = "lib-cli-exit-tools" },
     { name = "lib-layered-config" },
@@ -1067,6 +1068,7 @@ requires-dist = [
     { name = "coverage", extras = ["toml"], marker = "extra == 'dev'", specifier = ">=7.18.0" },
     { name = "grpcio-tools", marker = "extra == 'dev'", specifier = ">=1.86.1" },
     { name = "hatchling", marker = "extra == 'dev'", specifier = ">=1.33.0" },
+    { name = "httpcore", specifier = ">=1.0.9" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "import-linter", marker = "extra == 'dev'", specifier = ">=2.17" },
     { name = "lib-cli-exit-tools", specifier = ">=2.5.0" },
