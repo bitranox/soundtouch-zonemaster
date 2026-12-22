@@ -8,6 +8,8 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- The web page also speaks French, Italian and Spanish. A browser set to one of them gets it at once,
+  and the settings offer it.
 - The web page has settings, opened by the button beside the power button. The six preferences are
   set there and hold at once: when a pause ends, how far it goes back, the fade, the two times of the
   remote control, and whether a console plays with the house. One button puts everything back to the

@@ -24,7 +24,7 @@ const regions = installDom(async (path, { method = "GET", headers = {}, body } =
 });
 
 const page = (name) => import(pathToFileURL(join(staticDir, "js", name)).href);
-const { startI18n, language, use } = await page("i18n.js");
+const { startI18n, language, plural, t, use } = await page("i18n.js");
 const { route, show } = await page("router.js");
 const { renderSearch } = await page("views/search.js");
 const { renderBrowse } = await page("views/browse.js");
@@ -168,10 +168,20 @@ const scenarios = {
     localStorage.setItem("zonemaster.language", "de");
     await startI18n(["en"]);
     const unanswered = { shown: language(), kept: localStorage.getItem("zonemaster.language") };
-    await startI18n(["en", "de", "ru"]);
+    await startI18n(["en", "de", "fr", "ru"]);
     const recovered = { shown: language(), kept: localStorage.getItem("zonemaster.language") };
-    await use("ru");
-    return { unanswered, recovered, picked: { shown: language(), kept: localStorage.getItem("zonemaster.language") } };
+    await use("fr");
+    return { unanswered, recovered, picked: { shown: language(), kept: localStorage.getItem("zonemaster.language"), says: t("meta.name") } };
+  },
+  // A counted text in each of the languages whose plural rule has a form of its own for whole millions.
+  async millions() {
+    await startI18n(["en", "es", "fr", "it"]);
+    const counted = {};
+    for (const code of ["es", "fr", "it"]) {
+      await use(code);
+      counted[code] = [0, 1, 2, 1000000].map((count) => plural("count.stations", count));
+    }
+    return counted;
   },
   // A tap on the first hit while nothing plays: what is asked, and what the page shows while the
   // house asks the station, after a second tap on the same button, and once it has answered.

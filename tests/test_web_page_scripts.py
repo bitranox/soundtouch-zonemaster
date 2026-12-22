@@ -135,7 +135,17 @@ def test_only_a_language_the_person_picked_is_kept_for_the_next_visit(tmp_path: 
     shown = _run(tmp_path, "language")
     assert shown["unanswered"] == {"shown": "en", "kept": "de"}, "the fallback overwrote the choice"
     assert shown["recovered"] == {"shown": "de", "kept": "de"}
-    assert shown["picked"] == {"shown": "ru", "kept": "ru"}, "the choice is kept"
+    # Its own name, read from its catalog: a missing one would show English under the same code.
+    assert shown["picked"] == {"shown": "fr", "kept": "fr", "says": "Fran\u00e7ais"}, "the choice is kept"
+
+
+def test_a_counted_text_takes_the_form_its_language_has_for_it(tmp_path: Path) -> None:
+    """French counts nothing as one, and all three put a preposition between a whole million and its noun."""
+    assert _run(tmp_path, "millions") == {
+        "es": ["0 emisoras", "1 emisora", "2 emisoras", "1000000 de emisoras"],
+        "fr": ["0 station", "1 station", "2 stations", "1000000 de stations"],
+        "it": ["0 stazioni", "1 stazione", "2 stazioni", "1000000 di stazioni"],
+    }
 
 
 def test_a_tap_on_play_asks_for_the_number_shown_and_says_what_came_of_it(tmp_path: Path) -> None:

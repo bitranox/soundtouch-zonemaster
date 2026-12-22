@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 
 CATALOGS = sorted((STATIC_ROOT / "i18n").glob("*.json"))
 _PLACEHOLDER = re.compile(r"\{[a-z_]+\}")
+# The quotes Russian writes; every other catalog keeps to ASCII punctuation.
+_GUILLEMETS = "\N{LEFT-POINTING DOUBLE ANGLE QUOTATION MARK}\N{RIGHT-POINTING DOUBLE ANGLE QUOTATION MARK}"
 # Every refusal the guard and the routes can answer, read off their source: a code added there
 # without its error.<code> text fails here, not as a raw code on somebody's screen.
 _CODE_IN_SOURCE = re.compile(r"""\b(?:_error|_refuse)\((?:send, )?\d+, "([a-z_]+)\"""")
@@ -52,8 +54,8 @@ def _read(path: Path) -> dict[str, str]:
     return catalog
 
 
-def test_english_german_and_russian_ship() -> None:
-    assert [path.stem for path in CATALOGS] == ["de", "en", "ru"]
+def test_the_six_languages_ship() -> None:
+    assert [path.stem for path in CATALOGS] == ["de", "en", "es", "fr", "it", "ru"]
 
 
 @pytest.mark.parametrize("path", CATALOGS, ids=lambda path: path.stem)
@@ -74,6 +76,14 @@ def test_every_catalog_names_itself_and_its_direction(path: Path) -> None:
     catalog = _read(path)
     assert catalog["meta.dir"] in {"ltr", "rtl"}
     assert catalog["meta.name"]
+
+
+@pytest.mark.parametrize("path", CATALOGS, ids=lambda path: path.stem)
+def test_no_catalog_uses_typographic_punctuation(path: Path) -> None:
+    """A no-break space or a curly quote is easy to paste in and impossible to see in a review."""
+    for key, value in _read(path).items():
+        odd = [f"U+{ord(char):04X}" for char in value if not (char.isascii() or char.isalpha() or char in _GUILLEMETS)]
+        assert not odd, f"{path.name}: {key} holds {odd}"
 
 
 def test_every_key_the_page_uses_is_in_english() -> None:

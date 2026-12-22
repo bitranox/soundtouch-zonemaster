@@ -239,9 +239,9 @@ The page does not wait for ever for an answer. It gives up on a play or a step a
 longest time these settings let one take (`library.no_audio_s` for each station asked, plus 5
 seconds), and on everything else after 7 seconds, and says that the house is not answering.
 
-The page speaks English, German and Russian. It starts in the browser's language, falls back to
-English, and remembers a language chosen in the settings. Station, room and book names are shown as
-they are and never translated. Every text comes from one file per language,
+The page speaks English, French, German, Italian, Russian and Spanish. It starts in the browser's
+language, falls back to English, and remembers a language chosen in the settings. Station, room and
+book names are shown as they are and never translated. Every text comes from one file per language,
 `adapters/web/static/i18n/<code>.json`, so another language is one more file.
 
 Everything the page needs, its fonts included, comes from the service itself; it loads nothing
@@ -264,7 +264,7 @@ the left. A change holds in the house at once and after a restart, because it is
   sideways; a tap changes nothing, and neither does a scroll that starts there), or buttons and a
   slider you tap (a tap anywhere on the bar sets the volume there). For this browser only, like the
   language.
-- **Language**: English, German or Russian, for this browser only.
+- **Language**: English, French, German, Italian, Russian or Spanish, for this browser only.
 
 The foot of the settings page names the version of the service that answers it.
 
