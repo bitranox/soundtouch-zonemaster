@@ -1958,6 +1958,19 @@ async def test_a_box_with_no_presets_leaves_the_seeding_to_the_next_one_switched
         await eventually(lambda: _channels_of(options).numbers_in_order() == ("2",), "the next one seeded it")
 
 
+async def test_a_seeded_channel_is_named_without_the_control_characters_of_its_preset(
+    world: World, tmp_path: Path
+) -> None:
+    """XML lets a C1 control through, and the name is logged at every press. Read from the service, not
+    from the database, whose reader mends a name as well."""
+    options = _options(world, tmp_path, seed=True)
+    world.studio.presets = {1: _preset(f"{world.station_url}?c=1", f"Jazz{chr(0x9B)}FM")}
+    async with _running(options, []) as service:
+        await world.studio.notify(now_playing_frame(device_id=STUDIO_ID, source=RADIO))
+        await eventually(lambda: service.house_channels() != (), "the list was seeded")
+        assert [channel.name for channel in service.house_channels()] == ["Jazz FM"]
+
+
 async def test_a_channel_list_that_exists_is_not_re_seeded(world: World, tmp_path: Path) -> None:
     """A change on one speaker must not silently rewrite the house's list."""
     options = _options(world, tmp_path, station_url=f"{world.station_url}?kept")

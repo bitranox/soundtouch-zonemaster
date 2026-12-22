@@ -32,6 +32,7 @@ from ...domain.channellist import (
 # annotations when the model is built, so a type it cannot see leaves ChannelDocument undefined
 # and every construction raises PydanticUserError rather than anything to do with the document.
 from ...domain.enums import ChannelEnd, ChannelKind
+from ...domain.library import printable_station_name
 from .atomicfile import write_atomic
 
 if TYPE_CHECKING:
@@ -67,6 +68,13 @@ class ChannelDocument(BaseModel):
     @classmethod
     def _a_number_a_key_can_press(cls, value: str) -> str:
         return a_number_a_key_can_press(value)
+
+    @field_validator("name")
+    @classmethod
+    def _a_name_that_can_be_logged(cls, value: str) -> str:
+        """Mended, not refused: the stored rows are read through this too, and a control character in
+        a name is no reason for a house not to start."""
+        return printable_station_name(value)
 
     @field_validator("url")
     @classmethod

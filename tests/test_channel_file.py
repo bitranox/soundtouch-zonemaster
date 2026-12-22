@@ -269,6 +269,15 @@ class TestLoading:
 
         assert str(caught.value) == f"{path}: could not be read (UnicodeDecodeError)"
 
+    def test_a_name_is_read_without_its_control_characters(self, tmp_path: Path) -> None:
+        """A dialled channel is logged by its name, where an escape sequence acts on the terminal."""
+        path = tmp_path / "channels.json"
+        named = "Jazz" + chr(0x1B) + "[2J" + chr(0x9B) + "1m" + chr(0x2028) + "FM"
+        fields = {"number": "1", "name": named, "kind": "radio", "url": "http://192.0.2.1/1"}
+        path.write_text(json.dumps({"channels": [fields]}), encoding="utf-8")
+
+        assert [one.name for one in load_channels(path, log=_log_to([])).channels] == ["Jazz [2J 1m FM"]
+
     def test_a_file_written_with_a_byte_order_mark_loads(self, tmp_path: Path) -> None:
         """Windows writes "UTF-8 with BOM", and this file is edited over SMB from there.
 

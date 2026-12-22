@@ -15,16 +15,19 @@ scripts cannot import this package (they run where it is not installed), so the 
 lives once per runnable area.
 
 Beside the casts, one function: ``run_cli``, the library's runner with a handler that answers a
-click USAGE error as the refusal envelope when ``--json`` or ``--json-bare`` is on argv, and that
-answers output nobody could write with 2. It is the only logic here, it is identical in the three
-copies, and ``tests/test_click_facades.py`` holds them to that.
+click USAGE error as the refusal envelope when ``--json`` or ``--json-bare`` is on argv, that
+answers output nobody could write with 2, and that puts a stream which keeps nothing where the
+process was started without one. It is the only logic here, it is identical in the three copies, and
+``tests/test_click_facades.py`` holds them to that.
 """
 
 import errno
+import io
 import json
 import os
 import sys
 from collections.abc import Callable, Sequence
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import click
@@ -32,10 +35,12 @@ import lib_cli_exit_tools
 import rich_click as _rich_click
 
 if TYPE_CHECKING:
+    from collections.abc import Buffer, Generator
+
     from lib_cli_exit_tools.application.runner import ClickCommand
     from rich_click import Context
 
-__all__ = ["MACHINE_FLAGS", "argument", "current_context", "option", "run_cli"]
+__all__ = ["MACHINE_FLAGS", "argument", "closed_streams_filled", "current_context", "option", "run_cli"]
 
 _Decorator = Callable[[Callable[..., Any]], Callable[..., Any]]
 
@@ -72,6 +77,54 @@ COULD_NOT_RUN = 2
 """The code every command here answers with when it could not do what was asked."""
 
 
+class _Discarding(io.RawIOBase):
+    """The byte end of a :class:`_ClosedStream`: every write succeeds and is dropped."""
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, data: Buffer, /) -> int:
+        return memoryview(data).nbytes
+
+
+class _ClosedStream(io.TextIOWrapper):
+    """A text stream standing where the process was given none.
+
+    A real ``TextIOWrapper``, because third-party writers (click, rich) use more of one than ``write``.
+    UTF-8 with ``backslashreplace`` so no text can fail to encode on its way to nowhere.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(io.BufferedWriter(_Discarding()), encoding="utf-8", errors="backslashreplace")
+
+    def writable(self) -> bool:
+        """``False``: nothing written here reaches anybody, and that is how a caller can ask."""
+        return False
+
+
+@contextmanager
+def closed_streams_filled() -> Generator[None]:
+    """Have a stream that keeps nothing for stdout and for stderr where the process has none.
+
+    Started with ``>&-`` or ``2>&-`` Python holds ``None`` where the stream would be, and every write
+    is then an ``AttributeError``: after the work, for an envelope; before it, for the first line a
+    command narrates. A caller that threw the output away still asked for the work and reads the exit
+    code, so no writer has to ask whether there is a stream. Taken away again at the end.
+    """
+    before = (sys.stdout, sys.stderr)
+    if before[0] is None:
+        sys.stdout = _ClosedStream()
+    if before[1] is None:
+        sys.stderr = _ClosedStream()
+    try:
+        yield
+    finally:
+        if before[0] is None:
+            sys.stdout = before[0]
+        if before[1] is None:
+            sys.stderr = before[1]
+
+
 class _Flushed:
     """A command whose output has left the process by the time it answers.
 
@@ -85,8 +138,7 @@ class _Flushed:
     def main(self, *args: Any, **kwargs: Any) -> object:
         """Click's own ``main``, then a flush of standard output that may fail."""
         answered = self._command.main(*args, **kwargs)
-        if sys.stdout is not None:
-            sys.stdout.flush()
+        sys.stdout.flush()
         return answered
 
 
@@ -118,7 +170,7 @@ def run_cli(command: ClickCommand, *, argv: Sequence[str] | None, prog_name: str
     def handler(exc: BaseException) -> int:
         # Without a standard output (``>&-``) there is nowhere for an envelope, so stderr says it in prose.
         stdout = sys.stdout
-        if machine and stdout is not None and stdout.writable() and isinstance(exc, click.UsageError):
+        if machine and stdout.writable() and isinstance(exc, click.UsageError):
             envelope = {"ok": False, "command": prog_name, "error": type(exc).__name__, "message": exc.format_message()}
             bare = "--json-bare" in machine
             text = json.dumps(
@@ -129,4 +181,5 @@ def run_cli(command: ClickCommand, *, argv: Sequence[str] | None, prog_name: str
         code = lib_cli_exit_tools.handle_cli_exception(exc, signal_specs=lib_cli_exit_tools.default_signal_specs())
         return COULD_NOT_RUN if isinstance(exc, OSError) and not _reader_left(exc) else code
 
-    return lib_cli_exit_tools.run_cli(_Flushed(command), argv=argv, prog_name=prog_name, exception_handler=handler)
+    with closed_streams_filled():
+        return lib_cli_exit_tools.run_cli(_Flushed(command), argv=argv, prog_name=prog_name, exception_handler=handler)

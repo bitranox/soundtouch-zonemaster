@@ -34,8 +34,8 @@ FACADES = {
 # analysers take all three; a tool that takes fewer still gets the same file.
 RE_EXPORTED = ("argument", "current_context", "option")
 """The casts: each copy hands back rich_click's own object under a typed name."""
-EXPECTED_NAMES = (*RE_EXPORTED, "MACHINE_FLAGS", "run_cli")
-"""The casts plus the one function every copy defines, the usage-error-aware ``run_cli``."""
+EXPECTED_NAMES = (*RE_EXPORTED, "MACHINE_FLAGS", "closed_streams_filled", "run_cli")
+"""The casts plus what every copy defines: ``run_cli``, and the stand-in for a stream closed at the start."""
 
 
 def _load(area: str, path: Path) -> ModuleType:

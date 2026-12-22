@@ -198,7 +198,8 @@ async def probe(url: str, *, deadline_s: float, log: LogFn, guard: AddressGuard 
     """Whether ``url`` gives audio within ``deadline_s``, fetched only from where ``guard`` allows.
 
     ``log`` hears why a station was refused or could not be reached, in one line; the verdict alone
-    says the rest.
+    says the rest. The address is logged escaped: it is written as the data repo has it, and may hold
+    a character that acts on a terminal or ends the line.
     """
     hooks: dict[str, list[Callable[..., Any]]] = {
         "request": [_refuse_an_hls_address],
@@ -214,14 +215,14 @@ async def probe(url: str, *, deadline_s: float, log: LogFn, guard: AddressGuard 
     except TimeoutError:
         return ProbeVerdict.TIMEOUT
     except GuardRefusedError as refused:
-        log("probe", f"{url}: refused by the guard ({refused.refusal}): {refused}")
+        log("probe", f"{url!r}: refused by the guard ({refused.refusal}): {refused}")
         return ProbeVerdict.REFUSED
     except _HlsError:
         return ProbeVerdict.HLS
     except (httpx.HTTPError, httpx.InvalidURL, UnicodeError) as exc:
         # UnicodeError: idna raises it (not httpx.InvalidURL) for an xn-- label that is no valid
         # A-label, in any hop's address. Not ValueError at large: any other one is a defect.
-        log("probe", f"{url}: {exc!r}")
+        log("probe", f"{url!r}: {exc!r}")
         return ProbeVerdict.UNREACHABLE
 
 

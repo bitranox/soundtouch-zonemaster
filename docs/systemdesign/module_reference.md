@@ -126,8 +126,7 @@ Complete (v0.6.4: the template rebuild, the house database, the station library;
   - `defaultconfig.d/9N-<scope>-rnhome.toml.example`  -  Templates for a house's private override files; the copies are gitignored and left out of the wheel and sdist
 - `src/soundtouch_zonemaster/adapters/logging/narration.py`  -  LogRouting and log: the log callable every part is handed
 - `src/soundtouch_zonemaster/adapters/cli/`  -  The boundary both commands share, and each command's own module:
-  - `typed_click.py`  -  The typed rich-click facade
-  - `closed_streams.py`  -  A stream that keeps nothing, put where the process was started without a stdout or stderr (`>&-`) for as long as a command runs, so the work and its exit code do not depend on it
+  - `typed_click.py`  -  The typed rich-click facade, and run_cli, which every command of every area runs through: a usage error as an envelope, output that could not be written as exit 2, and a stream that keeps nothing where the process was started without a stdout or stderr (`>&-`), so the work and its exit code do not depend on it
   - `envelope.py`  -  The JSON envelope both commands print: {ok, command, data}, its refusal shape
   - `boundary.py`  -  parse_service_options: argv + config layers -> one validated ServiceOptions
   - `context.py`  -  The run context handed to, not built by, a command body

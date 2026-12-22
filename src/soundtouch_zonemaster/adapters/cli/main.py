@@ -1,7 +1,8 @@
 """How a command is run: the signal handling both programs need, and what a callback is handed.
 
 ``lib_cli_exit_tools.run_cli`` is kept rather than the template's own ``main`` (reached through
-``typed_click.run_cli``, which also answers a usage error as an envelope): it installs handlers for
+``typed_click.run_cli``, which also answers a usage error as an envelope and stands in for a stream
+the process was started without): it installs handlers for
 SIGINT **and** SIGTERM that end a command cleanly while it parses and reports. While a command's
 run holds the zone, ``stopping.run_until_stopped`` replaces them with handlers that cancel the run,
 so the ``finally`` that takes a real zone down runs wherever the signal lands. A stop that skipped
@@ -18,7 +19,6 @@ runs at all.
 from typing import TYPE_CHECKING
 
 from ..logging.narration import LogRouting
-from .closed_streams import closed_streams_filled
 from .typed_click import run_cli
 
 if TYPE_CHECKING:
@@ -70,12 +70,8 @@ def run(command: click.Command, *, services: object, prog_name: str) -> int:
     The narration routing is reset afterwards because it is process-wide state a command sets from
     its flags: a test that runs one command in machine mode and the next in prose would otherwise
     find the second one still writing to stderr.
-
-    A stream the process was started without is filled here, for every command of both programs, so
-    the work and its exit code do not depend on whether anybody reads the output.
     """
     try:
-        with closed_streams_filled():
-            return run_cli(_WithServices(command, services), argv=None, prog_name=prog_name)
+        return run_cli(_WithServices(command, services), argv=None, prog_name=prog_name)
     finally:
         LogRouting.to_stderr = False

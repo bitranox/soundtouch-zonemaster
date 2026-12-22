@@ -175,6 +175,15 @@ async def test_a_station_that_answers_no_stream_is_unreachable(path: str) -> Non
     assert len(lines) <= 1
 
 
+@pytest.mark.parametrize("host", ["http://[", "http://127.0.0.1"], ids=["unreadable", "refused"])
+async def test_an_address_is_logged_without_a_character_a_terminal_acts_on(host: str) -> None:
+    address = f"{host}/" + "".join(map(chr, (0x85, 0x9B, 0x2028, 0x2029)))
+    _verdict, _elapsed, lines = await _probe(address, guard=PUBLIC_ONLY)
+    assert len(lines) == 1
+    assert lines[0].isprintable(), ascii(lines[0])
+    assert ascii(address)[1:-1] in lines[0]
+
+
 async def test_a_station_nobody_answers_for_is_unreachable() -> None:
     verdict, elapsed, lines = await _probe(refused_url(host=STATIONS_NAME))
     assert verdict is ProbeVerdict.UNREACHABLE

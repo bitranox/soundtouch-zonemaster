@@ -106,8 +106,8 @@ class ErrorEnvelope(BaseModel):
 def has_stdout() -> bool:
     """Whether anything written to standard output reaches somebody.
 
-    Python holds ``None`` for one closed at the start (``>&-``), and while a command runs a
-    ``ClosedStream`` stands there instead, which is not writable.
+    Python holds ``None`` for one closed at the start (``>&-``), and while a command runs a stream
+    that is not writable stands there instead (``typed_click.closed_streams_filled``).
     """
     return sys.stdout is not None and sys.stdout.writable()
 

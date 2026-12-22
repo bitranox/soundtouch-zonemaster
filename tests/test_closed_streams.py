@@ -16,7 +16,7 @@ from typing import Literal
 import pytest
 from service_database import created_by_the_service
 
-from soundtouch_zonemaster.adapters.cli.closed_streams import closed_streams_filled
+from soundtouch_zonemaster.adapters.cli.typed_click import closed_streams_filled
 from soundtouch_zonemaster.adapters.files.channel_file import channels_json
 from soundtouch_zonemaster.adapters.files.house_store import SqlHouseStore
 from soundtouch_zonemaster.domain.channellist import Channel, ChannelKind, ChannelList
@@ -24,6 +24,7 @@ from soundtouch_zonemaster.domain.channellist import Channel, ChannelKind, Chann
 LIST = ChannelList(channels=(Channel(number="1", name="One", kind=ChannelKind.RADIO, url="http://radio.example/1"),))
 OUT, ERR = 1, 2
 FULL = Path("/dev/full")
+ROOT = Path(__file__).resolve().parents[1]
 Program = Literal["service_main", "prototype_main"]
 
 
@@ -37,7 +38,13 @@ class _Done:
 
 
 def _start(program: Program, argv: list[str], *, home: Path, closed: tuple[int, ...] = (), full: bool = False) -> _Done:
-    """Run ``program`` as its console script does, with the descriptors in ``closed`` not open at all.
+    """Run ``program`` as its console script does, the way :func:`_python` says."""
+    script = f"import sys; from soundtouch_zonemaster.entry import {program}; sys.exit({program}())"
+    return _python(["-c", script, *argv], home=home, closed=closed, full=full)
+
+
+def _python(argv: list[str], *, home: Path, closed: tuple[int, ...] = (), full: bool = False) -> _Done:
+    """Run this interpreter with the descriptors in ``closed`` not open at all.
 
     ``full`` makes standard output the device every write to fails with ``ENOSPC``.
     """
@@ -51,9 +58,8 @@ def _start(program: Program, argv: list[str], *, home: Path, closed: tuple[int, 
         else (os.POSIX_SPAWN_OPEN, fd, str(path), os.O_WRONLY | os.O_TRUNC, 0o600)
         for fd, path in opened.items()
     ]
-    script = f"import sys; from soundtouch_zonemaster.entry import {program}; sys.exit({program}())"
     env = {**os.environ, "HOME": str(home), "XDG_CONFIG_HOME": str(home), "COLUMNS": "200"}
-    pid = os.posix_spawn(sys.executable, [sys.executable, "-c", script, *argv], env, file_actions=actions)
+    pid = os.posix_spawn(sys.executable, [sys.executable, *argv], env, file_actions=actions)
     _, status = os.waitpid(pid, 0)
     return _Done(
         rc=os.waitstatus_to_exitcode(status),
@@ -145,6 +151,25 @@ def test_every_command_answers_the_code_of_its_work(
 def test_a_refusal_with_no_stdout_for_its_envelope_is_said_on_stderr(house: Path, argv: list[str], said: str) -> None:
     done = _start("service_main", argv, home=house, closed=(OUT,))
     assert (done.rc, said in done.err) == (2, True), done.err
+
+
+@pytest.mark.os_posix
+@CLOSED
+@pytest.mark.parametrize(
+    ("argv", "code"),
+    [
+        pytest.param(["tools/service_venv.py", "--json", "distributions"], 0, id="service_venv"),
+        pytest.param(["tools/deploy_service.py", "--json", "--dry-run", "--wheel", "MISSING"], 2, id="deploy_service"),
+        pytest.param(["tools/install_service.py", "--json", "--wheel", "MISSING"], 2, id="install_service"),
+        pytest.param(["research/sync_report.py", "--json", "--log", "MISSING"], 2, id="sync_report"),
+    ],
+)
+def test_a_tool_answers_the_code_of_its_work(house: Path, argv: list[str], code: int, closed: tuple[int, ...]) -> None:
+    """The tools of the repository share the runner; ``distributions`` used to do its work and exit 1."""
+    asked = [str(ROOT / argv[0]), *(str(house / "none") if word == "MISSING" else word for word in argv[1:])]
+    done = _python(asked, home=house, closed=closed)
+    assert done.rc == code, done.err
+    assert "Traceback" not in done.err
 
 
 @pytest.mark.os_posix

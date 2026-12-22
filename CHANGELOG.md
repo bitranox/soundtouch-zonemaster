@@ -110,6 +110,12 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The deploy, install, database and station-list tools do their work and exit with its code when they
+  are started with stdout or stderr closed (`>&-`). They exited 1 after doing it, which reads as "the
+  answer is no".
+- A channel name is read without its control characters, from an imported list, the database and a
+  speaker's presets alike, and the address of a library station that gives no audio is logged escaped.
+  An escape sequence in one reached the terminal that reads the service's log.
 - A command whose answer could not be written, on a full disk for example, exits 2. With `--json` it
   exited 0 and the envelope was gone; in text it exited 28, which is no exit code of these programs.
 - `library shelves` says how many countries have a number and no station of `library.country_floor`

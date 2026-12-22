@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from ...domain.channellist import PresetStation, SeedingError, reserved_for_the_library, seed_from_presets
 from ...domain.enums import SourceName
+from ...domain.library import printable_station_name
 from .constants import PRESET_KEYS
 from .state import ServiceState
 
@@ -157,7 +158,7 @@ class ChannelBook(ServiceState):
                 self.log("channels", f"{speaker.name} preset {number}: {type(exc).__name__}: {exc}")
                 presets[number] = None
                 continue
-            presets[number] = PresetStation(name=request.name, url=request.playback_url)
+            presets[number] = PresetStation(name=printable_station_name(request.name), url=request.playback_url)
         return presets
 
     def _the_channel_to_play(self) -> Channel | None:
